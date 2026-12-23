@@ -256,6 +256,7 @@ interface VoucherEntryScreenProps {
   onQuickSaveMaster?: (subCol: string, data: Record<string, unknown>, label: string) => Promise<string>;
   onInspectorChange?: (ctx: VoucherInspectorContext) => void;
   onBack: () => void;
+  restrictDateChange?: boolean;
 }
 
 export function VoucherEntryScreen({
@@ -276,6 +277,7 @@ export function VoucherEntryScreen({
   onQuickSaveMaster,
   onInspectorChange,
   onBack,
+  restrictDateChange = false,
 }: VoucherEntryScreenProps) {
   const preview = useMemo(
     () => getNextVoucherPreview(voucherType, dataset.voucherTypes, dataset.vouchers),
@@ -289,7 +291,9 @@ export function VoucherEntryScreen({
     if (editingVoucher?.entryMode) return editingVoucher.entryMode;
     return 'double';
   });
-  const [date, setDate] = useState(editingVoucher?.date || currentDate);
+  const [date, setDate] = useState(
+    restrictDateChange ? currentDate : editingVoucher?.date || currentDate
+  );
   const [voucherNo, setVoucherNo] = useState(editingVoucher?.voucherNo || preview.nextNo);
   const [referenceNo, setReferenceNo] = useState(editingVoucher?.referenceNo || '');
   const [orderReference, setOrderReference] = useState(editingVoucher?.orderReference || '');
@@ -1800,6 +1804,10 @@ export function VoucherEntryScreen({
       if (e.key === 'F2') {
         e.preventDefault();
         e.stopPropagation();
+        if (restrictDateChange) {
+          setError('Date cannot be changed in Free Workspace. Sign in with Google for custom dates.');
+          return;
+        }
         const el = dateInputRef.current;
         if (el) {
           el.focus();
@@ -3446,10 +3454,14 @@ export function VoucherEntryScreen({
 
               {/* Voucher Date (F2) */}
               <div className="col-span-1 lg:col-span-2 relative">
-                <span className="sa-vch-label">Date (F2)</span>
+                <span className="sa-vch-label">
+                  {restrictDateChange ? 'Date (Locked)' : 'Date (F2)'}
+                </span>
                 <button
                   type="button"
+                  disabled={restrictDateChange}
                   onClick={() => {
+                    if (restrictDateChange) return;
                     const el = dateInputRef.current;
                     if (!el) return;
                     el.focus();
@@ -3459,8 +3471,14 @@ export function VoucherEntryScreen({
                       // fallback
                     }
                   }}
-                  title="Change Date (F2)"
-                  className="sa-vch-input w-full inline-flex items-center justify-between gap-1.5 font-mono font-semibold cursor-pointer"
+                  title={
+                    restrictDateChange
+                      ? 'Date change is locked in Free Workspace'
+                      : 'Change Date (F2)'
+                  }
+                  className={`sa-vch-input w-full inline-flex items-center justify-between gap-1.5 font-mono font-semibold ${
+                    restrictDateChange ? 'opacity-75 cursor-not-allowed' : 'cursor-pointer'
+                  }`}
                 >
                   <span className="truncate">{voucherDateDisplay.short || date}</span>
                   <Calendar className="w-3.5 h-3.5 text-[var(--sa-muted)] shrink-0" />
@@ -3468,14 +3486,20 @@ export function VoucherEntryScreen({
                 {voucherDateDisplay.weekday && (
                   <div className="text-[11px] text-[var(--sa-muted)] mt-0.5 font-medium">
                     {voucherDateDisplay.weekday}
+                    {restrictDateChange ? ' · Fixed' : ''}
                   </div>
                 )}
                 <input
                   ref={dateInputRef}
                   type="date"
                   aria-label="Voucher Date"
+                  disabled={restrictDateChange}
+                  readOnly={restrictDateChange}
                   value={date}
-                  onChange={(e) => setDate(e.target.value)}
+                  onChange={(e) => {
+                    if (restrictDateChange) return;
+                    setDate(e.target.value);
+                  }}
                   className="absolute right-0 top-6 w-1 h-1 opacity-0 pointer-events-none"
                   tabIndex={-1}
                 />
