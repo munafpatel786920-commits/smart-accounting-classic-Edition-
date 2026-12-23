@@ -1,0 +1,6 @@
+{
+  "name": "Classic Accounting",
+  "description": "Traditional desktop-style accounting software v1.0 by Global Software featuring full keyboard navigation, double-entry vouchers, inventory, GST, TDS, payroll, bank reconciliation, and real-time financial reports.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

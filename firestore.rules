@@ -1,0 +1,310 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwnerUid(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function companyExists(companyId) {
+      return exists(/databases/$(database)/documents/companies/$(companyId));
+    }
+
+    function companyData(companyId) {
+      return get(/databases/$(database)/documents/companies/$(companyId)).data;
+    }
+
+    function isCompanyOwner(companyId) {
+      return isSignedIn() && companyExists(companyId) && companyData(companyId).ownerId == request.auth.uid;
+    }
+
+    function memberPath(companyId) {
+      return /databases/$(database)/documents/companies/$(companyId)/members/$(request.auth.uid);
+    }
+
+    function memberExists(companyId) {
+      return isSignedIn() && exists(memberPath(companyId));
+    }
+
+    function memberData(companyId) {
+      return get(memberPath(companyId)).data;
+    }
+
+    function isCompanyMember(companyId) {
+      return isCompanyOwner(companyId) || (companyExists(companyId) && memberExists(companyId));
+    }
+
+    function isCompanyAdmin(companyId) {
+      return isCompanyOwner(companyId) || (
+        companyExists(companyId) &&
+        memberExists(companyId) &&
+        memberData(companyId).role == 'admin'
+      );
+    }
+
+    function canCreateAccounting(companyId) {
+      return isCompanyAdmin(companyId) || (
+        companyExists(companyId) &&
+        memberExists(companyId) &&
+        memberData(companyId).canCreateVoucher == true
+      );
+    }
+
+    function canAlterAccounting(companyId) {
+      return isCompanyAdmin(companyId) || (
+        companyExists(companyId) &&
+        memberExists(companyId) &&
+        memberData(companyId).canAlterVoucher == true
+      );
+    }
+
+    function canDeleteAccounting(companyId) {
+      return isCompanyAdmin(companyId) || (
+        companyExists(companyId) &&
+        memberExists(companyId) &&
+        memberData(companyId).canDeleteVoucher == true
+      );
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 180
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCompany(data, companyId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'memberUids', 'name', 'fyStart', 'fyEnd',
+          'booksBegin', 'currencySymbol', 'decimalPlaces', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'memberUids', 'name', 'mailingName', 'address', 'city',
+          'state', 'country', 'pinCode', 'phone', 'email', 'gstin', 'pan',
+          'fyStart', 'fyEnd', 'booksBegin', 'currencySymbol', 'decimalPlaces',
+          'dateFormat', 'voucherNumbering', 'gstEnabled', 'inventoryEnabled',
+          'payrollEnabled', 'tdsEnabled', 'vatEnabled', 'exciseEnabled', 'serviceTaxEnabled',
+          'billWiseEnabled', 'costCenterEnabled',
+          'theme', 'logoText', 'logoDataUrl',
+          'securityEnabled', 'securityId', 'securityPasswordHash', 'securitySalt',
+          'gstRates', 'voucherPrefixes', 'seeded',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == companyId
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 25
+        && data.memberUids[0] is string
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && (!('mailingName' in data) || (data.mailingName is string && data.mailingName.size() <= 160))
+        && (!('address' in data) || (data.address is string && data.address.size() <= 400))
+        && (!('city' in data) || (data.city is string && data.city.size() <= 80))
+        && (!('state' in data) || (data.state is string && data.state.size() <= 80))
+        && (!('country' in data) || (data.country is string && data.country.size() <= 80))
+        && (!('pinCode' in data) || (data.pinCode is string && data.pinCode.size() <= 20))
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 40))
+        && (!('email' in data) || (data.email is string && data.email.size() <= 160))
+        && (!('gstin' in data) || (data.gstin is string && data.gstin.size() <= 20))
+        && (!('pan' in data) || (data.pan is string && data.pan.size() <= 20))
+        && data.fyStart is string && data.fyStart.size() >= 8 && data.fyStart.size() <= 12
+        && data.fyEnd is string && data.fyEnd.size() >= 8 && data.fyEnd.size() <= 12
+        && data.booksBegin is string && data.booksBegin.size() >= 8 && data.booksBegin.size() <= 12
+        && data.currencySymbol is string && data.currencySymbol.size() >= 1 && data.currencySymbol.size() <= 8
+        && data.decimalPlaces is int && data.decimalPlaces >= 0 && data.decimalPlaces <= 4
+        && (!('dateFormat' in data) || (data.dateFormat is string && data.dateFormat.size() <= 16))
+        && (!('voucherNumbering' in data) || data.voucherNumbering in ['automatic', 'manual'])
+        && (!('gstEnabled' in data) || data.gstEnabled is bool)
+        && (!('inventoryEnabled' in data) || data.inventoryEnabled is bool)
+        && (!('payrollEnabled' in data) || data.payrollEnabled is bool)
+        && (!('tdsEnabled' in data) || data.tdsEnabled is bool)
+        && (!('vatEnabled' in data) || data.vatEnabled is bool)
+        && (!('exciseEnabled' in data) || data.exciseEnabled is bool)
+        && (!('serviceTaxEnabled' in data) || data.serviceTaxEnabled is bool)
+        && (!('billWiseEnabled' in data) || data.billWiseEnabled is bool)
+        && (!('costCenterEnabled' in data) || data.costCenterEnabled is bool)
+        && (!('theme' in data) || data.theme in ['classic-cream', 'classic-slate', 'classic-green'])
+        && (!('logoText' in data) || (data.logoText is string && data.logoText.size() <= 12))
+        && (!('logoDataUrl' in data) || (data.logoDataUrl is string && data.logoDataUrl.size() <= 180000 && (data.logoDataUrl == '' || data.logoDataUrl.matches('^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$'))))
+        && (!('securityEnabled' in data) || data.securityEnabled is bool)
+        && (!('securityId' in data) || (data.securityId is string && data.securityId.size() <= 64))
+        && (!('securityPasswordHash' in data) || (data.securityPasswordHash is string && data.securityPasswordHash.size() <= 128))
+        && (!('securitySalt' in data) || (data.securitySalt is string && data.securitySalt.size() <= 64))
+        && (!('gstRates' in data) || (data.gstRates is list && data.gstRates.size() <= 15))
+        && (!('voucherPrefixes' in data) || (data.voucherPrefixes is map && data.voucherPrefixes.size() <= 25))
+        && (!('seeded' in data) || data.seeded is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCompanyMember(data, memberId) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'role', 'canCreateVoucher',
+          'canAlterVoucher', 'canDeleteVoucher', 'canViewReports',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'role', 'canCreateVoucher',
+          'canAlterVoucher', 'canDeleteVoucher', 'canViewReports',
+          'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == memberId && data.uid.size() <= 128
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 180
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['admin', 'accountant', 'staff']
+        && data.canCreateVoucher is bool
+        && data.canAlterVoucher is bool
+        && data.canDeleteVoucher is bool
+        && data.canViewReports is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBaseRecord(data, companyId, recordId) {
+      return data.keys().hasAll(['id', 'companyId', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id == recordId && data.id.size() <= 128
+        && data.companyId is string && data.companyId == companyId && data.companyId.size() <= 128
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.size() <= 60;
+    }
+
+    function isAllowedSubcollection(subCol) {
+      return subCol in [
+        'groups', 'ledgers', 'voucherTypes', 'vouchers',
+        'stockGroups', 'stockCategories', 'units', 'godowns', 'stockItems',
+        'costCategories', 'costCentres', 'currencies', 'priceLists',
+        'employees', 'payHeads', 'payrollCategories', 'attendanceTypes',
+        'payrollRecords', 'tdsSections', 'bankReconciliations',
+        'budgets', 'auditLogs', 'backups'
+      ];
+    }
+
+    // Users collection (strictly owner-isolated PII)
+    match /users/{userId} {
+      allow get: if isOwnerUid(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isVerified() && isOwnerUid(userId) && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isOwnerUid(userId) && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Companies collection
+    match /companies/{companyId} {
+      allow get: if isSignedIn() && isValidId(companyId)
+        && (existing().ownerId == request.auth.uid || request.auth.uid in existing().memberUids);
+      allow list: if isSignedIn()
+        && (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.memberUids);
+      allow create: if isVerified() && isValidId(companyId)
+        && isValidCompany(incoming(), companyId)
+        && incoming().ownerId == request.auth.uid
+        && request.auth.uid in incoming().memberUids
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(companyId)
+        && isValidCompany(incoming(), companyId)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isCompanyAdmin(companyId)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'memberUids', 'name', 'mailingName', 'address', 'city', 'state', 'country',
+          'pinCode', 'phone', 'email', 'gstin', 'pan', 'fyStart', 'fyEnd', 'booksBegin',
+          'currencySymbol', 'decimalPlaces', 'dateFormat', 'voucherNumbering',
+          'gstEnabled', 'inventoryEnabled', 'payrollEnabled', 'tdsEnabled',
+          'vatEnabled', 'exciseEnabled', 'serviceTaxEnabled',
+          'billWiseEnabled', 'costCenterEnabled', 'theme', 'logoText', 'logoDataUrl',
+          'securityEnabled', 'securityId', 'securityPasswordHash', 'securitySalt',
+          'gstRates', 'voucherPrefixes', 'seeded', 'updatedAt'
+        ]);
+      allow delete: if isVerified() && isValidId(companyId) && isCompanyOwner(companyId);
+
+      // Company RBAC members
+      match /members/{memberId} {
+        allow get: if isSignedIn() && isValidId(companyId) && isValidId(memberId) && isCompanyMember(companyId);
+        allow list: if isSignedIn() && isCompanyMember(companyId);
+        allow create: if isVerified() && isValidId(companyId) && isValidId(memberId)
+          && isValidCompanyMember(incoming(), memberId)
+          && isCompanyAdmin(companyId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(companyId) && isValidId(memberId)
+          && isValidCompanyMember(incoming(), memberId)
+          && isCompanyAdmin(companyId)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'email', 'displayName', 'role', 'canCreateVoucher',
+            'canAlterVoucher', 'canDeleteVoucher', 'canViewReports', 'updatedAt'
+          ]);
+        allow delete: if isVerified() && isValidId(companyId) && isValidId(memberId)
+          && isCompanyAdmin(companyId) && memberId != companyData(companyId).ownerId;
+      }
+
+      // Company accounting subcollections (strictly isolated under Master Gate)
+      match /{subCol}/{recordId} {
+        allow get: if isSignedIn() && isValidId(companyId) && isValidId(recordId)
+          && isAllowedSubcollection(subCol) && isCompanyMember(companyId);
+        allow list: if isSignedIn() && isAllowedSubcollection(subCol) && isCompanyMember(companyId);
+        allow create: if isVerified() && isValidId(companyId) && isValidId(recordId)
+          && isAllowedSubcollection(subCol)
+          && isValidBaseRecord(incoming(), companyId, recordId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (subCol == 'auditLogs' ? isCompanyMember(companyId) : canCreateAccounting(companyId));
+        allow update: if isVerified() && isValidId(companyId) && isValidId(recordId)
+          && isAllowedSubcollection(subCol)
+          && subCol != 'auditLogs'
+          && isValidBaseRecord(incoming(), companyId, recordId)
+          && incoming().id == existing().id
+          && incoming().companyId == existing().companyId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && canAlterAccounting(companyId);
+        allow delete: if isVerified() && isValidId(companyId) && isValidId(recordId)
+          && isAllowedSubcollection(subCol)
+          && subCol != 'auditLogs'
+          && canDeleteAccounting(companyId);
+      }
+    }
+  }
+}
