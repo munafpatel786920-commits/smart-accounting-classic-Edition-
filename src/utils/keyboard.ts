@@ -103,3 +103,102 @@ export function focusSearchField(): boolean {
   }
   return false;
 }
+
+interface KeyboardLockNavigator extends Navigator {
+  keyboard?: {
+    lock?: (keyCodes?: string[]) => Promise<void>;
+    unlock?: () => void;
+  };
+}
+
+let workspaceFullscreen = false;
+const fullscreenListeners = new Set<() => void>();
+let nativeFsListenerAttached = false;
+
+function notifyFullscreenChange(): void {
+  if (typeof document !== 'undefined') {
+    document.documentElement.classList.toggle('sa-workspace-fullscreen', workspaceFullscreen);
+  }
+  fullscreenListeners.forEach((cb) => cb());
+}
+
+export function isAppFullscreen(): boolean {
+  if (typeof document === 'undefined') return workspaceFullscreen;
+  return Boolean(document.fullscreenElement) || workspaceFullscreen;
+}
+
+/**
+ * Locks the Escape key via the Keyboard Lock API while in fullscreen (supported in Chrome/Edge)
+ * so pressing Esc inside menus or screens navigates back instead of cancelling fullscreen.
+ */
+export async function lockEscapeInFullscreen(): Promise<boolean> {
+  if (typeof navigator === 'undefined' || typeof document === 'undefined') {
+    return false;
+  }
+  if (!document.fullscreenElement) return false;
+  const kb = (navigator as KeyboardLockNavigator).keyboard;
+  if (typeof kb?.lock !== 'function') return false;
+  try {
+    await kb.lock(['Escape']);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function unlockEscapeLock(): void {
+  if (typeof navigator === 'undefined') return;
+  const kb = (navigator as KeyboardLockNavigator).keyboard;
+  try {
+    kb?.unlock?.();
+  } catch {
+    // ignore
+  }
+}
+
+export function subscribeAppFullscreen(cb: () => void): () => void {
+  fullscreenListeners.add(cb);
+  if (typeof document !== 'undefined' && !nativeFsListenerAttached) {
+    nativeFsListenerAttached = true;
+    document.addEventListener('fullscreenchange', () => {
+      if (document.fullscreenElement) {
+        workspaceFullscreen = false;
+        void lockEscapeInFullscreen();
+      } else {
+        unlockEscapeLock();
+      }
+      notifyFullscreenChange();
+    });
+  }
+  return () => {
+    fullscreenListeners.delete(cb);
+  };
+}
+
+export async function enterAppFullscreen(): Promise<void> {
+  if (typeof document !== 'undefined' && typeof document.documentElement.requestFullscreen === 'function') {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      }
+      workspaceFullscreen = false;
+      await lockEscapeInFullscreen();
+      notifyFullscreenChange();
+      return;
+    } catch {
+      // If native fullscreen is blocked by a strict embed policy, fall back to edge-to-edge workspace fullscreen.
+    }
+  }
+  workspaceFullscreen = true;
+  notifyFullscreenChange();
+}
+
+export async function exitAppFullscreen(): Promise<void> {
+  unlockEscapeLock();
+  workspaceFullscreen = false;
+  if (typeof document !== 'undefined' && document.fullscreenElement) {
+    await document.exitFullscreen().catch(() => {});
+  }
+  notifyFullscreenChange();
+}
+

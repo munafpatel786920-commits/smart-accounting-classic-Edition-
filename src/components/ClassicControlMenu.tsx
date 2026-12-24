@@ -90,27 +90,10 @@ const CONTROL_MENU_TREE: MenuNode[] = [
     id: 'vouchers',
     label: 'Vouchers',
     hotkey: 'v',
+    shortcut: 'F5',
     section: 'Transactions',
-    subtitle: 'Sales, Purchase, Payment, Receipt, Contra, Stock',
-    children: [
-      { id: 'v_sales', label: 'Sales Invoice', hotkey: 's', shortcut: 'F8', section: 'Core Vouchers', keywords: 'bill gst invoice sell', run: (cb) => cb.onOpenVoucher('Sales') },
-      { id: 'v_purchase', label: 'Purchase Invoice', hotkey: 'p', shortcut: 'F9', section: 'Core Vouchers', keywords: 'buy supplier bill', run: (cb) => cb.onOpenVoucher('Purchase') },
-      { id: 'v_payment', label: 'Payment Entry', hotkey: 'y', shortcut: 'F5', section: 'Core Vouchers', keywords: 'pay cash bank expense', run: (cb) => cb.onOpenVoucher('Payment') },
-      { id: 'v_receipt', label: 'Receipt Entry', hotkey: 'r', shortcut: 'F6', section: 'Core Vouchers', keywords: 'receive collection income', run: (cb) => cb.onOpenVoucher('Receipt') },
-      { id: 'v_journal', label: 'Journal Entry', hotkey: 'j', shortcut: 'F7', section: 'Core Vouchers', keywords: 'adjustment jv', run: (cb) => cb.onOpenVoucher('Journal') },
-      { id: 'v_contra', label: 'Contra Entry', hotkey: 'c', shortcut: 'F4', section: 'Core Vouchers', keywords: 'transfer deposit withdraw', run: (cb) => cb.onOpenVoucher('Contra') },
-      { id: 'v_cn', label: 'Credit Note', hotkey: 'n', section: 'Adjustment Notes', keywords: 'sales return', run: (cb) => cb.onOpenVoucher('Credit Note') },
-      { id: 'v_dn', label: 'Debit Note', hotkey: 'e', section: 'Adjustment Notes', keywords: 'purchase return', run: (cb) => cb.onOpenVoucher('Debit Note') },
-      { id: 'v_stkj', label: 'Stock Journal', hotkey: 't', shortcut: 'Alt+F7', section: 'Inventory & Orders', keywords: 'transfer manufacturing bom', run: (cb) => cb.onOpenVoucher('Stock Journal') },
-      { id: 'v_phst', label: 'Physical Stock', hotkey: 'h', section: 'Inventory & Orders', keywords: 'verification audit', run: (cb) => cb.onOpenVoucher('Physical Stock') },
-      { id: 'v_so', label: 'Sales Order', hotkey: 'o', section: 'Inventory & Orders', run: (cb) => cb.onOpenVoucher('Sales Order') },
-      { id: 'v_po', label: 'Purchase Order', hotkey: 'u', section: 'Inventory & Orders', run: (cb) => cb.onOpenVoucher('Purchase Order') },
-      { id: 'v_deln', label: 'Delivery Note (Challan)', hotkey: 'd', section: 'Inventory & Orders', run: (cb) => cb.onOpenVoucher('Delivery Note') },
-      { id: 'v_rcptn', label: 'Receipt Note (GRN)', hotkey: 'g', section: 'Inventory & Orders', run: (cb) => cb.onOpenVoucher('Receipt Note') },
-      { id: 'v_matout', label: 'Material Out', hotkey: 'm', section: 'Inventory & Orders', run: (cb) => cb.onOpenVoucher('Material Out') },
-      { id: 'v_matin', label: 'Material In', hotkey: 'i', section: 'Inventory & Orders', run: (cb) => cb.onOpenVoucher('Material In') },
-      { id: 'v_other', label: 'Other Voucher Options...', hotkey: 'x', shortcut: 'F10', section: 'More', run: (cb) => cb.onOpenOtherVouchers() },
-    ],
+    keywords: 'payment voucher entry transaction cash bank expense bill',
+    run: (cb) => cb.onOpenVoucher('Payment'),
   },
   {
     id: 'day_book',
@@ -283,6 +266,27 @@ const CONTROL_MENU_TREE: MenuNode[] = [
   },
 ];
 
+// Keep individual voucher types discoverable when typing in the inline '/' menu filter.
+const EXTRA_SEARCH_LEAVES: MenuLeaf[] = [
+  { id: 'v_sales', label: 'Sales Invoice', hotkey: 's', shortcut: 'F8', section: 'Vouchers', keywords: 'bill gst invoice sell', run: (cb) => cb.onOpenVoucher('Sales') },
+  { id: 'v_purchase', label: 'Purchase Invoice', hotkey: 'p', shortcut: 'F9', section: 'Vouchers', keywords: 'buy supplier bill', run: (cb) => cb.onOpenVoucher('Purchase') },
+  { id: 'v_payment', label: 'Payment Entry', hotkey: 'y', shortcut: 'F5', section: 'Vouchers', keywords: 'pay cash bank expense', run: (cb) => cb.onOpenVoucher('Payment') },
+  { id: 'v_receipt', label: 'Receipt Entry', hotkey: 'r', shortcut: 'F6', section: 'Vouchers', keywords: 'receive collection income', run: (cb) => cb.onOpenVoucher('Receipt') },
+  { id: 'v_journal', label: 'Journal Entry', hotkey: 'j', shortcut: 'F7', section: 'Vouchers', keywords: 'adjustment jv', run: (cb) => cb.onOpenVoucher('Journal') },
+  { id: 'v_contra', label: 'Contra Entry', hotkey: 'c', shortcut: 'F4', section: 'Vouchers', keywords: 'transfer deposit withdraw', run: (cb) => cb.onOpenVoucher('Contra') },
+  { id: 'v_cn', label: 'Credit Note', hotkey: 'n', section: 'Vouchers', keywords: 'sales return', run: (cb) => cb.onOpenVoucher('Credit Note') },
+  { id: 'v_dn', label: 'Debit Note', hotkey: 'e', section: 'Vouchers', keywords: 'purchase return', run: (cb) => cb.onOpenVoucher('Debit Note') },
+  { id: 'v_stkj', label: 'Stock Journal', hotkey: 't', shortcut: 'Alt+F7', section: 'Vouchers', keywords: 'transfer manufacturing bom', run: (cb) => cb.onOpenVoucher('Stock Journal') },
+  { id: 'v_phst', label: 'Physical Stock', hotkey: 'h', section: 'Vouchers', keywords: 'verification audit', run: (cb) => cb.onOpenVoucher('Physical Stock') },
+  { id: 'v_so', label: 'Sales Order', hotkey: 'o', section: 'Vouchers', keywords: 'order', run: (cb) => cb.onOpenVoucher('Sales Order') },
+  { id: 'v_po', label: 'Purchase Order', hotkey: 'u', section: 'Vouchers', keywords: 'order', run: (cb) => cb.onOpenVoucher('Purchase Order') },
+  { id: 'v_deln', label: 'Delivery Note (Challan)', hotkey: 'd', section: 'Vouchers', keywords: 'challan dispatch', run: (cb) => cb.onOpenVoucher('Delivery Note') },
+  { id: 'v_rcptn', label: 'Receipt Note (GRN)', hotkey: 'g', section: 'Vouchers', keywords: 'grn goods receipt', run: (cb) => cb.onOpenVoucher('Receipt Note') },
+  { id: 'v_matout', label: 'Material Out', hotkey: 'm', section: 'Vouchers', keywords: 'job work', run: (cb) => cb.onOpenVoucher('Material Out') },
+  { id: 'v_matin', label: 'Material In', hotkey: 'i', section: 'Vouchers', keywords: 'job work', run: (cb) => cb.onOpenVoucher('Material In') },
+  { id: 'v_other', label: 'Other Voucher Options...', hotkey: 'x', shortcut: 'F10', section: 'Vouchers', keywords: 'more types', run: (cb) => cb.onOpenOtherVouchers() },
+];
+
 function renderMnemonic(label: string, hotkey: string, selected: boolean) {
   const idx = label.toLowerCase().indexOf(hotkey.toLowerCase());
   const accentCls = selected
@@ -324,8 +328,32 @@ interface ClassicControlMenuProps {
   callbacks: ControlMenuActionCallbacks;
 }
 
+const EMBEDDED_COLUMNS: { title: string; subtitle: string; ids: string[] }[] = [
+  {
+    title: 'Vouchers & Masters',
+    subtitle: 'Daily entries & setup',
+    ids: ['vouchers', 'day_book', 'create_master', 'alter_master'],
+  },
+  {
+    title: 'Banking, Payroll & Tax',
+    subtitle: 'Accounts, TDS, GST & ageing',
+    ids: ['banking', 'payroll_entry', 'taxation', 'outstandings'],
+  },
+  {
+    title: 'Financial Reports',
+    subtitle: 'Live statements & inventory',
+    ids: ['dashboard_overview', 'bs', 'pnl', 'tb', 'stock_sum'],
+  },
+  {
+    title: 'Analysis & System',
+    subtitle: 'Ratios, registers & tools',
+    ids: ['ratios', 'more_reports', 'company', 'utilities'],
+  },
+];
+
 export function ClassicControlMenu({
   variant,
+  companyName,
   activeCompanyId,
   isActive = true,
   onClose,
@@ -335,7 +363,7 @@ export function ClassicControlMenu({
   const [selIdx, setSelIdx] = useState(0);
   const [rootLastIdx, setRootLastIdx] = useState(0);
   const [query, setQuery] = useState('');
-  const [showFilter, setShowFilter] = useState(false);
+  const [showFilter, setShowFilter] = useState(variant === 'drawer');
 
   const filterRef = useRef<HTMLInputElement>(null);
   const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -359,7 +387,33 @@ export function ClassicControlMenu({
     [groupId]
   );
 
-  const currentNodes: MenuNode[] = activeGroup ? activeGroup.children : CONTROL_MENU_TREE;
+  // Ordered flat list matches visual column order at root so keyboard arrows move naturally.
+  const orderedColumns = useMemo(() => {
+    const byId = new Map<string, MenuNode>(CONTROL_MENU_TREE.map((n) => [n.id, n]));
+    const cols: { title: string; subtitle: string; items: { node: MenuNode; flatIdx: number }[] }[] = [];
+    let idx = 0;
+    for (const def of EMBEDDED_COLUMNS) {
+      const items: { node: MenuNode; flatIdx: number }[] = [];
+      for (const id of def.ids) {
+        const node = byId.get(id);
+        if (node) {
+          items.push({ node, flatIdx: idx });
+          idx += 1;
+        }
+      }
+      cols.push({ title: def.title, subtitle: def.subtitle, items });
+    }
+    return cols;
+  }, []);
+
+  const currentNodes: MenuNode[] = useMemo(() => {
+    if (activeGroup) return activeGroup.children;
+    const flat: MenuNode[] = [];
+    for (const col of orderedColumns) {
+      for (const item of col.items) flat.push(item.node);
+    }
+    return flat;
+  }, [activeGroup, orderedColumns]);
 
   const searchHits = useMemo<SearchHit[]>(() => {
     const q = query.trim().toLowerCase();
@@ -390,6 +444,18 @@ export function ClassicControlMenu({
             leaf: node,
           });
         }
+      }
+    }
+    for (const leaf of EXTRA_SEARCH_LEAVES) {
+      const hay = `${leaf.label} ${leaf.section || ''} ${leaf.keywords || ''}`.toLowerCase();
+      if (hay.includes(q)) {
+        hits.push({
+          id: leaf.id,
+          label: leaf.label,
+          groupLabel: leaf.section || 'Vouchers',
+          shortcut: leaf.shortcut,
+          leaf,
+        });
       }
     }
     return hits;
@@ -427,40 +493,73 @@ export function ClassicControlMenu({
   };
 
   const stepBack = () => {
-    if (isSearching || showFilter) {
+    if (isSearching) {
       setQuery('');
-      setShowFilter(false);
-      filterRef.current?.blur();
       return;
     }
     if (activeGroup) {
       setGroupId(null);
       setSelIdx(rootLastIdx);
+      if (variant === 'embedded' && showFilter) {
+        setShowFilter(false);
+        filterRef.current?.blur();
+      }
+      return;
+    }
+    if (variant === 'embedded' && showFilter) {
+      setShowFilter(false);
+      filterRef.current?.blur();
       return;
     }
     onClose?.();
   };
 
-  // Capture-phase keyboard handler: Arrows, Home/End, Enter, ArrowLeft/Right, Esc, '/' filter, and single-letter hotkeys
+  const jumpColumn = (dir: 1 | -1): boolean => {
+    if (activeGroup || isSearching) return false;
+    let colIdx = -1;
+    let rowIdx = 0;
+    for (let c = 0; c < orderedColumns.length; c++) {
+      const r = orderedColumns[c].items.findIndex((it) => it.flatIdx === selIdx);
+      if (r !== -1) {
+        colIdx = c;
+        rowIdx = r;
+        break;
+      }
+    }
+    if (colIdx === -1) return false;
+    const nextColIdx = (colIdx + dir + orderedColumns.length) % orderedColumns.length;
+    const nextItems = orderedColumns[nextColIdx].items;
+    if (nextItems.length === 0) return false;
+    setSelIdx(nextItems[Math.min(rowIdx, nextItems.length - 1)].flatIdx);
+    return true;
+  };
+
+  // Capture-phase keyboard handler: Arrows (2D across columns at root), Home/End, Enter, Esc, '/' filter, single-letter hotkeys
   useEffect(() => {
     if (!isActive) return;
     const onKey = (e: KeyboardEvent) => {
-      if (variant === 'embedded' && document.querySelector('[role="dialog"], [aria-modal="true"]')) return;
+      if (
+        variant === 'embedded' &&
+        document.querySelector('[role="dialog"], [aria-modal="true"], [data-sa-top-dropdown="true"]')
+      ) {
+        return;
+      }
       if (e.ctrlKey || e.altKey || e.metaKey) return;
 
       const target = e.target as HTMLElement | null;
       const inOurFilter = target === filterRef.current;
       const tag = target?.tagName;
-      if (!inOurFilter && (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA')) return;
 
       if (e.key === 'Escape') {
-        if (isSearching || showFilter || activeGroup || variant === 'drawer') {
+        if (isSearching || activeGroup || variant === 'drawer' || (variant === 'embedded' && (showFilter || inOurFilter))) {
           e.preventDefault();
           e.stopPropagation();
           stepBack();
         }
         return;
       }
+
+      if (!inOurFilter && (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA')) return;
 
       if (e.key === 'ArrowDown') {
         if (visibleCount === 0) return;
@@ -489,6 +588,13 @@ export function ClassicControlMenu({
         return;
       }
       if (e.key === 'ArrowRight' && !isSearching && !inOurFilter) {
+        if (!activeGroup) {
+          if (jumpColumn(1)) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+          return;
+        }
         const node = currentNodes[selIdx];
         if (node && isMenuGroup(node)) {
           e.preventDefault();
@@ -497,10 +603,15 @@ export function ClassicControlMenu({
         }
         return;
       }
-      if (e.key === 'ArrowLeft' && !isSearching && !inOurFilter && activeGroup) {
-        e.preventDefault();
-        e.stopPropagation();
-        stepBack();
+      if (e.key === 'ArrowLeft' && !isSearching && !inOurFilter) {
+        if (activeGroup) {
+          e.preventDefault();
+          e.stopPropagation();
+          stepBack();
+        } else if (jumpColumn(-1)) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
         return;
       }
       if (e.key === 'Enter') {
@@ -544,8 +655,8 @@ export function ClassicControlMenu({
       }
     };
 
-    window.addEventListener('keydown', onKey, variant === 'drawer');
-    return () => window.removeEventListener('keydown', onKey, variant === 'drawer');
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   });
 
   useEffect(() => {
@@ -553,82 +664,178 @@ export function ClassicControlMenu({
       setGroupId(null);
       setSelIdx(0);
       setQuery('');
-      setShowFilter(false);
+      setShowFilter(true);
+      setTimeout(() => filterRef.current?.focus(), 20);
     }
   }, [variant]);
 
-  let lastSection = '';
-
-  const menuCard = (
-    <div className="w-full max-w-[348px] flex flex-col">
-      {/* Subtle Breadcrumb above the floating card when drilled down */}
-      <div className="px-1 pb-1 min-h-[20px] flex items-center justify-between text-[12px] text-[var(--sa-muted)]">
-        {activeGroup ? (
-          <button
-            type="button"
-            onClick={stepBack}
-            className="inline-flex items-center gap-0.5 italic hover:text-[var(--sa-text)] hover:underline cursor-pointer"
-          >
-            <ChevronLeft className="w-3.5 h-3.5" />
-            <span>Smart Desk</span>
-          </button>
-        ) : (
-          <span className="font-mono text-[11px] uppercase tracking-[0.06em] opacity-80">
-            Smart Accounting · Classic
-          </span>
-        )}
-        <span className="font-mono text-[10.5px] opacity-80">
-          {variant === 'drawer' ? 'Alt+Q' : '/ Filter'}
+  const renderCommandRow = (node: MenuNode, flatIdx: number, showDesc = false, compact = false) => {
+    const selected = flatIdx === selIdx;
+    const group = isMenuGroup(node);
+    return (
+      <button
+        key={node.id}
+        ref={(el) => {
+          rowRefs.current[flatIdx] = el;
+        }}
+        type="button"
+        data-sa-menu-row="1"
+        role="menuitem"
+        title={group && node.subtitle ? node.subtitle : undefined}
+        onMouseEnter={() => setSelIdx(flatIdx)}
+        onClick={() => activateNode(node, flatIdx)}
+        className={`w-full rounded-[3px] flex items-center justify-between gap-2 text-left cursor-pointer transition-colors duration-150 ${
+          compact ? 'sa-desk-cmd-row' : 'px-3 py-2'
+        } ${
+          selected
+            ? 'bg-[#0d6e66] dark:bg-[#0f766e] text-white'
+            : 'text-[var(--sa-text)] hover:bg-[var(--sa-surface-hover)]'
+        }`}
+      >
+        <div className="min-w-0">
+          <div className={`${compact ? 'text-[13px] leading-snug' : 'text-[13.5px] leading-snug'} truncate ${selected ? 'font-semibold' : 'font-medium'}`}>
+            {renderMnemonic(node.label, node.hotkey, selected)}
+          </div>
+          {showDesc && group && node.subtitle && (
+            <div className={`${compact ? 'sa-desk-cmd-sub ' : ''}text-[11px] truncate mt-0.5 ${selected ? 'text-teal-100/90' : 'text-[var(--sa-muted)]'}`}>
+              {node.subtitle}
+            </div>
+          )}
+        </div>
+        <span className="flex items-center gap-1.5 shrink-0">
+          {!group && node.shortcut && (
+            <span className={`font-mono text-[11px] ${selected ? 'text-teal-100' : 'text-[var(--sa-muted)]'}`}>
+              {node.shortcut}
+            </span>
+          )}
+          {group && (
+            <ChevronRight className={`w-3.5 h-3.5 ${selected ? 'text-teal-100' : 'text-[var(--sa-muted)]'}`} />
+          )}
         </span>
-      </div>
+      </button>
+    );
+  };
 
-      {/* Original Floating Clean Card (Navy header + Soft surface + Deep Teal active bar) */}
-      <div className="flex flex-col bg-[var(--sa-surface)] border border-[var(--sa-border-strong)] rounded-[3px] shadow-[0_12px_30px_rgba(15,23,42,0.11)] dark:shadow-[0_16px_38px_rgba(0,0,0,0.45)] overflow-hidden max-h-[calc(100vh-148px)]">
-        {/* Header Bar */}
-        <div className="bg-[var(--sa-navy)] text-white px-4 py-2 flex items-center justify-between gap-2 shrink-0 border-b-2 border-[var(--sa-accent)]">
-          <h2 className="font-display text-[14.5px] font-bold tracking-wide truncate">
-            {isSearching
-              ? `Search (${searchHits.length})`
-              : activeGroup
-              ? activeGroup.label
-              : 'Smart Desk'}
-          </h2>
-          <div className="flex items-center gap-1 shrink-0">
+  const renderSearchGrid = (colsClass: string) =>
+    searchHits.length === 0 ? (
+      <div className="px-4 py-10 text-center text-[13px] text-[var(--sa-muted)]">
+        No command matches &ldquo;{query}&rdquo;.
+      </div>
+    ) : (
+      <div className={`grid ${colsClass} gap-1.5`}>
+        {searchHits.map((hit, idx) => {
+          const selected = idx === selIdx;
+          return (
+            <button
+              key={hit.id}
+              ref={(el) => {
+                rowRefs.current[idx] = el;
+              }}
+              type="button"
+              data-sa-menu-row="1"
+              role="menuitem"
+              onMouseEnter={() => setSelIdx(idx)}
+              onClick={() => runLeaf(hit.leaf)}
+              className={`w-full px-3 py-2 rounded-[3px] flex items-center justify-between gap-2 text-left cursor-pointer transition-colors duration-150 ${
+                selected
+                  ? 'bg-[#0d6e66] dark:bg-[#0f766e] text-white'
+                  : 'text-[var(--sa-text)] hover:bg-[var(--sa-surface-hover)] border border-transparent'
+              }`}
+            >
+              <div className="min-w-0">
+                <div className={`text-[13.5px] truncate ${selected ? 'font-semibold' : 'font-medium'}`}>
+                  {hit.label}
+                </div>
+                <div className={`text-[11px] truncate ${selected ? 'text-teal-100' : 'text-[var(--sa-muted)]'}`}>
+                  {hit.groupLabel}
+                </div>
+              </div>
+              {hit.shortcut && (
+                <span className={`font-mono text-[11px] shrink-0 ${selected ? 'text-teal-100' : 'text-[var(--sa-muted)]'}`}>
+                  {hit.shortcut}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    );
+
+  const renderSubmenuPanel = (colsClass: string) => {
+    if (!activeGroup) return null;
+    const grouped: { section: string; items: { node: MenuNode; idx: number }[] }[] = [];
+    activeGroup.children.forEach((child, idx) => {
+      const sec = child.section || 'Options';
+      const existing = grouped.find((g) => g.section === sec);
+      if (existing) existing.items.push({ node: child, idx });
+      else grouped.push({ section: sec, items: [{ node: child, idx }] });
+    });
+
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--sa-border)]">
+          <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
-              onClick={() => {
-                setShowFilter((s) => !s);
-                setTimeout(() => filterRef.current?.focus(), 0);
-              }}
-              title="Filter menu (/)"
-              className="h-6 px-1.5 rounded-[2px] hover:bg-white/15 text-white/90 inline-flex items-center gap-1 text-[11px] font-mono cursor-pointer"
+              onClick={stepBack}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[3px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface-alt)] hover:bg-[var(--sa-surface-hover)] text-[12px] font-semibold text-[var(--sa-text)] cursor-pointer whitespace-nowrap shrink-0"
             >
-              <Search className="w-3.5 h-3.5" />
+              <ChevronLeft className="w-3.5 h-3.5" />
+              <span>All Menus</span>
             </button>
-            {variant === 'drawer' && onClose && (
-              <button
-                type="button"
-                onClick={onClose}
-                title="Close (Esc)"
-                className="h-6 w-6 rounded-[2px] hover:bg-white/15 text-white inline-flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
+            <div className="min-w-0">
+              <h2 className="font-display text-[16px] font-bold text-[var(--sa-text)] truncate">
+                {activeGroup.label}
+              </h2>
+              {activeGroup.subtitle && (
+                <p className="text-[11.5px] text-[var(--sa-muted)] truncate">{activeGroup.subtitle}</p>
+              )}
+            </div>
           </div>
+          <span className="font-mono text-[11px] text-[var(--sa-muted)] whitespace-nowrap shrink-0">
+            Esc or ← Back
+          </span>
         </div>
 
-        {/* Inline search bar (appears on '/' or search icon) */}
-        {(showFilter || isSearching) && (
-          <div className="px-3 py-1.5 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border)] flex items-center gap-2 shrink-0">
-            <Search className="w-3.5 h-3.5 text-[var(--sa-muted)] shrink-0" />
+        <div className={`grid ${colsClass} gap-x-6 gap-y-4`}>
+          {grouped.map((g) => (
+            <div key={g.section} className="min-w-0">
+              <div className="px-3 pb-1.5 mb-1 border-b border-[var(--sa-border)] text-[11px] font-bold tracking-[0.04em] text-[var(--sa-accent-text)]">
+                {g.section}
+              </div>
+              <div className="space-y-0.5">
+                {g.items.map(({ node, idx }) => renderCommandRow(node, idx, false))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  };
+
+  // DRAWER VARIANT: Wide Horizontal Spotlight Command Sheet (Alt+Q anywhere)
+  if (variant === 'drawer') {
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Command Navigator"
+        className="fixed inset-0 z-50 bg-slate-950/50 flex items-start justify-center pt-[8vh] px-4 pb-6 no-print"
+        onMouseDown={(e) => {
+          if (e.target === e.currentTarget) onClose?.();
+        }}
+      >
+        <div className="w-full max-w-[820px] flex flex-col bg-[var(--sa-surface)] border border-[var(--sa-border-strong)] border-t-[3px] border-t-[var(--sa-navy)] rounded-[4px] shadow-[0_20px_50px_rgba(15,23,42,0.28)] overflow-hidden max-h-[82vh]">
+          {/* Integrated Search Header */}
+          <div className="px-4 py-3 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border)] flex items-center gap-3 shrink-0">
+            <Search className="w-4 h-4 text-[var(--sa-accent-text)] shrink-0" />
             <input
               ref={filterRef}
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Type voucher, master, report..."
-              className="w-full bg-transparent text-[13px] text-[var(--sa-text)] placeholder:text-[var(--sa-muted)] focus:outline-none"
+              placeholder={`Jump to any voucher, master, or report${companyName ? ` in ${companyName}` : ''}…`}
+              className="w-full bg-transparent text-[14.5px] font-medium text-[var(--sa-text)] placeholder:text-[var(--sa-muted)] focus:outline-none"
             />
             {query && (
               <button
@@ -640,155 +847,152 @@ export function ClassicControlMenu({
                 className="text-[var(--sa-muted)] hover:text-[var(--sa-text)] cursor-pointer"
                 aria-label="Clear filter"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4" />
+              </button>
+            )}
+            <span className="hidden sm:inline font-mono text-[11px] text-[var(--sa-muted)] whitespace-nowrap shrink-0">
+              Alt+Q
+            </span>
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                title="Close (Esc)"
+                className="h-7 w-7 rounded-[3px] hover:bg-[var(--sa-surface-hover)] text-[var(--sa-muted)] hover:text-[var(--sa-text)] inline-flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
               </button>
             )}
           </div>
-        )}
 
-        {/* Calm, spacious vertical command list */}
-        <div
-          className="flex-1 overflow-y-auto py-2 px-1.5"
-          role="menu"
-          aria-label="Smart Desk Menu"
-        >
-          {isSearching ? (
-            searchHits.length === 0 ? (
-              <div className="px-4 py-8 text-center text-[13px] text-[var(--sa-muted)]">
-                No menu item matches &ldquo;{query}&rdquo;.
-              </div>
+          {/* Wide 2-Column Command Body */}
+          <div className="flex-1 overflow-y-auto p-4 sm:p-5" role="menu" aria-label="Command Navigator">
+            {isSearching ? (
+              renderSearchGrid('grid-cols-1 sm:grid-cols-2')
+            ) : activeGroup ? (
+              renderSubmenuPanel('grid-cols-1 sm:grid-cols-2')
             ) : (
-              searchHits.map((hit, idx) => {
-                const selected = idx === selIdx;
-                return (
-                  <button
-                    key={hit.id}
-                    ref={(el) => {
-                      rowRefs.current[idx] = el;
-                    }}
-                    type="button"
-                    data-sa-menu-row="1"
-                    role="menuitem"
-                    onMouseEnter={() => setSelIdx(idx)}
-                    onClick={() => runLeaf(hit.leaf)}
-                    className={`w-full px-3.5 py-1.5 rounded-[2px] flex items-center justify-between gap-2 text-left text-[13.5px] cursor-pointer transition-colors ${
-                      selected
-                        ? 'bg-[#0d6e66] dark:bg-[#0f766e] text-white font-semibold'
-                        : 'text-[var(--sa-text)] hover:bg-[var(--sa-surface-hover)]'
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <div className="truncate">{hit.label}</div>
-                      <div className={`text-[10.5px] truncate ${selected ? 'text-teal-100' : 'text-[var(--sa-muted)]'}`}>
-                        {hit.groupLabel}
-                      </div>
-                    </div>
-                    {hit.shortcut && (
-                      <span className={`font-mono text-[11px] shrink-0 ${selected ? 'text-teal-100' : 'text-[var(--sa-muted)]'}`}>
-                        {hit.shortcut}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-5">
+                {orderedColumns.map((col) => (
+                  <div key={col.title} className="min-w-0">
+                    <div className="px-3 pb-1.5 mb-1 border-b border-[var(--sa-border)] flex items-baseline justify-between gap-2">
+                      <span className="text-[12px] font-bold text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)]">
+                        {col.title}
                       </span>
-                    )}
-                  </button>
-                );
-              })
-            )
-          ) : (
-            currentNodes.map((node, idx) => {
-              const selected = idx === selIdx;
-              const showSection = node.section && node.section !== lastSection;
-              if (node.section) lastSection = node.section;
-              const group = isMenuGroup(node);
-
-              return (
-                <div key={node.id}>
-                  {showSection && (
-                    <div
-                      className={`px-3.5 text-[10px] font-bold uppercase tracking-[0.09em] text-[var(--sa-accent-text)]/85 select-none ${
-                        idx === 0 ? 'pt-1 pb-1' : 'pt-3 pb-1'
-                      }`}
-                    >
-                      {node.section}
+                      <span className="text-[11px] text-[var(--sa-muted)] truncate">{col.subtitle}</span>
                     </div>
-                  )}
-                  <button
-                    ref={(el) => {
-                      rowRefs.current[idx] = el;
-                    }}
-                    type="button"
-                    data-sa-menu-row="1"
-                    role="menuitem"
-                    onMouseEnter={() => setSelIdx(idx)}
-                    onClick={() => activateNode(node, idx)}
-                    className={`w-full px-3.5 py-[5px] rounded-[2px] flex items-center justify-between gap-2 text-left text-[14px] leading-snug cursor-pointer transition-colors ${
-                      selected
-                        ? 'bg-[#0d6e66] dark:bg-[#0f766e] text-white font-semibold'
-                        : 'text-[var(--sa-text)] hover:bg-[var(--sa-surface-hover)] font-medium'
-                    }`}
-                  >
-                    <span className="truncate">{renderMnemonic(node.label, node.hotkey, selected)}</span>
-                    <span className="flex items-center gap-1.5 shrink-0">
-                      {!group && node.shortcut && (
-                        <span className={`font-mono text-[11px] ${selected ? 'text-teal-100' : 'text-[var(--sa-muted)]'}`}>
-                          {node.shortcut}
-                        </span>
-                      )}
-                      {group && (
-                        <ChevronRight
-                          className={`w-3.5 h-3.5 ${selected ? 'text-teal-100' : 'text-[var(--sa-muted)]'}`}
-                        />
-                      )}
-                    </span>
-                  </button>
-                </div>
-              );
-            })
-          )}
+                    <div className="space-y-0.5">
+                      {col.items.map(({ node, flatIdx }) => renderCommandRow(node, flatIdx, false))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
 
-          {/* Back / Close row inside the calm card */}
-          {(activeGroup || variant === 'drawer') && !isSearching && (
-            <div className="mt-2 pt-2 border-t border-[var(--sa-border)]/70">
-              <button
-                type="button"
-                onClick={stepBack}
-                className="w-full px-3.5 py-[5px] rounded-[2px] flex items-center justify-between text-left text-[13.5px] font-medium text-[var(--sa-muted)] hover:bg-[var(--sa-surface-hover)] hover:text-[var(--sa-text)] cursor-pointer"
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <ChevronLeft className="w-3.5 h-3.5" />
-                  <span>{activeGroup ? 'Back to Smart Desk' : 'Close Menu'}</span>
-                </span>
-                <span className="font-mono text-[10.5px]">Esc</span>
-              </button>
-            </div>
-          )}
+          <div className="px-4 py-2 bg-[var(--sa-surface-alt)] border-t border-[var(--sa-border)] text-[11px] font-mono text-[var(--sa-muted)] flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <span>↑↓ Move · ←→ Columns · Underlined letter jumps</span>
+            <span className="inline-flex items-center gap-3">
+              <span className="inline-flex items-center gap-1">
+                <CornerDownLeft className="w-3 h-3" />
+                <span>Open</span>
+              </span>
+              <span>Esc Back / Close</span>
+            </span>
+          </div>
         </div>
-
-        {/* Minimal Footer Hint */}
-        <div className="px-3.5 py-1.5 bg-[var(--sa-surface-alt)] border-t border-[var(--sa-border)] text-[10.5px] font-mono text-[var(--sa-muted)] flex items-center justify-between gap-2 shrink-0">
-          <span>↑↓ Move · Letter Jump</span>
-          <span className="inline-flex items-center gap-1">
-            <CornerDownLeft className="w-3 h-3" />
-            <span>Open</span>
-          </span>
-        </div>
-      </div>
-    </div>
-  );
-
-  if (variant === 'drawer') {
-    return (
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Smart Desk Menu"
-        className="fixed inset-0 z-50 bg-slate-950/45 flex items-center justify-center p-4 no-print"
-        onMouseDown={(e) => {
-          if (e.target === e.currentTarget) onClose?.();
-        }}
-      >
-        {menuCard}
       </div>
     );
   }
 
-  return menuCard;
+  // EMBEDDED VARIANT: Full-Width Open 4-Column Command Board (Zero narrow Tally floating box)
+  return (
+    <div className="w-full flex flex-col gap-1.5" role="menu" aria-label="Smart Desk Command Board">
+      {/* Inline Command Bar Header */}
+      <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="flex items-baseline gap-2.5 min-w-0">
+          <h2 className="font-display text-[14.5px] font-bold text-[var(--sa-text)] whitespace-nowrap">
+            {isSearching
+              ? `Matching commands (${searchHits.length})`
+              : activeGroup
+              ? activeGroup.label
+              : 'Command Board'}
+          </h2>
+          <span className="text-[11.5px] text-[var(--sa-muted)] hidden md:inline">
+            {isSearching
+              ? 'Press Enter to open highlighted result'
+              : activeGroup
+              ? 'Use letter key, arrows, or Esc to return'
+              : 'Press any underlined letter, use arrow keys across columns, or type / to search'}
+          </span>
+        </div>
+
+        <div className="w-full sm:w-[290px] flex items-center gap-2 px-2.5 py-1 rounded-[3px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface)] focus-within:border-[var(--sa-accent)] transition-colors">
+          <Search className="w-3.5 h-3.5 text-[var(--sa-muted)] shrink-0" />
+          <input
+            ref={filterRef}
+            type="text"
+            value={query}
+            onFocus={() => setShowFilter(true)}
+            onBlur={() => {
+              if (!query) setShowFilter(false);
+            }}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Find voucher, ledger, report… (/)"
+            className="w-full bg-transparent text-[12.5px] text-[var(--sa-text)] placeholder:text-[var(--sa-muted)] focus:outline-none"
+          />
+          {query && (
+            <button
+              type="button"
+              onClick={() => {
+                setQuery('');
+                filterRef.current?.focus();
+              }}
+              className="text-[var(--sa-muted)] hover:text-[var(--sa-text)] cursor-pointer"
+              aria-label="Clear filter"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Main Horizontal Open Surface */}
+      <div className="w-full bg-[var(--sa-surface)] border border-[var(--sa-border-strong)] rounded-[4px] shadow-[0_1px_4px_rgba(15,31,53,0.05)] flex flex-col justify-between sa-desk-cmd-card">
+        <div>
+          {isSearching ? (
+            renderSearchGrid('grid-cols-1 sm:grid-cols-2 lg:grid-cols-3')
+          ) : activeGroup ? (
+            renderSubmenuPanel('grid-cols-1 sm:grid-cols-2 lg:grid-cols-3')
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 divide-y sm:divide-y-0 md:divide-x divide-[var(--sa-border)] gap-y-3 md:gap-y-0">
+              {orderedColumns.map((col, colIdx) => (
+                <div
+                  key={col.title}
+                  className={`min-w-0 ${colIdx === 0 ? 'md:pr-3' : colIdx === orderedColumns.length - 1 ? 'md:pl-3' : 'md:px-3'} ${
+                    colIdx % 2 === 1 ? 'sm:pl-3 md:pl-3' : 'sm:pr-3 md:pr-3'
+                  } ${colIdx > 0 ? 'pt-2.5 sm:pt-0' : ''}`}
+                >
+                  <div className="px-2.5 py-1 mb-1.5 rounded-[3px] bg-[var(--sa-surface-alt)] border border-[var(--sa-border)] flex items-baseline justify-between gap-2">
+                    <div className="font-display text-[12px] font-bold text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)] truncate">
+                      {col.title}
+                    </div>
+                    <div className="text-[10.5px] text-[var(--sa-muted)] truncate hidden xl:block">{col.subtitle}</div>
+                  </div>
+                  <div className="space-y-0.5">
+                    {col.items.map(({ node, flatIdx }) => renderCommandRow(node, flatIdx, true, true))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="sa-desk-cmd-footer mt-2 pt-2 border-t border-[var(--sa-border)] flex items-center justify-between gap-3 text-[11px] font-mono text-[var(--sa-muted)] shrink-0">
+          <span>Underlined Letter: Instant Open · ↑↓←→: Navigate Columns · Enter: Execute</span>
+          <span>/: Quick Filter · F3: Switch Company · Alt+Q: Command Overlay · Esc: Back</span>
+        </div>
+      </div>
+    </div>
+  );
 }

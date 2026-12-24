@@ -265,7 +265,22 @@ export function MastersManager({
   useEffect(() => {
     if (!isActive) return;
     const h = (e: KeyboardEvent) => {
-      if (deleteTarget || editing !== null || showChart || ctxMenu) return;
+      if (deleteTarget || editing !== null || ctxMenu) return;
+
+      if (e.key === 'Escape' && !showChart) {
+        if (search) {
+          e.preventDefault();
+          e.stopPropagation();
+          setSearch('');
+        } else {
+          e.preventDefault();
+          e.stopPropagation();
+          onBack();
+        }
+        return;
+      }
+
+      if (showChart) return;
 
       const target = e.target as HTMLElement | null;
       const inSearch = target?.getAttribute('data-sa-search') === 'true';
@@ -301,7 +316,7 @@ export function MastersManager({
     };
     window.addEventListener('keydown', h, true);
     return () => window.removeEventListener('keydown', h, true);
-  }, [ctxMenu, deleteTarget, editing, isActive, rows, selIdx, selectedRow, showChart, tab]);
+  }, [ctxMenu, deleteTarget, editing, isActive, onBack, rows, search, selIdx, selectedRow, showChart, tab]);
 
   const handleSortCol = (key: string) => {
     const k = key as SortKey;
@@ -413,6 +428,8 @@ export function MastersManager({
           company={company}
           groups={dataset.groups}
           ledgers={dataset.ledgers}
+          isActive={isActive && editing === null && !deleteTarget}
+          onBack={onBack}
           onAlterLedger={(l) => {
             setTab('ledgers');
             setEditing(l as unknown as Record<string, unknown>);
@@ -830,12 +847,16 @@ function ChartOfAccountsView({
   company,
   groups,
   ledgers,
+  isActive = true,
+  onBack,
   onAlterLedger,
   onViewLedger,
 }: {
   company: Company;
   groups: AccountGroup[];
   ledgers: Ledger[];
+  isActive?: boolean;
+  onBack?: () => void;
   onAlterLedger: (l: Ledger) => void;
   onViewLedger?: (ledgerId: string) => void;
 }) {
@@ -843,6 +864,26 @@ function ChartOfAccountsView({
   const [natureFilter, setNatureFilter] = useState('ALL');
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [ctx, setCtx] = useState<{ x: number; y: number; ledger: Ledger } | null>(null);
+
+  useEffect(() => {
+    if (!isActive) return;
+    const h = (e: KeyboardEvent) => {
+      if (ctx) return;
+      if (e.key === 'Escape') {
+        if (filter) {
+          e.preventDefault();
+          e.stopPropagation();
+          setFilter('');
+        } else if (onBack) {
+          e.preventDefault();
+          e.stopPropagation();
+          onBack();
+        }
+      }
+    };
+    window.addEventListener('keydown', h, true);
+    return () => window.removeEventListener('keydown', h, true);
+  }, [ctx, filter, isActive, onBack]);
 
   const toggleGroup = (id: string) => {
     setCollapsed((prev) => {

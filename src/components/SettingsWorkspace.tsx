@@ -26,6 +26,7 @@ export function SettingsWorkspace({
   onResetShortcuts,
   onSaveCompanyConfig,
   onNavigate,
+  onBack,
 }: {
   company: Company | null;
   theme: 'light' | 'dark';
@@ -35,6 +36,7 @@ export function SettingsWorkspace({
   onResetShortcuts: () => void;
   onSaveCompanyConfig: (updates: Partial<Company>) => Promise<void>;
   onNavigate: (screen: ScreenId, opts?: NavOptions) => void;
+  onBack?: () => void;
 }) {
   const [dateFormat, setDateFormat] = useState(company?.dateFormat || 'DD-MM-YYYY');
   const [voucherNumbering, setVoucherNumbering] = useState<'automatic' | 'manual'>(
@@ -71,6 +73,20 @@ export function SettingsWorkspace({
     window.addEventListener('keydown', h, true);
     return () => window.removeEventListener('keydown', h, true);
   }, [capturingId, onUpdateShortcuts, shortcuts]);
+
+  useEffect(() => {
+    if (capturingId || !onBack) return;
+    const h = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        if (document.querySelector('[role="dialog"], [aria-modal="true"], [data-sa-top-dropdown="true"]')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        onBack();
+      }
+    };
+    window.addEventListener('keydown', h, true);
+    return () => window.removeEventListener('keydown', h, true);
+  }, [capturingId, onBack]);
 
   const handleSavePrefs = async () => {
     if (!company) return;

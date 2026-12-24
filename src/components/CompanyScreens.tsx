@@ -38,6 +38,18 @@ function CompanyUnlockModal({
   const [err, setErr] = useState('');
   const [checking, setChecking] = useState(false);
 
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onCancel();
+      }
+    };
+    window.addEventListener('keydown', h, true);
+    return () => window.removeEventListener('keydown', h, true);
+  }, [onCancel]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErr('');
@@ -246,6 +258,18 @@ export function CompanyListScreen({
     if (!isActive) return;
     const h = (e: KeyboardEvent) => {
       if (pendingDelete || ctxMenu || unlockTarget) return;
+      if (e.key === 'Escape') {
+        if (search) {
+          e.preventDefault();
+          e.stopPropagation();
+          setSearch('');
+        } else {
+          e.preventDefault();
+          e.stopPropagation();
+          onBack();
+        }
+        return;
+      }
       if (e.key === 'ArrowDown') {
         e.preventDefault();
         e.stopPropagation();
@@ -275,7 +299,7 @@ export function CompanyListScreen({
     };
     window.addEventListener('keydown', h, true);
     return () => window.removeEventListener('keydown', h, true);
-  }, [ctxMenu, filtered, isActive, onAlter, onBack, onCreate, onSelect, pendingDelete, selIdx, unlockTarget]);
+  }, [ctxMenu, filtered, isActive, onAlter, onBack, onCreate, onSelect, pendingDelete, search, selIdx, unlockTarget]);
 
   const menuItems: ContextMenuItem[] = ctxMenu
     ? [
@@ -718,7 +742,11 @@ export function CompanyFormScreen({
   useEffect(() => {
     if (!isActive) return;
     const h = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && matchesCharKey(e, 's')) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onCancel();
+      } else if ((e.ctrlKey || e.metaKey) && matchesCharKey(e, 's')) {
         e.preventDefault();
         e.stopPropagation();
         void submit();
@@ -1196,7 +1224,11 @@ export function CompanyFeaturesScreen({
   useEffect(() => {
     if (!isActive) return;
     const h = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && matchesCharKey(e, 's')) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onBack();
+      } else if ((e.ctrlKey || e.metaKey) && matchesCharKey(e, 's')) {
         e.preventDefault();
         e.stopPropagation();
         void handleSave();
@@ -1305,6 +1337,18 @@ export function CompanyUsersScreen({
   const [canDeleteVoucher, setCanDeleteVoucher] = useState(false);
   const [canViewReports, setCanViewReports] = useState(true);
   const [msg, setMsg] = useState('');
+
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onBack();
+      }
+    };
+    window.addEventListener('keydown', h, true);
+    return () => window.removeEventListener('keydown', h, true);
+  }, [onBack]);
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();

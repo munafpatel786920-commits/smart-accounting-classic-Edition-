@@ -8,29 +8,29 @@
 }
 
 :root {
-  /* Smart Accounting Classic Desktop ERP — Original Navy, Deep Teal, Light Grey & White */
-  --sa-bg: #e8ecf1;
-  --sa-surface: #ffffff;
-  --sa-surface-alt: #f2f4f7;
-  --sa-surface-hover: #e4eaf2;
-  --sa-border: #c5cdd8;
-  --sa-border-strong: #8a99ad;
-  --sa-text: #0f172a;
-  --sa-text-secondary: #1e293b;
-  --sa-muted: #475569;
+  /* Smart Accounting Classic Desktop ERP — Maritime Royal Navy, Powder Steel-Blue, Porcelain Ledger & Emerald-Teal */
+  --sa-bg: #d1dce9;
+  --sa-surface: #f7f9fc;
+  --sa-surface-alt: #e3eaf4;
+  --sa-surface-hover: #d4e0ee;
+  --sa-border: #b7c5d8;
+  --sa-border-strong: #7c92af;
+  --sa-text: #0f1f35;
+  --sa-text-secondary: #1e334e;
+  --sa-muted: #475d7a;
 
-  /* Dark Navy Primary + Deep Teal Accent */
-  --sa-navy: #142d4c;
-  --sa-navy-hover: #1d3f69;
-  --sa-accent: #0d6e66;
-  --sa-accent-hover: #0a5b54;
-  --sa-accent-soft: #e6f3f2;
-  --sa-accent-text: #0b5c55;
+  /* Royal Financial Navy Primary + Heritage Emerald-Teal Accent */
+  --sa-navy: #132e53;
+  --sa-navy-hover: #1c4275;
+  --sa-accent: #0b6e63;
+  --sa-accent-hover: #085a51;
+  --sa-accent-soft: #d8efea;
+  --sa-accent-text: #07594f;
 
-  /* Crisp Row Selection & Keyboard Focus */
-  --sa-select-bg: #dbeafe;
+  /* Crisp Desktop Blue Selection & Keyboard Focus */
+  --sa-select-bg: #cce0f8;
   --sa-select-border: #1d4ed8;
-  --sa-select-text: #0f172a;
+  --sa-select-text: #0c2344;
 
   --sa-primary: #1d4ed8;
   --sa-danger: #b91c1c;
@@ -39,25 +39,25 @@
 }
 
 .dark {
-  /* Smart Classic Workspace — Classic Slate Dark Palette */
-  --sa-bg: #0c121e;
-  --sa-surface: #131c2b;
-  --sa-surface-alt: #1a2538;
-  --sa-surface-hover: #212f47;
-  --sa-border: #2b3a52;
-  --sa-border-strong: #475b78;
-  --sa-text: #f1f5f9;
-  --sa-text-secondary: #cbd5e1;
-  --sa-muted: #94a3b8;
+  /* Smart Classic Workspace — Classic Midnight Navy & Deep Teal Slate Palette */
+  --sa-bg: #0a1320;
+  --sa-surface: #111e31;
+  --sa-surface-alt: #182942;
+  --sa-surface-hover: #203656;
+  --sa-border: #2a3f5f;
+  --sa-border-strong: #45628b;
+  --sa-text: #eef4fb;
+  --sa-text-secondary: #cbd8ea;
+  --sa-muted: #8ea6c6;
 
-  --sa-navy: #1e3a5f;
-  --sa-navy-hover: #284b7a;
+  --sa-navy: #1b3b66;
+  --sa-navy-hover: #254f86;
   --sa-accent: #14b8a6;
   --sa-accent-hover: #2dd4bf;
   --sa-accent-soft: rgba(20, 184, 166, 0.16);
   --sa-accent-text: #5eead4;
 
-  --sa-select-bg: rgba(37, 99, 235, 0.24);
+  --sa-select-bg: rgba(37, 99, 235, 0.28);
   --sa-select-border: #60a5fa;
   --sa-select-text: #f8fafc;
 
@@ -85,6 +85,16 @@ body,
   background-color: var(--sa-bg);
   color: var(--sa-text);
   -webkit-font-smoothing: antialiased;
+}
+
+html.sa-workspace-fullscreen,
+html.sa-workspace-fullscreen body,
+html.sa-workspace-fullscreen #root {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 40;
 }
 
 .font-display {
@@ -257,9 +267,9 @@ a:focus-visible,
 }
 
 .sa-section-head {
-  background-color: transparent;
+  background-color: var(--sa-surface-alt);
   border-bottom: 1px solid var(--sa-border-strong);
-  padding: 6px 12px;
+  padding: 7px 14px;
   font-family: var(--font-display);
   font-size: 12.5px;
   font-weight: 700;
@@ -277,6 +287,7 @@ a:focus-visible,
 }
 
 .sa-card .sa-card > .sa-section-head {
+  background-color: transparent;
   padding-left: 0;
   padding-right: 0;
   border-bottom-color: var(--sa-border);
@@ -334,8 +345,10 @@ a:focus-visible,
   margin: 0 auto;
   background-color: var(--sa-surface);
   border: 1px solid var(--sa-border-strong);
-  border-radius: 2px;
+  border-top: 3px solid var(--sa-navy);
+  border-radius: 3px;
   overflow: hidden;
+  box-shadow: 0 2px 10px rgba(15, 31, 53, 0.07);
 }
 
 .sa-classic-sheet-sm {
@@ -352,7 +365,7 @@ a:focus-visible,
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 14px;
+  padding: 9px 14px;
   background-color: var(--sa-surface-alt);
   border-bottom: 1px solid var(--sa-border-strong);
 }
@@ -508,34 +521,66 @@ a:focus-visible,
 .sa-entry-table select:focus-visible,
 .sa-entry-table .sa-ac-trigger:focus-visible {
   outline: none !important;
-  box-shadow: inset 0 -1.5px 0 var(--sa-select-border) !important;
+  box-shadow: inset 0 0 0 2px var(--sa-select-border) !important;
 }
 
 /* ==========================================================================
    Smart Accounting Classic Desktop Voucher Entry System
    Original Navy / Deep Teal / Light Grey / White ERP Workspace
    ========================================================================== */
+.sa-vch-sheet input:not([type="checkbox"]):not([type="radio"]),
+.sa-vch-sheet textarea,
+.sa-vch-sheet select,
+.sa-vch-sheet .sa-ac-trigger {
+  caret-color: var(--sa-accent);
+}
+
+.sa-vch-sheet input:not([type="checkbox"]):not([type="radio"]):focus,
+.sa-vch-sheet textarea:focus,
+.sa-vch-sheet select:focus,
+.sa-vch-sheet .sa-ac-trigger:focus {
+  outline: 2.5px solid var(--sa-accent) !important;
+  outline-offset: 0px !important;
+  border-color: transparent !important;
+  background-color: color-mix(in srgb, var(--sa-select-bg) 68%, var(--sa-surface)) !important;
+  font-weight: 700 !important;
+  box-shadow: none !important;
+}
+
+.dark .sa-vch-sheet input:not([type="checkbox"]):not([type="radio"]):focus,
+.dark .sa-vch-sheet textarea:focus,
+.dark .sa-vch-sheet select:focus,
+.dark .sa-vch-sheet .sa-ac-trigger:focus {
+  caret-color: #2dd4bf;
+  outline-color: #2dd4bf !important;
+  background-color: rgba(20, 184, 166, 0.22) !important;
+}
+
 .sa-vch-input {
   background-color: var(--sa-surface);
-  border: 1px solid var(--sa-border-strong);
-  border-radius: 2px;
-  padding: 4px 8px;
+  border: 1px solid color-mix(in srgb, var(--sa-border) 65%, transparent);
+  border-radius: 3px;
+  padding: 5px 8px;
   min-height: 30px;
   font-size: 13px;
   line-height: 1.3;
   color: var(--sa-text);
+  caret-color: var(--sa-accent);
   transition: border-color 100ms ease, background-color 100ms ease;
 }
 
 .sa-vch-input:hover:not(:disabled) {
-  border-color: var(--sa-navy);
+  background-color: color-mix(in srgb, var(--sa-select-bg) 28%, var(--sa-surface));
+  border-color: var(--sa-border-strong);
 }
 
 .sa-vch-input:focus {
-  outline: none;
-  border-color: var(--sa-select-border);
-  background-color: color-mix(in srgb, var(--sa-select-bg) 28%, var(--sa-surface));
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--sa-select-border) 35%, transparent);
+  outline: 2.5px solid var(--sa-accent);
+  outline-offset: 0px;
+  border-color: transparent;
+  background-color: color-mix(in srgb, var(--sa-select-bg) 64%, var(--sa-surface));
+  font-weight: 700;
+  box-shadow: none;
 }
 
 .sa-vch-input::placeholder {
@@ -640,17 +685,21 @@ a:focus-visible,
 }
 
 .sa-vch-table tbody tr {
-  border-bottom: 1px solid color-mix(in srgb, var(--sa-border) 62%, transparent);
+  border-bottom: none;
   background-color: var(--sa-surface);
   transition: background-color 80ms ease;
 }
 
+.sa-vch-table tbody tr:nth-child(even) {
+  background-color: color-mix(in srgb, var(--sa-surface-alt) 38%, var(--sa-surface));
+}
+
 .sa-vch-table tbody tr:hover {
-  background-color: color-mix(in srgb, var(--sa-surface-alt) 55%, var(--sa-surface));
+  background-color: color-mix(in srgb, var(--sa-surface-alt) 72%, var(--sa-surface));
 }
 
 .sa-vch-table tbody tr.active {
-  background-color: color-mix(in srgb, var(--sa-select-bg) 34%, var(--sa-surface));
+  background-color: color-mix(in srgb, var(--sa-select-bg) 48%, var(--sa-surface));
 }
 
 .sa-vch-table tbody tr.active td:first-child {
@@ -668,11 +717,12 @@ a:focus-visible,
 .sa-vch-table .sa-ac-trigger {
   background-color: transparent !important;
   border: 1px solid transparent !important;
-  border-radius: 2px !important;
+  border-radius: 3px !important;
   box-shadow: none !important;
   outline: none !important;
   min-height: 32px;
   font-size: 13.5px;
+  caret-color: var(--sa-accent);
 }
 
 .sa-vch-table input:not([type="checkbox"]):not([type="radio"]):hover,
@@ -685,9 +735,12 @@ a:focus-visible,
 .sa-vch-table input:not([type="checkbox"]):not([type="radio"]):focus,
 .sa-vch-table select:focus,
 .sa-vch-table .sa-ac-trigger:focus {
-  background-color: var(--sa-surface) !important;
-  border-color: var(--sa-accent) !important;
-  box-shadow: inset 0 -1.5px 0 var(--sa-accent) !important;
+  background-color: color-mix(in srgb, var(--sa-select-bg) 55%, var(--sa-surface)) !important;
+  border-color: transparent !important;
+  outline: 2px solid var(--sa-accent) !important;
+  outline-offset: -1px !important;
+  font-weight: 700 !important;
+  box-shadow: none !important;
 }
 
 .sa-vch-kbd {
@@ -758,6 +811,137 @@ a:focus-visible,
 
 .dark ::-webkit-scrollbar-thumb:hover {
   background: #475569;
+}
+
+/* Smart Desk Viewport-Height Adaptive Sizing (Guaranteed Zero-Scroll on Preview, Laptop & Full Screen) */
+.sa-desk-wrap {
+  padding: 8px 14px;
+  gap: 6px;
+}
+
+.sa-desk-cmd-card {
+  padding: 9px 14px;
+}
+
+.sa-desk-cmd-row {
+  padding: 4.5px 9px;
+}
+
+.sa-desk-bottom-cell {
+  padding: 6px 12px;
+}
+
+.sa-desk-recent-row {
+  padding: 5px 12px;
+}
+
+.sa-desk-pulse-cell {
+  padding: 6px 12px;
+}
+
+@media (max-height: 819px) {
+  .sa-desk-pulse-extra {
+    display: none !important;
+  }
+}
+
+@media (max-height: 879px) {
+  .sa-desk-cmd-footer {
+    display: none !important;
+  }
+}
+
+@media (max-height: 899px) {
+  .sa-desk-recent-extra {
+    display: none !important;
+  }
+}
+
+@media (max-height: 959px) {
+  .sa-desk-cmd-sub {
+    display: none !important;
+  }
+}
+
+@media (min-height: 820px) {
+  .sa-desk-wrap {
+    padding: 10px 16px;
+    gap: 8px;
+  }
+
+  .sa-desk-cmd-card {
+    padding: 11px 16px;
+  }
+
+  .sa-desk-cmd-row {
+    padding: 5.5px 10px;
+  }
+
+  .sa-desk-bottom-cell {
+    padding: 8px 13px;
+  }
+
+  .sa-desk-recent-row {
+    padding: 6px 13px;
+  }
+
+  .sa-desk-pulse-cell {
+    padding: 7px 13px;
+  }
+}
+
+@media (min-height: 880px) {
+  .sa-desk-wrap {
+    padding: 12px 18px;
+    gap: 10px;
+  }
+
+  .sa-desk-cmd-card {
+    padding: 12px 18px;
+  }
+
+  .sa-desk-cmd-row {
+    padding: 6.5px 11px;
+  }
+
+  .sa-desk-bottom-cell {
+    padding: 10px 14px;
+  }
+
+  .sa-desk-recent-row {
+    padding: 7px 14px;
+  }
+
+  .sa-desk-pulse-cell {
+    padding: 8px 14px;
+  }
+}
+
+@media (min-height: 960px) {
+  .sa-desk-wrap {
+    padding: 14px 22px;
+    gap: 12px;
+  }
+
+  .sa-desk-cmd-card {
+    padding: 14px 20px;
+  }
+
+  .sa-desk-cmd-row {
+    padding: 8px 12px;
+  }
+
+  .sa-desk-bottom-cell {
+    padding: 12px 16px;
+  }
+
+  .sa-desk-recent-row {
+    padding: 8px 16px;
+  }
+
+  .sa-desk-pulse-cell {
+    padding: 10px 16px;
+  }
 }
 
 /* Print Stylesheet */

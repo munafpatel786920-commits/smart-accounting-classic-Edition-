@@ -13,7 +13,6 @@ import {
   LogIn,
   LogOut,
   X,
-  LayoutDashboard,
   Maximize2,
   Minimize2,
   Menu,
@@ -66,7 +65,14 @@ import {
   saveFreeVoucher,
   updateFreeCompany,
 } from './utils/freeWorkspace';
-import { focusSearchField, matchesCharKey } from './utils/keyboard';
+import {
+  enterAppFullscreen,
+  exitAppFullscreen,
+  focusSearchField,
+  isAppFullscreen,
+  matchesCharKey,
+  subscribeAppFullscreen,
+} from './utils/keyboard';
 import { registerPrintPreviewHandler } from './utils/exportUtils';
 import {
   loadShortcuts,
@@ -139,7 +145,8 @@ const EMPTY_DATASET: CompanyDataset = {
 };
 
 
-type TopMenuKey =
+type WorkspaceSectionKey =
+  | 'home'
   | 'company'
   | 'masters'
   | 'transactions'
@@ -147,39 +154,7 @@ type TopMenuKey =
   | 'banking'
   | 'taxation'
   | 'reports'
-  | 'tools'
-  | 'help';
-
-interface TopMenuItemDef {
-  id: string;
-  label: string;
-  hotkey?: string;
-  shortcut?: string;
-  dividerBefore?: boolean;
-  action: () => void;
-}
-
-interface TopMenuDef {
-  key: TopMenuKey;
-  label: string;
-  hotkey: string;
-  items: TopMenuItemDef[];
-}
-
-function renderMnemonicLabel(label: string, hotkey?: string) {
-  if (!hotkey) return label;
-  const idx = label.toLowerCase().indexOf(hotkey.toLowerCase());
-  if (idx === -1) return label;
-  return (
-    <>
-      {label.slice(0, idx)}
-      <span className="underline decoration-2 underline-offset-2 decoration-[var(--sa-accent)]">
-        {label.slice(idx, idx + 1)}
-      </span>
-      {label.slice(idx + 1)}
-    </>
-  );
-}
+  | 'tools';
 
 function computeTabTitle(screen: ScreenId, opts?: NavOptions): string {
   if (screen === 'dashboard' || screen === 'gateway') return 'Dashboard';
@@ -247,7 +222,7 @@ function computeTabTitle(screen: ScreenId, opts?: NavOptions): string {
   return map[screen] || 'Workspace';
 }
 
-function getTopMenuForScreen(screen: ScreenId, opts?: NavOptions): TopMenuKey | 'home' {
+function getSectionForScreen(screen: ScreenId, opts?: NavOptions): WorkspaceSectionKey {
   if (screen === 'dashboard' || screen === 'gateway') return 'home';
   if (
     screen === 'companies' ||
@@ -321,13 +296,7 @@ function AccountingApp() {
     token?: string;
     notice?: string;
   }>({});
-  const [freeWorkspaceMode, setFreeWorkspaceMode] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem('sa_free_workspace_active') === '1';
-    } catch {
-      return false;
-    }
-  });
+  const [freeWorkspaceMode, setFreeWorkspaceMode] = useState<boolean>(false);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const hasAuthenticatedUser = Boolean(licenseSession || user);
   const isFreeWorkspace = !hasAuthenticatedUser && freeWorkspaceMode;
@@ -365,8 +334,6 @@ function AccountingApp() {
   const [periodFrom, setPeriodFrom] = useState(fyDefault.fyStart);
   const [periodTo, setPeriodTo] = useState(fyDefault.fyEnd);
 
-  const [openMenu, setOpenMenu] = useState<TopMenuKey | null>(null);
-  const [menuItemIdx, setMenuItemIdx] = useState(0);
   const [showDateModal, setShowDateModal] = useState(false);
   const [showPeriodModal, setShowPeriodModal] = useState(false);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
@@ -378,15 +345,11 @@ function AccountingApp() {
   const [pendingCloseTabId, setPendingCloseTabId] = useState<string | null>(null);
   const [showAboutModal, setShowAboutModal] = useState(false);
   const [showReportPrintPreview, setShowReportPrintPreview] = useState(false);
-  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(() => isAppFullscreen());
   const [toast, setToast] = useState('');
 
-  const menuBarRef = useRef<HTMLDivElement>(null);
-  const menuItemRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const topMenusRef = useRef<TopMenuDef[]>([]);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const activePrintRootRef = useRef<HTMLDivElement>(null);
-  const autoFsAttemptedRef = useRef(false);
   const companySavingLockRef = useRef(false);
 
   const showToast = useCallback((msg: string) => {
@@ -447,67 +410,26 @@ function AccountingApp() {
   }, [theme]);
 
   useEffect(() => {
-    const syncFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
-    document.addEventListener('fullscreenchange', syncFs);
-    return () => document.removeEventListener('fullscreenchange', syncFs);
+    setIsFullscreen(isAppFullscreen());
+    return subscribeAppFullscreen(() => {
+      setIsFullscreen(isAppFullscreen());
+    });
   }, []);
-
-  useEffect(() => {
-    if (!authReady || (!hasAuthenticatedUser && !freeWorkspaceMode) || autoFsAttemptedRef.current) return;
-    if (document.fullscreenElement || !document.documentElement.requestFullscreen) return;
-
-    const cleanup = () => {
-      window.removeEventListener('pointerdown', tryEnterFullscreen, true);
-      window.removeEventListener('keydown', tryEnterFullscreen, true);
-    };
-
-    const tryEnterFullscreen = (e: Event) => {
-      if (autoFsAttemptedRef.current) {
-        cleanup();
-        return;
-      }
-      if (e instanceof KeyboardEvent && e.key === 'Escape') return;
-      const target = e.target as HTMLElement | null;
-      if (target?.closest?.('[data-fullscreen-toggle="true"]')) {
-        autoFsAttemptedRef.current = true;
-        cleanup();
-        return;
-      }
-      autoFsAttemptedRef.current = true;
-      cleanup();
-      if (!document.fullscreenElement) {
-        void document.documentElement.requestFullscreen().catch(() => {
-          // Browsers or embedded preview frames may block automatic fullscreen.
-        });
-      }
-    };
-
-    window.addEventListener('pointerdown', tryEnterFullscreen, true);
-    window.addEventListener('keydown', tryEnterFullscreen, true);
-    return cleanup;
-  }, [authReady, freeWorkspaceMode, hasAuthenticatedUser]);
 
   const toggleFullscreen = useCallback(async () => {
     try {
-      if (!document.fullscreenElement) {
-        if (document.documentElement.requestFullscreen) {
-          await document.documentElement.requestFullscreen();
-        } else {
-          showToast('Full screen is blocked in this view. Use your browser menu or open the app in a new tab.');
-        }
-      } else if (document.exitFullscreen) {
-        await document.exitFullscreen();
+      if (!isAppFullscreen()) {
+        await enterAppFullscreen();
+      } else {
+        await exitAppFullscreen();
       }
     } catch {
-      showToast('Full screen is blocked inside the preview frame. Use your browser menu or open in a new tab.');
+      showToast('Unable to toggle Full Screen in this browser window.');
     }
   }, [showToast]);
 
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
-      if (menuBarRef.current && !menuBarRef.current.contains(e.target as Node)) {
-        setOpenMenu(null);
-      }
       if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
         setShowUserMenu(false);
       }
@@ -548,36 +470,17 @@ function AccountingApp() {
           setActiveTabId('tab_company_setup');
         }
       } else {
-        let wantsFree = false;
         try {
-          wantsFree = localStorage.getItem('sa_free_workspace_active') === '1';
+          localStorage.removeItem('sa_free_workspace_active');
         } catch {
-          wantsFree = false;
+          // ignore
         }
-        if (wantsFree) {
-          const store = loadFreeWorkspace();
-          setFreeWorkspaceMode(true);
-          setCompanies(store.companies);
-          const lastId = localStorage.getItem('ca_last_company_id');
-          const picked = store.companies.find((c) => c.id === lastId) || store.companies[0] || null;
-          setActiveCompany(picked);
-          if (picked) {
-            setPeriodFrom(picked.fyStart);
-            setPeriodTo(picked.fyEnd);
-            setDataset(getFreeDataset(store, picked.id));
-          } else {
-            setDataset(EMPTY_DATASET);
-          }
-          setCurrentDate(todayIso());
-          setTabs([{ id: 'tab_overview', screen: 'dashboard', title: 'Dashboard' }]);
-          setActiveTabId('tab_overview');
-        } else {
-          setCompanies([]);
-          setActiveCompany(null);
-          setDataset(EMPTY_DATASET);
-          setTabs([{ id: 'tab_overview', screen: 'dashboard', title: 'Dashboard' }]);
-          setActiveTabId('tab_overview');
-        }
+        setFreeWorkspaceMode(false);
+        setCompanies([]);
+        setActiveCompany(null);
+        setDataset(EMPTY_DATASET);
+        setTabs([{ id: 'tab_overview', screen: 'dashboard', title: 'Dashboard' }]);
+        setActiveTabId('tab_overview');
       }
     });
 
@@ -666,7 +569,7 @@ function AccountingApp() {
 
   const enterFreeWorkspace = useCallback(() => {
     try {
-      localStorage.setItem('sa_free_workspace_active', '1');
+      localStorage.removeItem('sa_free_workspace_active');
     } catch {
       // ignore
     }
@@ -815,8 +718,6 @@ function AccountingApp() {
         return;
       }
 
-      setOpenMenu(null);
-
       if (next === 'day_book' || (next.startsWith('report_') && next !== 'report_register') || next === 'report_register') {
         trackRecentReport(next, computeTabTitle(next, opts));
       }
@@ -911,9 +812,9 @@ function AccountingApp() {
     } else if (activeTab.screen === 'report_register' && activeTab.registerType) {
       navigate('voucher_entry', { voucherType: activeTab.registerType, voucher: null, forceNewTab: true });
     } else if (activeTab.screen === 'voucher_entry') {
-      navigate('voucher_entry', { voucherType: activeTab.voucherType || 'Sales', voucher: null, forceNewTab: true });
+      navigate('voucher_entry', { voucherType: activeTab.voucherType || 'Payment', voucher: null, forceNewTab: true });
     } else {
-      navigate('voucher_entry', { voucherType: 'Sales', voucher: null, forceNewTab: true });
+      navigate('voucher_entry', { voucherType: 'Payment', voucher: null, forceNewTab: true });
     }
   }, [activeTab, navigate]);
 
@@ -963,110 +864,25 @@ function AccountingApp() {
       if (e.altKey && !e.ctrlKey && !e.metaKey && matchesCharKey(e, 'q')) {
         e.preventDefault();
         e.stopPropagation();
-        setOpenMenu(null);
         setShowControlMenu(true);
         return;
       }
 
-      // Full keyboard control for open Top Menu dropdowns (Arrows, Home/End, Enter, Space, single-letter hotkeys, Alt+Menu jump)
-      const menusList = topMenusRef.current;
-      const inVoucherScreen = activeTab?.screen === 'voucher_entry';
-      if (openMenu) {
-        const curMenuIdx = menusList.findIndex((m) => m.key === openMenu);
-        const curMenu = menusList[curMenuIdx];
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          e.stopPropagation();
-          setOpenMenu(null);
-          return;
-        }
-        if (e.key === 'ArrowDown' && curMenu?.items.length) {
-          e.preventDefault();
-          e.stopPropagation();
-          setMenuItemIdx((i) => (i + 1) % curMenu.items.length);
-          return;
-        }
-        if (e.key === 'ArrowUp' && curMenu?.items.length) {
-          e.preventDefault();
-          e.stopPropagation();
-          setMenuItemIdx((i) => (i - 1 + curMenu.items.length) % curMenu.items.length);
-          return;
-        }
-        if (e.key === 'Home' && curMenu?.items.length) {
-          e.preventDefault();
-          e.stopPropagation();
-          setMenuItemIdx(0);
-          return;
-        }
-        if (e.key === 'End' && curMenu?.items.length) {
-          e.preventDefault();
-          e.stopPropagation();
-          setMenuItemIdx(curMenu.items.length - 1);
-          return;
-        }
-        if (e.key === 'ArrowRight' && menusList.length) {
-          e.preventDefault();
-          e.stopPropagation();
-          setOpenMenu(menusList[(curMenuIdx + 1) % menusList.length].key);
-          setMenuItemIdx(0);
-          return;
-        }
-        if (e.key === 'ArrowLeft' && menusList.length) {
-          e.preventDefault();
-          e.stopPropagation();
-          setOpenMenu(menusList[(curMenuIdx - 1 + menusList.length) % menusList.length].key);
-          setMenuItemIdx(0);
-          return;
-        }
-        if ((e.key === 'Enter' || e.key === ' ') && curMenu?.items[menuItemIdx]) {
-          e.preventDefault();
-          e.stopPropagation();
-          const chosen = curMenu.items[menuItemIdx];
-          setOpenMenu(null);
-          chosen.action();
-          return;
-        }
-        if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.length === 1) {
-          const hitMenu = menusList.find((m) => matchesCharKey(e, m.hotkey));
-          if (hitMenu) {
-            e.preventDefault();
-            e.stopPropagation();
-            setOpenMenu(hitMenu.key);
-            setMenuItemIdx(0);
-            return;
-          }
-        }
-        if (!e.ctrlKey && !e.altKey && !e.metaKey && e.key.length === 1 && curMenu) {
-          const hitItem = curMenu.items.find(
-            (it) => it.hotkey && matchesCharKey(e, it.hotkey)
-          );
-          if (hitItem) {
-            e.preventDefault();
-            e.stopPropagation();
-            setOpenMenu(null);
-            hitItem.action();
-            return;
-          }
-        }
+      // Close open User dropdown on Escape
+      if (showUserMenu && e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setShowUserMenu(false);
         return;
       }
 
-      // Open any top menu bar dropdown via Alt + underlined mnemonic key (outside full-screen voucher entry)
-      if (!inVoucherScreen && e.altKey && !e.ctrlKey && !e.metaKey && e.key.length === 1) {
-        if (matchesCharKey(e, '0')) {
-          e.preventDefault();
-          e.stopPropagation();
-          navigate('dashboard');
-          return;
-        }
-        const hitMenu = menusList.find((m) => matchesCharKey(e, m.hotkey));
-        if (hitMenu) {
-          e.preventDefault();
-          e.stopPropagation();
-          setOpenMenu(hitMenu.key);
-          setMenuItemIdx(0);
-          return;
-        }
+      // Quick return to Dashboard via Alt+0 (outside full-screen voucher entry)
+      const inVoucherScreen = activeTab?.screen === 'voucher_entry';
+      if (!inVoucherScreen && e.altKey && !e.ctrlKey && !e.metaKey && matchesCharKey(e, '0')) {
+        e.preventDefault();
+        e.stopPropagation();
+        navigate('dashboard');
+        return;
       }
 
       if (matchesShortcut(e, shortcuts.helpGuide) || (e.key === 'F1' && !e.altKey && !e.ctrlKey && !e.metaKey)) {
@@ -1336,10 +1152,8 @@ function AccountingApp() {
     activeTab,
     freeWorkspaceMode,
     hasAuthenticatedUser,
-    menuItemIdx,
     navigate,
     openDateModalRestricted,
-    openMenu,
     openOrSwitchVoucher,
     openPeriodModalRestricted,
     pendingCloseTabId,
@@ -1353,167 +1167,11 @@ function AccountingApp() {
     showPeriodModal,
     showReportPrintPreview,
     showSignOutConfirm,
+    showUserMenu,
     triggerToolbarExport,
     triggerToolbarNew,
     triggerToolbarPrint,
   ]);
-
-  const topMenus: TopMenuDef[] = useMemo(
-    () => [
-      {
-        key: 'company',
-        label: 'Company',
-        hotkey: 'y',
-        items: [
-          { id: 'co_list', label: 'Select / Switch Company', hotkey: 's', shortcut: shortcuts.selectCompany, action: () => navigate('companies') },
-          { id: 'co_new', label: 'Create New Company', hotkey: 'n', action: () => navigate('company_form', { companyEditId: null, forceNewTab: true }) },
-          { id: 'co_edit', label: 'Edit Active Company', hotkey: 'e', action: () => navigate('company_form', { companyEditId: activeCompany?.id || null }) },
-          { id: 'co_feat', label: 'Feature Controls', hotkey: 'f', shortcut: 'F11', dividerBefore: true, action: () => navigate('company_features') },
-          { id: 'co_users', label: 'Users & Permissions', hotkey: 'u', action: () => navigate('company_users') },
-          { id: 'co_period', label: 'Change Accounting Period', hotkey: 'p', shortcut: shortcuts.changePeriod, dividerBefore: true, action: () => openPeriodModalRestricted() },
-          { id: 'co_date', label: 'Change Active Voucher Date', hotkey: 'd', shortcut: shortcuts.changeDate, action: () => openDateModalRestricted() },
-        ],
-      },
-      {
-        key: 'masters',
-        label: 'Masters',
-        hotkey: 'm',
-        items: [
-          { id: 'm_ledgers', label: 'Ledgers', hotkey: 'l', shortcut: shortcuts.openLedgers, action: () => navigate('masters_create', { masterTab: 'ledgers' }) },
-          { id: 'm_groups', label: 'Account Groups', hotkey: 'g', action: () => navigate('masters_create', { masterTab: 'groups' }) },
-          { id: 'm_coa', label: 'Chart of Accounts', hotkey: 'a', action: () => navigate('chart_of_accounts') },
-          { id: 'm_cc', label: 'Cost Centres', hotkey: 'c', dividerBefore: true, action: () => navigate('masters_create', { masterTab: 'costCentres' }) },
-          { id: 'm_budgets', label: 'Budgets', hotkey: 'b', action: () => navigate('masters_create', { masterTab: 'budgets' }) },
-          { id: 'm_vtypes', label: 'Voucher Types', hotkey: 'v', action: () => navigate('masters_create', { masterTab: 'voucherTypes' }) },
-          { id: 'm_emp', label: 'Employees (Payroll)', hotkey: 'e', dividerBefore: true, action: () => navigate('masters_create', { masterTab: 'employees' }) },
-          { id: 'm_payhead', label: 'Pay Heads', hotkey: 'p', action: () => navigate('masters_create', { masterTab: 'payHeads' }) },
-        ],
-      },
-      {
-        key: 'transactions',
-        label: 'Transactions',
-        hotkey: 't',
-        items: [
-          { id: 't_sales', label: 'Sales Invoice', hotkey: 's', shortcut: shortcuts.salesVoucher, action: () => openOrSwitchVoucher('Sales') },
-          { id: 't_purchase', label: 'Purchase Invoice', hotkey: 'p', shortcut: shortcuts.purchaseVoucher, action: () => openOrSwitchVoucher('Purchase') },
-          { id: 't_payment', label: 'Payment Entry', hotkey: 'y', shortcut: shortcuts.paymentVoucher, action: () => openOrSwitchVoucher('Payment') },
-          { id: 't_receipt', label: 'Receipt Entry', hotkey: 'r', shortcut: shortcuts.receiptVoucher, action: () => openOrSwitchVoucher('Receipt') },
-          { id: 't_journal', label: 'Journal Entry', hotkey: 'j', shortcut: shortcuts.journalVoucher, action: () => openOrSwitchVoucher('Journal') },
-          { id: 't_contra', label: 'Contra Entry', hotkey: 'c', shortcut: shortcuts.contraVoucher, action: () => openOrSwitchVoucher('Contra') },
-          { id: 't_cn', label: 'Credit Note', hotkey: 'n', dividerBefore: true, action: () => openOrSwitchVoucher('Credit Note') },
-          { id: 't_dn', label: 'Debit Note', hotkey: 'e', action: () => openOrSwitchVoucher('Debit Note') },
-          { id: 't_other', label: 'Other Voucher Options...', hotkey: 'o', shortcut: shortcuts.otherVouchers, action: () => setShowOtherVouchersModal(true) },
-          { id: 't_so', label: 'Sales Order', hotkey: 'a', dividerBefore: true, action: () => openOrSwitchVoucher('Sales Order') },
-          { id: 't_po', label: 'Purchase Order', hotkey: 'h', action: () => openOrSwitchVoucher('Purchase Order') },
-          { id: 't_deln', label: 'Delivery Note (Challan)', hotkey: 'l', action: () => openOrSwitchVoucher('Delivery Note') },
-          { id: 't_rcptn', label: 'Receipt Note (GRN)', hotkey: 'g', action: () => openOrSwitchVoucher('Receipt Note') },
-          { id: 't_daybook', label: 'Transaction Day Book', hotkey: 'd', shortcut: shortcuts.navAccounting, dividerBefore: true, action: () => navigate('day_book') },
-        ],
-      },
-      {
-        key: 'inventory',
-        label: 'Inventory',
-        hotkey: 'i',
-        items: [
-          { id: 'i_sum', label: 'Stock Summary', hotkey: 's', shortcut: shortcuts.openInventory, action: () => navigate('report_stock_summary') },
-          { id: 'i_ledger', label: 'Stock Item Ledger', hotkey: 'l', action: () => navigate('report_stock_ledger') },
-          { id: 'i_items', label: 'Stock Items Master', hotkey: 'i', dividerBefore: true, action: () => navigate('masters_create', { masterTab: 'stockItems' }) },
-          { id: 'i_groups', label: 'Stock Groups', hotkey: 'g', action: () => navigate('masters_create', { masterTab: 'stockGroups' }) },
-          { id: 'i_units', label: 'Units of Measure', hotkey: 'u', action: () => navigate('masters_create', { masterTab: 'units' }) },
-          { id: 'i_godowns', label: 'Godowns / Warehouses', hotkey: 'w', action: () => navigate('masters_create', { masterTab: 'godowns' }) },
-          { id: 'i_stkj', label: 'Stock Journal (Transfer / Mfg)', hotkey: 'j', shortcut: 'Alt+F7', dividerBefore: true, action: () => openOrSwitchVoucher('Stock Journal') },
-          { id: 'i_phst', label: 'Physical Stock Verification', hotkey: 'v', action: () => openOrSwitchVoucher('Physical Stock') },
-          { id: 'i_matout', label: 'Material Out Voucher', hotkey: 'o', action: () => openOrSwitchVoucher('Material Out') },
-          { id: 'i_matin', label: 'Material In Voucher', hotkey: 'n', action: () => openOrSwitchVoucher('Material In') },
-          { id: 'i_so', label: 'Sales Order', hotkey: 'a', dividerBefore: true, action: () => openOrSwitchVoucher('Sales Order') },
-          { id: 'i_po', label: 'Purchase Order', hotkey: 'p', action: () => openOrSwitchVoucher('Purchase Order') },
-          { id: 'i_deln', label: 'Delivery Note (Challan)', hotkey: 'd', action: () => openOrSwitchVoucher('Delivery Note') },
-          { id: 'i_rcptn', label: 'Receipt Note (GRN)', hotkey: 'r', action: () => openOrSwitchVoucher('Receipt Note') },
-          { id: 'i_reg_so', label: 'Sales Order Register', hotkey: '1', dividerBefore: true, action: () => navigate('report_register', { registerType: 'Sales Order' }) },
-          { id: 'i_reg_po', label: 'Purchase Order Register', hotkey: '2', action: () => navigate('report_register', { registerType: 'Purchase Order' }) },
-          { id: 'i_reg_stkj', label: 'Stock Journal Register', hotkey: '3', action: () => navigate('report_register', { registerType: 'Stock Journal' }) },
-          { id: 'i_reg_phst', label: 'Physical Stock Register', hotkey: '4', action: () => navigate('report_register', { registerType: 'Physical Stock' }) },
-        ],
-      },
-      {
-        key: 'banking',
-        label: 'Banking',
-        hotkey: 'b',
-        items: [
-          { id: 'b_reconcile', label: 'Bank Reconciliation', hotkey: 'r', shortcut: shortcuts.openBanking, action: () => navigate('bank_reconciliation') },
-          { id: 'b_bankbook', label: 'Bank Book', hotkey: 'b', action: () => navigate('report_cash_bank', { reportTab: 'bank' }) },
-          { id: 'b_cashbook', label: 'Cash Book', hotkey: 'c', action: () => navigate('report_cash_bank', { reportTab: 'cash' }) },
-        ],
-      },
-      {
-        key: 'taxation',
-        label: 'Taxation',
-        hotkey: 'x',
-        items: [
-          { id: 'tx_gst', label: 'GST Reports (GSTR-3B / GSTR-1)', hotkey: 'g', action: () => navigate('report_gst') },
-          { id: 'tx_tds', label: 'TDS / TCS Summary', hotkey: 't', action: () => navigate('report_tds') },
-          { id: 'tx_vat', label: 'VAT Reports', hotkey: 'v', dividerBefore: true, action: () => navigate('report_vat') },
-          { id: 'tx_excise', label: 'Excise Duty', hotkey: 'e', action: () => navigate('report_excise') },
-          { id: 'tx_stax', label: 'Service Tax', hotkey: 's', action: () => navigate('report_service_tax') },
-          { id: 'tx_masters', label: 'Tax Masters', hotkey: 'm', dividerBefore: true, action: () => navigate('masters_create', { masterTab: 'tdsSections' }) },
-        ],
-      },
-      {
-        key: 'reports',
-        label: 'Reports',
-        hotkey: 'r',
-        items: [
-          { id: 'r_tb', label: 'Trial Balance', hotkey: 't', shortcut: shortcuts.openReports, action: () => navigate('report_trial_balance') },
-          { id: 'r_pnl', label: 'Profit & Loss Statement', hotkey: 'p', action: () => navigate('report_pnl') },
-          { id: 'r_bs', label: 'Balance Sheet', hotkey: 'b', action: () => navigate('report_balance_sheet') },
-          { id: 'r_ledger', label: 'Ledger Account Statement', hotkey: 'l', dividerBefore: true, action: () => navigate('report_ledger') },
-          { id: 'r_sales', label: 'Sales Register', hotkey: 's', action: () => navigate('report_register', { registerType: 'Sales' }) },
-          { id: 'r_purc', label: 'Purchase Register', hotkey: 'u', action: () => navigate('report_register', { registerType: 'Purchase' }) },
-          { id: 'r_rec', label: 'Receivables & Ageing', hotkey: 'r', dividerBefore: true, action: () => navigate('report_outstanding', { reportTab: 'receivables' }) },
-          { id: 'r_pay', label: 'Payables & Ageing', hotkey: 'y', action: () => navigate('report_outstanding', { reportTab: 'payables' }) },
-          { id: 'r_ratio', label: 'Financial Ratios', hotkey: 'f', action: () => navigate('report_ratio') },
-          { id: 'r_payroll', label: 'Salary Register (Payroll)', hotkey: 'a', action: () => navigate('report_payroll') },
-          { id: 'r_hub', label: 'All Reports Directory', hotkey: 'd', dividerBefore: true, action: () => navigate('reports_hub') },
-        ],
-      },
-      {
-        key: 'tools',
-        label: 'Tools',
-        hotkey: 's',
-        items: [
-          { id: 'tl_cmd', label: 'Command Search', hotkey: 'c', shortcut: shortcuts.commandPalette, action: () => setShowCommandPalette(true) },
-          { id: 'tl_payroll', label: 'Payroll Processing', hotkey: 'p', dividerBefore: true, action: () => navigate('payroll_entry') },
-          { id: 'tl_emp', label: 'Manage Employees', hotkey: 'e', action: () => navigate('masters_create', { masterTab: 'employees' }) },
-          { id: 'tl_payhead', label: 'Pay Heads Setup', hotkey: 'h', action: () => navigate('masters_create', { masterTab: 'payHeads' }) },
-          { id: 'tl_salreg', label: 'Salary Register', hotkey: 'r', action: () => navigate('report_payroll') },
-          { id: 'tl_imp', label: 'Import / Export Excel', hotkey: 'i', dividerBefore: true, action: () => navigate('import_export') },
-          { id: 'tl_bak', label: 'Backup & Restore', hotkey: 'b', action: () => navigate('backup_restore') },
-          { id: 'tl_audit', label: 'Audit Trail', hotkey: 'a', action: () => navigate('audit_logs') },
-          { id: 'tl_insp', label: inspectorOpen ? 'Hide Context Inspector' : 'Show Context Inspector', hotkey: 'v', dividerBefore: true, action: () => setInspectorOpen((v) => !v) },
-          { id: 'tl_feat', label: 'Company Features', hotkey: 'f', shortcut: 'F11', action: () => navigate('company_features') },
-          { id: 'tl_set', label: 'Preferences & Shortcuts', hotkey: 's', shortcut: 'F12', action: () => navigate('settings') },
-        ],
-      },
-      {
-        key: 'help',
-        label: 'Help',
-        hotkey: 'h',
-        items: [
-          { id: 'h_guide', label: 'Keyboard Shortcut Guide', hotkey: 'g', shortcut: shortcuts.helpGuide, action: () => setShowHelpModal(true) },
-          { id: 'h_keys', label: 'Customize Keyboard Shortcuts', hotkey: 'c', shortcut: 'F12', action: () => navigate('settings') },
-          { id: 'h_about', label: 'About Smart Accounting Classic Edition', hotkey: 'a', dividerBefore: true, action: () => setShowAboutModal(true) },
-        ],
-      },
-    ],
-    [activeCompany?.id, inspectorOpen, navigate, openDateModalRestricted, openOrSwitchVoucher, openPeriodModalRestricted, shortcuts]
-  );
-
-  topMenusRef.current = topMenus;
-
-  useEffect(() => {
-    if (!openMenu) return;
-    menuItemRefs.current[menuItemIdx]?.scrollIntoView({ block: 'nearest' });
-  }, [menuItemIdx, openMenu]);
 
   const statusHints = useMemo(() => {
     if (activeTab?.screen === 'voucher_entry') {
@@ -1864,8 +1522,8 @@ function AccountingApp() {
   const activeVoucherCtx =
     activeTab?.screen === 'voucher_entry' ? voucherInspectorMap[activeTab.id] || null : null;
 
-  const activeTopMenuKey = activeTab
-    ? getTopMenuForScreen(activeTab.screen, {
+  const activeSectionKey = activeTab
+    ? getSectionForScreen(activeTab.screen, {
         voucherType: activeTab.voucherType,
         registerType: activeTab.registerType,
         reportTab: activeTab.reportTab,
@@ -1957,6 +1615,16 @@ function AccountingApp() {
 
           <button
             type="button"
+            onClick={() => setShowControlMenu(true)}
+            className="h-7 px-2.5 rounded-[2px] bg-white/10 hover:bg-white/20 border border-white/15 inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-white cursor-pointer whitespace-nowrap shrink-0"
+            title="Open Unified Control Menu (Alt+Q)"
+          >
+            <Menu className="w-3.5 h-3.5" />
+            <span>Menu</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setShowCommandPalette(true)}
             className="h-7 px-2.5 rounded-[2px] hover:bg-white/15 inline-flex items-center gap-1.5 text-[12.5px] text-white/95 cursor-pointer whitespace-nowrap shrink-0"
             title={`Command Search (${shortcuts.commandPalette})`}
@@ -1977,6 +1645,16 @@ function AccountingApp() {
             <span className="hidden sm:inline">{isFullscreen ? 'Exit Full' : 'Full Screen'}</span>
           </button>
 
+          <button
+            type="button"
+            onClick={() => setShowHelpModal(true)}
+            className="h-7 w-7 rounded-[2px] hover:bg-white/15 inline-flex items-center justify-center text-white/90 cursor-pointer shrink-0"
+            title={`Help & Keyboard Shortcuts (${shortcuts.helpGuide})`}
+            aria-label="Help & Keyboard Shortcuts"
+          >
+            <HelpCircle className="w-3.5 h-3.5" />
+          </button>
+
           <div className="relative" ref={userMenuRef}>
             <button
               type="button"
@@ -1993,7 +1671,7 @@ function AccountingApp() {
               <ChevronDown className="w-3.5 h-3.5 text-white/75 shrink-0" />
             </button>
             {showUserMenu && (
-              <div className="absolute right-0 mt-1 w-60 rounded-[3px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface)] text-[var(--sa-text)] shadow-md py-1 z-50">
+              <div data-sa-top-dropdown="true" className="absolute right-0 mt-1 w-60 rounded-[3px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface)] text-[var(--sa-text)] shadow-md py-1 z-50">
                 <div className="px-3 py-2 border-b border-[var(--sa-border)]">
                   <div className="text-[13.5px] font-bold truncate">
                     {isFreeWorkspace
@@ -2114,180 +1792,6 @@ function AccountingApp() {
       </header>
       )}
 
-      {/* Row 2: Classic Full-Width Horizontal Menu Bar (No Left Sidebar) */}
-      {!isVoucherFullScreen && (
-      <div
-        ref={menuBarRef}
-        className="bg-[var(--sa-surface)] border-b border-[var(--sa-border-strong)] px-2.5 py-1 flex items-center justify-between gap-2 shrink-0 no-print relative z-30"
-      >
-        <nav
-          className="flex flex-wrap items-center gap-0.5"
-          aria-label="Application menu"
-          onKeyDown={(e) => {
-            if (!openMenu) return;
-            const idx = topMenus.findIndex((m) => m.key === openMenu);
-            if (e.key === 'ArrowRight') {
-              e.preventDefault();
-              setOpenMenu(topMenus[(idx + 1) % topMenus.length].key);
-            } else if (e.key === 'ArrowLeft') {
-              e.preventDefault();
-              setOpenMenu(topMenus[(idx - 1 + topMenus.length) % topMenus.length].key);
-            } else if (e.key === 'Escape') {
-              e.preventDefault();
-              setOpenMenu(null);
-            }
-          }}
-        >
-          <button
-            type="button"
-            onClick={() => {
-              setOpenMenu(null);
-              setShowControlMenu(true);
-            }}
-            title="Open Unified Control Menu (Alt+Q)"
-            className="px-2.5 py-1 text-[13.5px] font-bold rounded-[2px] cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 bg-[var(--sa-navy)] text-white hover:bg-[var(--sa-navy-hover)] border border-[var(--sa-navy)]"
-          >
-            <Menu className="w-3.5 h-3.5" />
-            <span>Menu</span>
-            <span className="font-mono text-[10.5px] opacity-80 hidden sm:inline">Alt+Q</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setOpenMenu(null);
-              try {
-                localStorage.setItem('sa_home_view_v1', 'overview');
-              } catch {
-                // ignore
-              }
-              navigate('dashboard');
-              window.dispatchEvent(new CustomEvent('sa-open-dashboard-view'));
-            }}
-            title="Dashboard Overview & Smart Desk (Alt+0)"
-            className={`px-2.5 py-1 text-[13.5px] font-semibold rounded-[2px] cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
-              activeTopMenuKey === 'home' && !openMenu
-                ? 'bg-[var(--sa-select-bg)] text-[var(--sa-select-text)] border border-[var(--sa-select-border)]/40'
-                : 'text-[var(--sa-text-secondary)] hover:bg-[var(--sa-surface-hover)] hover:text-[var(--sa-text)] border border-transparent'
-            }`}
-          >
-            <LayoutDashboard className="w-3.5 h-3.5 text-[var(--sa-accent-text)]" />
-            <span>Dashboard</span>
-          </button>
-
-          <span className="h-4 w-px bg-[var(--sa-border)] mx-0.5 shrink-0" />
-
-          {topMenus.map((menu) => {
-            const isOpen = openMenu === menu.key;
-            const isModuleCurrent = activeTopMenuKey === menu.key;
-            return (
-              <div key={menu.key} className="relative">
-                <button
-                  type="button"
-                  title={`${menu.label} Menu (Alt+${menu.hotkey.toUpperCase()})`}
-                  aria-haspopup="menu"
-                  aria-expanded={isOpen}
-                  onClick={() => {
-                    setOpenMenu((prev) => {
-                      if (prev === menu.key) return null;
-                      setMenuItemIdx(0);
-                      return menu.key;
-                    });
-                  }}
-                  onMouseEnter={() => {
-                    if (openMenu && openMenu !== menu.key) {
-                      setOpenMenu(menu.key);
-                      setMenuItemIdx(0);
-                    }
-                  }}
-                  className={`px-2.5 py-1 text-[13.5px] font-semibold rounded-[2px] cursor-pointer whitespace-nowrap shrink-0 border ${
-                    isOpen
-                      ? 'bg-[var(--sa-navy)] text-white border-[var(--sa-navy)]'
-                      : isModuleCurrent
-                      ? 'bg-[var(--sa-select-bg)] text-[var(--sa-select-text)] border-[var(--sa-select-border)]/40'
-                      : 'border-transparent text-[var(--sa-text-secondary)] hover:bg-[var(--sa-surface-hover)] hover:text-[var(--sa-text)]'
-                  }`}
-                >
-                  {renderMnemonicLabel(menu.label, menu.hotkey)}
-                </button>
-
-                {isOpen && (
-                  <div
-                    role="menu"
-                    aria-label={`${menu.label} menu`}
-                    className="absolute left-0 top-full mt-0.5 w-68 bg-[var(--sa-surface)] border border-[var(--sa-border-strong)] rounded-[2px] shadow-md py-1 z-50 max-h-[75vh] overflow-y-auto"
-                  >
-                    <div className="px-3 py-1 border-b border-[var(--sa-border)] bg-[var(--sa-surface-alt)] text-[10.5px] font-mono text-[var(--sa-muted)] flex items-center justify-between">
-                      <span>Alt+{menu.hotkey.toUpperCase()} · {menu.label}</span>
-                      <span>↑↓ / Letter / Enter</span>
-                    </div>
-                    {menu.items.map((item, idx) => {
-                      const active = idx === menuItemIdx;
-                      return (
-                        <div key={item.id}>
-                          {item.dividerBefore && <div className="my-1 border-t border-[var(--sa-border)]" />}
-                          <button
-                            ref={(el) => {
-                              menuItemRefs.current[idx] = el;
-                            }}
-                            role="menuitem"
-                            type="button"
-                            onMouseEnter={() => setMenuItemIdx(idx)}
-                            onClick={() => {
-                              setOpenMenu(null);
-                              item.action();
-                            }}
-                            className={`w-full px-3 py-1.5 text-left flex items-center justify-between gap-2 text-[13.5px] cursor-pointer ${
-                              active
-                                ? 'bg-[var(--sa-select-bg)] text-[var(--sa-select-text)] font-semibold'
-                                : 'text-[var(--sa-text)] hover:bg-[var(--sa-select-bg)] hover:text-[var(--sa-select-text)]'
-                            }`}
-                          >
-                            <span className="truncate font-medium">
-                              {renderMnemonicLabel(item.label, item.hotkey)}
-                            </span>
-                            <span className="flex items-center gap-1.5 shrink-0">
-                              {item.shortcut && (
-                                <span className="font-mono text-[11px] text-[var(--sa-muted)]">
-                                  {item.shortcut}
-                                </span>
-                              )}
-                            </span>
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </nav>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => setShowHelpModal(true)}
-            className="h-7 px-2 rounded-[2px] hover:bg-[var(--sa-surface-hover)] inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--sa-text-secondary)] cursor-pointer whitespace-nowrap"
-            title={`Help & Keyboard Shortcuts (${shortcuts.helpGuide})`}
-          >
-            <HelpCircle className="w-3.5 h-3.5 text-[var(--sa-accent-text)]" />
-            <span className="hidden lg:inline">{shortcuts.helpGuide} Help</span>
-          </button>
-          <div
-            className="h-7 px-2.5 rounded-[2px] border border-[var(--sa-border)] bg-[var(--sa-surface-alt)]/60 inline-flex items-center gap-1.5 text-[12.5px] text-[var(--sa-text)] shrink-0 whitespace-nowrap select-none"
-            aria-label="Current Date"
-          >
-            <Calendar className="w-3.5 h-3.5 text-[var(--sa-accent-text)] shrink-0" />
-            <span className="hidden sm:inline text-[var(--sa-muted)] font-medium">Current Date:</span>
-            <span className="font-mono font-semibold tabular-nums">
-              {formatDateDisplay(liveTodayDate, activeCompany?.dateFormat)}
-            </span>
-          </div>
-        </div>
-      </div>
-      )}
-
       {/* Compact Breadcrumb + Back / Home Strip for non-dashboard views */}
       {!isVoucherFullScreen && activeTab && activeTab.screen !== 'dashboard' && activeTab.screen !== 'gateway' && (
         <div className="h-8 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border)] px-3 flex items-center justify-between gap-2 text-[12.5px] shrink-0 no-print">
@@ -2312,7 +1816,7 @@ function AccountingApp() {
               <span>Home</span>
             </button>
             <ChevronRight className="w-3.5 h-3.5 text-[var(--sa-muted)] shrink-0" />
-            <span className="text-[var(--sa-muted)] capitalize shrink-0">{activeTopMenuKey}</span>
+            <span className="text-[var(--sa-muted)] capitalize shrink-0">{activeSectionKey}</span>
             <ChevronRight className="w-3.5 h-3.5 text-[var(--sa-muted)] shrink-0" />
             <span className="font-bold text-[var(--sa-text)] truncate">{activeTab.title}</span>
           </div>
@@ -2753,6 +2257,7 @@ function AccountingApp() {
                         showToast('Workspace preferences saved.');
                       }}
                       onNavigate={navigate}
+                      onBack={() => closeTab(tab.id)}
                     />
                   )}
                 </div>
@@ -2918,6 +2423,7 @@ function AccountingApp() {
           cancelLabel="Stay Signed In"
           onConfirm={async () => {
             setShowSignOutConfirm(false);
+            setFreeWorkspaceMode(false);
             setLicenseSession(null);
             setCompanies([]);
             setActiveCompany(null);

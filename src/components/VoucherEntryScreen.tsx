@@ -1226,6 +1226,69 @@ export function VoucherEntryScreen({
 
   const isSingleEntryActive = mode === 'accounting' && SINGLE_ENTRY_VCH.has(voucherType) && entryMode === 'single';
 
+  const getFirstVoucherFocusSelector = (): string => {
+    if (isSingleEntryActive) return '[data-vch-party="true"]';
+    if (isInternalStockVch) return '[data-inv-item="0"]';
+    if (mode === 'inventory' && isPurchaseSide) return '#vch-ref-input';
+    if (INVOICE_CAPABLE.has(voucherType)) return '[data-vch-party="true"]';
+    return '[data-de-ledger="0"]';
+  };
+
+  // Auto-focus the first entry field immediately when opening Voucher Entry or switching voucher type/mode.
+  useEffect(() => {
+    if (!isActive) return;
+    if (
+      quickLedgerModal !== null ||
+      quickStockItemModal !== null ||
+      quickGodownModal ||
+      ledgerPicker !== null ||
+      showPrintModal ||
+      confirmDelete ||
+      confirmDiscard ||
+      showMoreDetails ||
+      document.querySelector('[role="dialog"], [aria-modal="true"]')
+    ) {
+      return;
+    }
+    const runFocus = () => {
+      const root = voucherRootRef.current;
+      if (!root) return;
+      if (document.querySelector('[role="dialog"], [aria-modal="true"]')) return;
+      const targetSel = getFirstVoucherFocusSelector();
+      let el = root.querySelector<HTMLElement>(targetSel);
+      if (!el || el.hasAttribute('disabled')) {
+        el = root.querySelector<HTMLElement>(
+          '[data-vch-party="true"], #vch-ref-input, [data-se-ledger="0"], [data-de-ledger="0"], [data-inv-item="0"], #vch-no-input'
+        );
+      }
+      if (!el || el.hasAttribute('disabled')) return;
+      el.focus();
+      if (
+        el instanceof HTMLInputElement &&
+        el.type !== 'checkbox' &&
+        el.type !== 'radio' &&
+        el.type !== 'date'
+      ) {
+        el.select();
+      }
+    };
+    const t1 = window.setTimeout(runFocus, 30);
+    const t2 = window.setTimeout(() => {
+      if (
+        document.activeElement === document.body ||
+        !voucherRootRef.current?.contains(document.activeElement)
+      ) {
+        runFocus();
+      }
+    }, 110);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+    // Intentionally keyed on voucher context changes so opening/switching always places cursor on the first field.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isActive, voucherType, editingVoucher?.id, mode, entryMode]);
+
   const singleTotalPaise = useMemo(
     () => singleLines.reduce((s, r) => s + toMinor(r.amount), 0),
     [singleLines]
@@ -1727,7 +1790,7 @@ export function VoucherEntryScreen({
           onChangeType(voucherType);
         }
         resetFormForNewDocument();
-        scheduleVoucherFocus('[data-vch-party="true"]');
+        scheduleVoucherFocus(getFirstVoucherFocusSelector());
       } else {
         resetBaselineNextRenderRef.current = true;
       }
@@ -3584,7 +3647,7 @@ export function VoucherEntryScreen({
       </div>
 
       {/* Full-Screen Edge-to-Edge Voucher Sheet */}
-      <div className="flex-1 overflow-y-auto no-print flex flex-col bg-[var(--sa-surface)]">
+      <div className="sa-vch-sheet flex-1 overflow-y-auto no-print flex flex-col bg-[var(--sa-surface)]">
         <div className="w-full min-h-full flex-1 flex flex-col bg-[var(--sa-surface)]">
           {/* Inline Notices */}
           {(error || savedNotice || (mode === 'inventory' && computedInv.warnings.length > 0)) && (
@@ -3614,13 +3677,27 @@ export function VoucherEntryScreen({
             </div>
           )}
 
-          {/* Calm Flat Classic Ledger Header — Open Hairline Layout (Zero Box Grid Clutter) */}
-          <section className="px-6 py-3 bg-[var(--sa-surface)] border-b border-[var(--sa-border-strong)] shrink-0">
+          {/* Classic Steel-Blue Ledger Header — Structured Financial Hierarchy */}
+          <section className="px-6 py-3 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border-strong)] shrink-0">
             {/* Row 1: Voucher Type Pill + No. + Ref on Left | Active Date + Weekday on Right */}
-            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 pb-2.5 border-b border-[var(--sa-border)]/70">
+            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 pb-2">
               <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
                 <div className="inline-flex items-center gap-2">
-                  <span className="px-2.5 py-0.5 rounded-[2px] bg-[var(--sa-accent)] text-white font-display text-[12.5px] font-bold tracking-wide">
+                  <span
+                    className={`px-2.5 py-0.5 rounded-[2px] text-white font-display text-[12.5px] font-bold tracking-wide ${
+                      voucherType === 'Payment' || voucherType === 'Contra'
+                        ? 'bg-[#1e40af]'
+                        : voucherType === 'Receipt'
+                          ? 'bg-[#047857]'
+                          : voucherType === 'Sales' || voucherType === 'Credit Note'
+                            ? 'bg-[#0f766e]'
+                            : voucherType === 'Purchase' || voucherType === 'Debit Note'
+                              ? 'bg-[#b45309]'
+                              : voucherType === 'Journal'
+                                ? 'bg-[#4338ca]'
+                                : 'bg-[var(--sa-accent)]'
+                    }`}
+                  >
                     {voucherType}
                   </span>
                   <label className="text-[12.5px] font-semibold text-[var(--sa-muted)]" htmlFor="vch-no-input">
@@ -3629,7 +3706,7 @@ export function VoucherEntryScreen({
                   <input
                     id="vch-no-input"
                     aria-label="Voucher Number"
-                    className="w-28 bg-transparent border-b border-[var(--sa-border-strong)] focus:border-[var(--sa-accent)] focus:bg-[var(--sa-select-bg)]/35 px-1.5 py-0.5 text-[13.5px] font-mono font-bold text-[var(--sa-text)] outline-none"
+                    className="w-28 bg-transparent rounded-[3px] border border-transparent hover:border-[var(--sa-border)] px-2 py-0.5 text-[13.5px] font-mono font-bold text-[var(--sa-text)] outline-none"
                     value={voucherNo}
                     placeholder={preview.isManual ? 'Manual #' : preview.nextNo}
                     onChange={(e) => setVoucherNo(e.target.value)}
@@ -3647,7 +3724,7 @@ export function VoucherEntryScreen({
                   {isSingleEntryActive ? (
                     <input
                       id="vch-ref-input"
-                      className="w-36 bg-transparent border-b border-[var(--sa-border)] focus:border-[var(--sa-accent)] focus:bg-[var(--sa-select-bg)]/35 px-1.5 py-0.5 text-[13px] font-mono text-[var(--sa-text)] outline-none"
+                      className="w-36 bg-transparent rounded-[3px] border border-transparent hover:border-[var(--sa-border)] px-2 py-0.5 text-[13px] font-mono text-[var(--sa-text)] outline-none"
                       placeholder="Optional"
                       value={singleAccountRef}
                       onChange={(e) => setSingleAccountRef(e.target.value)}
@@ -3655,7 +3732,7 @@ export function VoucherEntryScreen({
                   ) : (
                     <input
                       id="vch-ref-input"
-                      className="w-36 bg-transparent border-b border-[var(--sa-border)] focus:border-[var(--sa-accent)] focus:bg-[var(--sa-select-bg)]/35 px-1.5 py-0.5 text-[13px] font-mono text-[var(--sa-text)] outline-none"
+                      className="w-36 bg-transparent rounded-[3px] border border-transparent hover:border-[var(--sa-border)] px-2 py-0.5 text-[13px] font-mono text-[var(--sa-text)] outline-none"
                       placeholder="Optional"
                       value={referenceNo}
                       onChange={(e) => setReferenceNo(e.target.value)}
@@ -3747,7 +3824,7 @@ export function VoucherEntryScreen({
                         browseLabel="Browse All (Alt+L)"
                         onBrowseAll={() => setLedgerPicker({ target: 'singleHeader' })}
                         showSelectedRight={false}
-                        buttonClassName="!min-h-[28px] !rounded-none !border-0 !border-b !border-[var(--sa-border-strong)] !bg-transparent focus:!border-[var(--sa-accent)] font-bold text-[13.5px] px-1.5"
+                        buttonClassName="!min-h-[28px] !rounded-[3px] !border !border-transparent hover:!border-[var(--sa-border)] !bg-transparent font-bold text-[13.5px] px-2"
                         dataAttrs={{ 'data-vch-party': 'true' }}
                         onKeyDownAfterSelect={() => {
                           const el = voucherRootRef.current?.querySelector<HTMLElement>('[data-vch-party="true"]');
@@ -3768,7 +3845,7 @@ export function VoucherEntryScreen({
                         browseLabel="Browse All (Alt+L)"
                         onBrowseAll={() => setLedgerPicker({ target: 'party' })}
                         showSelectedRight={false}
-                        buttonClassName="!min-h-[28px] !rounded-none !border-0 !border-b !border-[var(--sa-border-strong)] !bg-transparent focus:!border-[var(--sa-accent)] font-bold text-[13.5px] px-1.5"
+                        buttonClassName="!min-h-[28px] !rounded-[3px] !border !border-transparent hover:!border-[var(--sa-border)] !bg-transparent font-bold text-[13.5px] px-2"
                         dataAttrs={{ 'data-vch-party': 'true' }}
                         onKeyDownAfterSelect={() => {
                           const el = voucherRootRef.current?.querySelector<HTMLElement>('[data-vch-party="true"]');
@@ -3812,7 +3889,7 @@ export function VoucherEntryScreen({
                         createLabel="Create Ledger (Alt+C)"
                         onCreateNew={() => openQuickLedgerModal({})}
                         showSelectedRight={false}
-                        buttonClassName="!min-h-[28px] !rounded-none !border-0 !border-b !border-[var(--sa-border)] !bg-transparent focus:!border-[var(--sa-accent)] font-semibold text-[13.5px] px-1.5"
+                        buttonClassName="!min-h-[28px] !rounded-[3px] !border !border-transparent hover:!border-[var(--sa-border)] !bg-transparent font-semibold text-[13.5px] px-2"
                         dataAttrs={{ 'data-vch-rev-ledger': 'true' }}
                         onKeyDownAfterSelect={() => {
                           const el = voucherRootRef.current?.querySelector<HTMLElement>('[data-vch-rev-ledger="true"]');
@@ -3843,7 +3920,7 @@ export function VoucherEntryScreen({
                       <select
                         value={supplyType}
                         onChange={(e) => setSupplyType(e.target.value as SupplyType)}
-                        className="bg-transparent border-b border-[var(--sa-border)] focus:border-[var(--sa-accent)] px-1 py-0.5 font-medium text-[var(--sa-text)] cursor-pointer outline-none"
+                        className="bg-transparent rounded-[3px] border border-transparent hover:border-[var(--sa-border)] px-1.5 py-0.5 font-medium text-[var(--sa-text)] cursor-pointer outline-none"
                       >
                         <option value="Local">GST Local</option>
                         <option value="Interstate">GST Interstate</option>
@@ -3867,7 +3944,7 @@ export function VoucherEntryScreen({
                         id="vch-price-level-select"
                         value={priceLevel}
                         onChange={(e) => applyPriceLevel(e.target.value)}
-                        className="bg-transparent border-b border-[var(--sa-border)] focus:border-[var(--sa-accent)] px-1 py-0.5 font-medium text-[var(--sa-text)] cursor-pointer outline-none max-w-[165px]"
+                        className="bg-transparent rounded-[3px] border border-transparent hover:border-[var(--sa-border)] px-1.5 py-0.5 font-medium text-[var(--sa-text)] cursor-pointer outline-none max-w-[165px]"
                         title={
                           availablePriceLevels.length === 0
                             ? 'Create Price Lists in Masters → Price Lists first'
@@ -3902,7 +3979,7 @@ export function VoucherEntryScreen({
                           setQuickGodownModal(true);
                         }
                       }}
-                      className="bg-transparent border-b border-[var(--sa-border)] focus:border-[var(--sa-accent)] px-1 py-0.5 font-medium text-[var(--sa-text)] cursor-pointer outline-none max-w-[155px]"
+                      className="bg-transparent rounded-[3px] border border-transparent hover:border-[var(--sa-border)] px-1.5 py-0.5 font-medium text-[var(--sa-text)] cursor-pointer outline-none max-w-[155px]"
                       title="Applies this Godown directly to all item rows in this voucher"
                     >
                       {availableGodowns.length === 0 && <option value="">Main Location</option>}
@@ -5165,8 +5242,8 @@ export function VoucherEntryScreen({
             </div>
           </section>
 
-          {/* Clean Narration Left + Aligned Totals Right */}
-          <section className="mt-auto px-6 py-4 border-t border-[var(--sa-border)]/70 bg-[var(--sa-surface)] flex flex-col md:flex-row md:items-start justify-between gap-6">
+          {/* Classic Steel-Tinted Narration Left + Aligned Totals Right */}
+          <section className="mt-auto px-6 py-4 border-t border-[var(--sa-border-strong)] bg-[var(--sa-surface-alt)]/80 flex flex-col md:flex-row md:items-start justify-between gap-6">
             <div className="flex-1 min-w-0 max-w-2xl">
               <label htmlFor="vch-narration" className="sa-vch-label">
                 Narration / note
@@ -5363,9 +5440,9 @@ export function VoucherEntryScreen({
       </div>
       </div>
 
-      {/* Slim Collapsible Right-Edge Voucher Quick Rail (Original Smart Accounting Vertical Action Strip) */}
+      {/* Slim Collapsible Right-Edge Voucher Quick Rail (Classic Steel-Blue Action Sidebar) */}
       <aside
-        className={`hidden md:flex flex-col shrink-0 bg-[var(--sa-surface-alt)] border-l border-[var(--sa-border-strong)] no-print transition-[width] duration-150 ${
+        className={`hidden md:flex flex-col shrink-0 bg-[#dce5f2] dark:bg-[#15243a] border-l border-[var(--sa-border-strong)] no-print transition-[width] duration-150 ${
           railCollapsed ? 'w-10' : 'w-[148px]'
         }`}
         aria-label="Voucher Quick Actions"

@@ -12,6 +12,12 @@ import {
 } from 'lucide-react';
 import { BrandMark } from './BrandMark';
 import {
+  enterAppFullscreen,
+  exitAppFullscreen,
+  isAppFullscreen,
+  subscribeAppFullscreen,
+} from '../utils/keyboard';
+import {
   activateLicense,
   loginWithLicense,
   type LicensedUserProfile,
@@ -211,58 +217,21 @@ export function LoginScreen({
   const [loginUserId, setLoginUserId] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
 
-  const [isFullscreen, setIsFullscreen] = useState<boolean>(() => Boolean(document.fullscreenElement));
-  const autoFsAttemptedRef = useRef(false);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(() => isAppFullscreen());
 
   useEffect(() => {
-    const syncFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
-    document.addEventListener('fullscreenchange', syncFs);
-    return () => document.removeEventListener('fullscreenchange', syncFs);
-  }, []);
-
-  useEffect(() => {
-    if (autoFsAttemptedRef.current) return;
-    if (document.fullscreenElement || !document.documentElement.requestFullscreen) return;
-
-    const cleanup = () => {
-      window.removeEventListener('pointerdown', tryEnterFullscreen, true);
-      window.removeEventListener('keydown', tryEnterFullscreen, true);
-    };
-
-    const tryEnterFullscreen = (e: Event) => {
-      if (autoFsAttemptedRef.current) {
-        cleanup();
-        return;
-      }
-      if (e instanceof KeyboardEvent && e.key === 'Escape') return;
-      const target = e.target as HTMLElement | null;
-      if (target?.closest?.('[data-fullscreen-toggle="true"]')) {
-        autoFsAttemptedRef.current = true;
-        cleanup();
-        return;
-      }
-      autoFsAttemptedRef.current = true;
-      cleanup();
-      if (!document.fullscreenElement) {
-        void document.documentElement.requestFullscreen().catch(() => {
-          // Preview iframes or browser settings may restrict auto fullscreen.
-        });
-      }
-    };
-
-    window.addEventListener('pointerdown', tryEnterFullscreen, true);
-    window.addEventListener('keydown', tryEnterFullscreen, true);
-    return cleanup;
+    setIsFullscreen(isAppFullscreen());
+    return subscribeAppFullscreen(() => {
+      setIsFullscreen(isAppFullscreen());
+    });
   }, []);
 
   const toggleFullscreen = async () => {
     try {
-      if (!document.fullscreenElement) {
-        if (document.documentElement.requestFullscreen) {
-          await document.documentElement.requestFullscreen();
-        }
-      } else if (document.exitFullscreen) {
-        await document.exitFullscreen();
+      if (!isAppFullscreen()) {
+        await enterAppFullscreen();
+      } else {
+        await exitAppFullscreen();
       }
     } catch {
       // Ignore browser/iframe restrictions cleanly

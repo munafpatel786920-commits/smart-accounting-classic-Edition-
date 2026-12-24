@@ -205,17 +205,25 @@ export function FinancialReports({
           setShowColMenu(false);
           return;
         }
-        const tag = (document.activeElement?.tagName || '').toLowerCase();
-        if (tag !== 'input' && tag !== 'select' && tag !== 'textarea') {
-          e.preventDefault();
-          e.stopPropagation();
-          onBack();
+        const activeEl = document.activeElement as HTMLElement | null;
+        const tag = (activeEl?.tagName || '').toLowerCase();
+        if (tag === 'input' || tag === 'select' || tag === 'textarea') {
+          if (search) {
+            e.preventDefault();
+            e.stopPropagation();
+            setSearch('');
+            return;
+          }
+          activeEl?.blur();
         }
+        e.preventDefault();
+        e.stopPropagation();
+        onBack();
       }
     };
     window.addEventListener('keydown', h, true);
     return () => window.removeEventListener('keydown', h, true);
-  }, [contextMenu, isActive, onBack, showColMenu]);
+  }, [contextMenu, isActive, onBack, search, showColMenu]);
 
   const sym = company.currencySymbol || '₹';
   const dec = company.decimalPlaces ?? 2;

@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
+  enterAppFullscreen,
+  exitAppFullscreen,
+  isAppFullscreen,
+  subscribeAppFullscreen,
+} from '../utils/keyboard';
+import {
   ArrowLeft,
   Ban,
   Check,
@@ -130,22 +136,21 @@ export function SuperAdminPanel({
   const [editNotes, setEditNotes] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
 
-  const [isFullscreen, setIsFullscreen] = useState<boolean>(() => Boolean(document.fullscreenElement));
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(() => isAppFullscreen());
 
   useEffect(() => {
-    const syncFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
-    document.addEventListener('fullscreenchange', syncFs);
-    return () => document.removeEventListener('fullscreenchange', syncFs);
+    setIsFullscreen(isAppFullscreen());
+    return subscribeAppFullscreen(() => {
+      setIsFullscreen(isAppFullscreen());
+    });
   }, []);
 
   const toggleFullscreen = async () => {
     try {
-      if (!document.fullscreenElement) {
-        if (document.documentElement.requestFullscreen) {
-          await document.documentElement.requestFullscreen();
-        }
-      } else if (document.exitFullscreen) {
-        await document.exitFullscreen();
+      if (!isAppFullscreen()) {
+        await enterAppFullscreen();
+      } else {
+        await exitAppFullscreen();
       }
     } catch {
       // ignore iframe restrictions

@@ -330,7 +330,7 @@ export function AutocompleteSelect({
                   setHighlightIdx(0);
                 }}
                 placeholder="Type to filter..."
-                className="w-full bg-transparent text-[13.5px] text-[var(--sa-text)] outline-none"
+                className="w-full bg-transparent text-[13.5px] font-semibold text-[var(--sa-text)] caret-[var(--sa-accent)] outline-none"
               />
             </div>
 
