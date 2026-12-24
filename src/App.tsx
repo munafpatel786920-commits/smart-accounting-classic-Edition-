@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import {
   Search,
   ChevronDown,
@@ -13,7 +13,7 @@ import {
   Maximize2,
   Minimize2,
 } from 'lucide-react';
-import { auth, googleProvider, testConnection } from './firebase';
+import { auth, testConnection } from './firebase';
 import {
   createCompanyWithDefaults,
   deleteCompanyMember,
@@ -29,6 +29,18 @@ import {
   seedCompanyDefaults,
   updateCompanyRecord,
 } from './services/firestoreService';
+import {
+  createLicensedCompany,
+  deleteLicensedCompany,
+  deleteLicensedMaster,
+  fetchLicensedCompanies,
+  loadLicensedDataset,
+  restoreLicensedBackup,
+  saveLicensedMaster,
+  saveLicensedVoucher,
+  updateLicensedCompany,
+  type LicensedUserProfile,
+} from './services/licenseService';
 import type {
   Company,
   CompanyDataset,
@@ -62,6 +74,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { BrandMark, SplashScreen } from './components/BrandMark';
 import { trackRecentReport } from './components/DesktopControls';
 import { LoginScreen } from './components/LoginScreen';
+import { SuperAdminPanel } from './components/SuperAdminPanel';
 import { DashboardScreen } from './components/DashboardScreen';
 import {
   CompanyFeaturesScreen,
@@ -264,6 +277,15 @@ function getTopMenuForScreen(screen: ScreenId, opts?: NavOptions): TopMenuKey | 
 function AccountingApp() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [licenseSession, setLicenseSession] = useState<{
+    token: string;
+    user: LicensedUserProfile;
+  } | null>(null);
+  const [showSuperAdmin, setShowSuperAdmin] = useState<boolean>(false);
+  const [superAdminLaunch, setSuperAdminLaunch] = useState<{
+    token?: string;
+    notice?: string;
+  }>({});
   const [freeWorkspaceMode, setFreeWorkspaceMode] = useState<boolean>(() => {
     try {
       return localStorage.getItem('sa_free_workspace_active') === '1';
@@ -272,7 +294,10 @@ function AccountingApp() {
     }
   });
   const [isOnline, setIsOnline] = useState(navigator.onLine);
-  const isFreeWorkspace = !user && freeWorkspaceMode;
+  const hasAuthenticatedUser = Boolean(licenseSession || user);
+  const isFreeWorkspace = !hasAuthenticatedUser && freeWorkspaceMode;
+  const isDateRestricted =
+    isFreeWorkspace || Boolean(licenseSession && !licenseSession.user.allowCustomDates);
 
   const [companies, setCompanies] = useState<Company[]>([]);
   const [activeCompany, setActiveCompany] = useState<Company | null>(null);
@@ -329,26 +354,34 @@ function AccountingApp() {
   }, []);
 
   const openDateModalRestricted = useCallback(() => {
-    if (isFreeWorkspace) {
-      showToast('Date change is restricted in Free Workspace. Sign in with Google to unlock custom dates.');
+    if (isDateRestricted) {
+      showToast(
+        isFreeWorkspace
+          ? 'Date change is restricted in Free Workspace. Activate a license to unlock custom dates.'
+          : 'Custom date changes are restricted for this license.'
+      );
       return;
     }
     setShowDateModal(true);
-  }, [isFreeWorkspace, showToast]);
+  }, [isDateRestricted, isFreeWorkspace, showToast]);
 
   const openPeriodModalRestricted = useCallback(() => {
-    if (isFreeWorkspace) {
-      showToast('Date & period change is restricted in Free Workspace. Sign in with Google to unlock.');
+    if (isDateRestricted) {
+      showToast(
+        isFreeWorkspace
+          ? 'Date & period change is restricted in Free Workspace. Activate a license to unlock.'
+          : 'Period changes are restricted for this license.'
+      );
       return;
     }
     setShowPeriodModal(true);
-  }, [isFreeWorkspace, showToast]);
+  }, [isDateRestricted, isFreeWorkspace, showToast]);
 
   useEffect(() => {
     const syncToday = () => {
       const next = todayIso();
       setLiveTodayDate((prev) => (prev === next ? prev : next));
-      if (isFreeWorkspace) {
+      if (isDateRestricted) {
         setCurrentDate((prev) => (prev === next ? prev : next));
       }
     };
@@ -361,7 +394,7 @@ function AccountingApp() {
       window.removeEventListener('focus', syncToday);
       document.removeEventListener('visibilitychange', syncToday);
     };
-  }, [isFreeWorkspace]);
+  }, [isDateRestricted]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
@@ -379,7 +412,7 @@ function AccountingApp() {
   }, []);
 
   useEffect(() => {
-    if (!authReady || (!user && !freeWorkspaceMode) || autoFsAttemptedRef.current) return;
+    if (!authReady || (!hasAuthenticatedUser && !freeWorkspaceMode) || autoFsAttemptedRef.current) return;
     if (document.fullscreenElement || !document.documentElement.requestFullscreen) return;
 
     const cleanup = () => {
@@ -411,7 +444,7 @@ function AccountingApp() {
     window.addEventListener('pointerdown', tryEnterFullscreen, true);
     window.addEventListener('keydown', tryEnterFullscreen, true);
     return cleanup;
-  }, [authReady, user]);
+  }, [authReady, freeWorkspaceMode, hasAuthenticatedUser]);
 
   const toggleFullscreen = useCallback(async () => {
     try {
@@ -452,6 +485,7 @@ function AccountingApp() {
     const unsub = onAuthStateChanged(auth, async (u) => {
       setUser(u);
       setAuthReady(true);
+      if (licenseSession) return;
       if (u) {
         try {
           localStorage.removeItem('sa_free_workspace_active');
@@ -511,10 +545,20 @@ function AccountingApp() {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
     };
-  }, []);
+  }, [licenseSession]);
 
   const refreshDataset = useCallback(
     async (companyId: string, companyMeta?: Company) => {
+      if (licenseSession) {
+        setLoadingData(true);
+        try {
+          const ds = await loadLicensedDataset(licenseSession.token, companyId);
+          setDataset(ds);
+        } finally {
+          setLoadingData(false);
+        }
+        return;
+      }
       if (!auth.currentUser && freeWorkspaceMode) {
         const store = loadFreeWorkspace();
         setDataset(getFreeDataset(store, companyId));
@@ -536,7 +580,47 @@ function AccountingApp() {
         setLoadingData(false);
       }
     },
-    [freeWorkspaceMode]
+    [freeWorkspaceMode, licenseSession]
+  );
+
+  const handleLicenseLogin = useCallback(
+    async (session: { token: string; user: LicensedUserProfile }) => {
+      try {
+        localStorage.removeItem('sa_free_workspace_active');
+      } catch {
+        // ignore
+      }
+      setFreeWorkspaceMode(false);
+      setShowSuperAdmin(false);
+      setLicenseSession(session);
+      setLoadingData(true);
+      try {
+        const list = await fetchLicensedCompanies(session.token);
+        setCompanies(list);
+        if (list.length > 0) {
+          const lastId = localStorage.getItem('ca_last_company_id');
+          const picked = list.find((c) => c.id === lastId) || list[0];
+          setActiveCompany(picked);
+          setPeriodFrom(picked.fyStart);
+          setPeriodTo(picked.fyEnd);
+          setCurrentDate(todayIso());
+          const ds = await loadLicensedDataset(session.token, picked.id);
+          setDataset(ds);
+          setTabs([{ id: 'tab_overview', screen: 'dashboard', title: 'Dashboard' }]);
+          setActiveTabId('tab_overview');
+        } else {
+          setActiveCompany(null);
+          setDataset(EMPTY_DATASET);
+          setCurrentDate(todayIso());
+          setTabs([{ id: 'tab_company_setup', screen: 'company_form', title: 'Create Company' }]);
+          setActiveTabId('tab_company_setup');
+        }
+        showToast(`Welcome, ${session.user.customerName}! License active (${session.user.planName}).`);
+      } finally {
+        setLoadingData(false);
+      }
+    },
+    [showToast]
   );
 
   const enterFreeWorkspace = useCallback(() => {
@@ -570,6 +654,7 @@ function AccountingApp() {
       // ignore
     }
     setFreeWorkspaceMode(false);
+    setLicenseSession(null);
     setCompanies([]);
     setActiveCompany(null);
     setDataset(EMPTY_DATASET);
@@ -816,7 +901,7 @@ function AccountingApp() {
 
   // Global Smart Classic Shortcut System
   useEffect(() => {
-    if (!user && !freeWorkspaceMode) return;
+    if (!hasAuthenticatedUser && !freeWorkspaceMode) return;
     const h = (e: KeyboardEvent) => {
       if (
         showCommandPalette ||
@@ -1037,6 +1122,7 @@ function AccountingApp() {
   }, [
     activeTab,
     freeWorkspaceMode,
+    hasAuthenticatedUser,
     navigate,
     openDateModalRestricted,
     openMenu,
@@ -1053,7 +1139,6 @@ function AccountingApp() {
     triggerToolbarExport,
     triggerToolbarNew,
     triggerToolbarPrint,
-    user,
   ]);
 
   const topMenus: { key: TopMenuKey; label: string; items: TopMenuItemDef[] }[] = useMemo(
@@ -1212,12 +1297,36 @@ function AccountingApp() {
     return `Arrow Keys: Navigate · ${shortcuts.commandPalette}: Command Search · ${shortcuts.salesVoucher}: Sales · ${shortcuts.purchaseVoucher}: Purchase · ${shortcuts.paymentVoucher}: Payment · ${shortcuts.openReports}: Trial Balance`;
   }, [activeTab?.screen, shortcuts]);
 
-  if (!authReady) {
+  if (showSuperAdmin) {
+    return (
+      <SuperAdminPanel
+        initialToken={superAdminLaunch.token || null}
+        initialNotice={superAdminLaunch.notice || ''}
+        onBack={() => {
+          setShowSuperAdmin(false);
+          setSuperAdminLaunch({});
+        }}
+      />
+    );
+  }
+
+  if (!authReady && !licenseSession && !freeWorkspaceMode) {
     return <SplashScreen subtitle="Initializing Smart Classic Workspace..." />;
   }
 
-  if (!user && !freeWorkspaceMode) {
-    return <LoginScreen onStartFreeWorkspace={enterFreeWorkspace} />;
+  if (!hasAuthenticatedUser && !freeWorkspaceMode) {
+    return (
+      <LoginScreen
+        onStartFreeWorkspace={enterFreeWorkspace}
+        onLicenseLogin={(session) => {
+          void handleLicenseLogin(session);
+        }}
+        onOpenSuperAdmin={(opts) => {
+          setSuperAdminLaunch(opts || {});
+          setShowSuperAdmin(true);
+        }}
+      />
+    );
   }
 
   const handleSaveCompany = async (
@@ -1228,7 +1337,24 @@ function AccountingApp() {
     if (companySavingLockRef.current) return;
     companySavingLockRef.current = true;
     try {
-      if (isFreeWorkspace) {
+      if (licenseSession) {
+        if (editId) {
+          await updateLicensedCompany(licenseSession.token, editId, data);
+          const updatedList = await fetchLicensedCompanies(licenseSession.token);
+          setCompanies(updatedList);
+          const fresh = updatedList.find((c) => c.id === editId) || activeCompany;
+          setActiveCompany(fresh);
+          showToast(`Updated company "${data.name}".`);
+        } else {
+          const created = await createLicensedCompany(licenseSession.token, data);
+          const updatedList = await fetchLicensedCompanies(licenseSession.token);
+          setCompanies(updatedList);
+          setActiveCompany(created);
+          setPeriodFrom(created.fyStart);
+          setPeriodTo(created.fyEnd);
+          showToast(`Created company "${created.name}".`);
+        }
+      } else if (isFreeWorkspace) {
         if (editId) {
           const store = updateFreeCompany(editId, data);
           setCompanies(store.companies);
@@ -1262,12 +1388,25 @@ function AccountingApp() {
       }
       if (tabIdToClose) forceCloseTab(tabIdToClose);
       navigate('dashboard');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to save company.');
     } finally {
       companySavingLockRef.current = false;
     }
   };
 
   const handleDeleteCompany = async (c: Company) => {
+    if (licenseSession) {
+      await deleteLicensedCompany(licenseSession.token, c.id);
+      const list = await fetchLicensedCompanies(licenseSession.token);
+      setCompanies(list);
+      if (activeCompany?.id === c.id) {
+        setActiveCompany(list[0] || null);
+        if (!list.length) setDataset(EMPTY_DATASET);
+      }
+      showToast(`Deleted company "${c.name}".`);
+      return;
+    }
     if (isFreeWorkspace) {
       const store = deleteFreeCompany(c.id);
       setCompanies(store.companies);
@@ -1291,6 +1430,15 @@ function AccountingApp() {
 
   const handleSaveMaster = async (subCol: string, data: Record<string, unknown>, label: string) => {
     if (!activeCompany) throw new Error('No active company');
+    if (licenseSession) {
+      const res = await saveLicensedMaster(licenseSession.token, activeCompany.id, subCol, data, {
+        action: data.id ? 'SAVE_MASTER' : 'CREATE_MASTER',
+        entityType: subCol,
+        summary: `Saved ${subCol}: ${label}`,
+      });
+      setDataset(res.dataset);
+      return res.id;
+    }
     if (isFreeWorkspace) {
       const res = saveFreeMaster(activeCompany.id, subCol, data, {
         action: data.id ? 'SAVE_MASTER' : 'CREATE_MASTER',
@@ -1311,6 +1459,14 @@ function AccountingApp() {
 
   const handleDeleteMaster = async (subCol: string, id: string, label: string) => {
     if (!activeCompany) return;
+    if (licenseSession) {
+      const nextDs = await deleteLicensedMaster(licenseSession.token, activeCompany.id, subCol, id, {
+        entityType: subCol,
+        summary: `Deleted ${subCol}: ${label}`,
+      });
+      setDataset(nextDs);
+      return;
+    }
     if (isFreeWorkspace) {
       const nextDs = deleteFreeMaster(activeCompany.id, subCol, id, {
         entityType: subCol,
@@ -1331,7 +1487,7 @@ function AccountingApp() {
     autoCfg?: { voucherTypeId: string; prefix: string }
   ) => {
     if (!activeCompany) throw new Error('No active company');
-    const safePayload = isFreeWorkspace ? { ...payload, date: liveTodayDate } : payload;
+    const safePayload = isDateRestricted ? { ...payload, date: liveTodayDate } : payload;
     const sysTaxLedgers: Record<string, string> = {
       ldg_vat: 'VAT',
       ldg_excise: 'Excise Duty',
@@ -1351,13 +1507,20 @@ function AccountingApp() {
           gstApplicable: false,
           isReserved: true,
         };
-        if (isFreeWorkspace) {
+        if (licenseSession) {
+          await saveLicensedMaster(licenseSession.token, activeCompany.id, 'ledgers', ledgerData);
+        } else if (isFreeWorkspace) {
           saveFreeMaster(activeCompany.id, 'ledgers', ledgerData);
         } else {
           await saveRecord(activeCompany.id, 'ledgers', ledgerData);
         }
         existingIds.add(entry.ledgerId);
       }
+    }
+    if (licenseSession) {
+      const res = await saveLicensedVoucher(licenseSession.token, activeCompany.id, safePayload, autoCfg);
+      setDataset(res.dataset);
+      return res.saved;
     }
     if (isFreeWorkspace) {
       const res = saveFreeVoucher(activeCompany.id, safePayload, autoCfg);
@@ -1371,6 +1534,15 @@ function AccountingApp() {
 
   const handleDeleteVoucher = async (v: Voucher) => {
     if (!activeCompany) return;
+    if (licenseSession) {
+      const nextDs = await deleteLicensedMaster(licenseSession.token, activeCompany.id, 'vouchers', v.id, {
+        entityType: v.voucherType,
+        summary: `Deleted ${v.voucherType} #${v.voucherNo}`,
+      });
+      setDataset(nextDs);
+      showToast(`Deleted ${v.voucherType} #${v.voucherNo}.`);
+      return;
+    }
     if (isFreeWorkspace) {
       const nextDs = deleteFreeMaster(activeCompany.id, 'vouchers', v.id, {
         entityType: v.voucherType,
@@ -1392,9 +1564,15 @@ function AccountingApp() {
     rec: Omit<PayrollRecord, 'companyId' | 'createdBy' | 'createdAt' | 'updatedAt'>
   ) => {
     if (!activeCompany) return;
-    const payrollDate = isFreeWorkspace ? liveTodayDate : rec.date;
+    const payrollDate = isDateRestricted ? liveTodayDate : rec.date;
     const safeRec = { ...rec, date: payrollDate };
-    if (isFreeWorkspace) {
+    if (licenseSession) {
+      await saveLicensedMaster(licenseSession.token, activeCompany.id, 'payrollRecords', safeRec as Record<string, unknown>, {
+        action: 'POST_PAYROLL',
+        entityType: 'Payroll',
+        summary: `Posted salary for ${rec.employeeName} (${rec.month})`,
+      });
+    } else if (isFreeWorkspace) {
       saveFreeMaster(activeCompany.id, 'payrollRecords', safeRec as Record<string, unknown>, {
         action: 'POST_PAYROLL',
         entityType: 'Payroll',
@@ -1437,7 +1615,9 @@ function AccountingApp() {
         totalCreditPaise: rec.grossPaise,
         narration: `Monthly salary posted for ${rec.employeeName} (${rec.month})`,
       };
-      if (isFreeWorkspace) {
+      if (licenseSession) {
+        await saveLicensedVoucher(licenseSession.token, activeCompany.id, journalPayload);
+      } else if (isFreeWorkspace) {
         saveFreeVoucher(activeCompany.id, journalPayload);
       } else {
         await saveVoucherAtomic(activeCompany.id, journalPayload);
@@ -1531,12 +1711,12 @@ function AccountingApp() {
           {isFreeWorkspace && (
             <button
               type="button"
-              onClick={() => void signInWithPopup(auth, googleProvider)}
+              onClick={exitFreeWorkspace}
               className="h-7 px-2.5 rounded-[2px] bg-[var(--sa-accent)] hover:bg-[var(--sa-accent-hover)] text-white inline-flex items-center gap-1.5 text-[12.5px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
-              title="Sign in with Google for Cloud Sync & Custom Dates"
+              title="Activate a license key or sign in with your Login ID"
             >
               <LogIn className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Sign In</span>
+              <span className="hidden sm:inline">Activate / Login</span>
             </button>
           )}
 
@@ -1571,7 +1751,9 @@ function AccountingApp() {
               <span className="w-5 h-5 rounded-[2px] bg-[#0f766e] text-white text-[10.5px] font-bold inline-flex items-center justify-center shrink-0">
                 {isFreeWorkspace
                   ? 'F'
-                  : (user?.displayName || user?.email || 'U').slice(0, 1).toUpperCase()}
+                  : (licenseSession?.user.customerName || user?.displayName || user?.email || 'U')
+                      .slice(0, 1)
+                      .toUpperCase()}
               </span>
               <ChevronDown className="w-3.5 h-3.5 text-white/75 shrink-0" />
             </button>
@@ -1579,10 +1761,18 @@ function AccountingApp() {
               <div className="absolute right-0 mt-1 w-60 rounded-[3px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface)] text-[var(--sa-text)] shadow-md py-1 z-50">
                 <div className="px-3 py-2 border-b border-[var(--sa-border)]">
                   <div className="text-[13.5px] font-bold truncate">
-                    {isFreeWorkspace ? 'Free Workspace' : user?.displayName || 'Account User'}
+                    {isFreeWorkspace
+                      ? 'Free Workspace'
+                      : licenseSession
+                        ? licenseSession.user.customerName
+                        : user?.displayName || 'Account User'}
                   </div>
                   <div className="text-[12px] text-[var(--sa-muted)] truncate">
-                    {isFreeWorkspace ? 'Date Locked · Local Mode' : user?.email}
+                    {isFreeWorkspace
+                      ? 'Date Locked · Local Mode'
+                      : licenseSession
+                        ? `ID: ${licenseSession.user.userId} · ${licenseSession.user.planName}`
+                        : user?.email}
                   </div>
                 </div>
                 {activeCompany && (
@@ -1594,7 +1784,7 @@ function AccountingApp() {
                     }}
                     className="w-full px-3 py-1.5 text-left text-[13.5px] hover:bg-[var(--sa-select-bg)] flex items-center justify-between cursor-pointer"
                   >
-                    <span>{isFreeWorkspace ? 'Voucher Date (Locked)' : 'Voucher Date'}</span>
+                    <span>{isDateRestricted ? 'Voucher Date (Locked)' : 'Voucher Date'}</span>
                     <span className="font-mono text-[11.5px] text-[var(--sa-muted)]">
                       {formatDateDisplay(currentDate)}
                     </span>
@@ -1650,12 +1840,12 @@ function AccountingApp() {
                       type="button"
                       onClick={() => {
                         setShowUserMenu(false);
-                        void signInWithPopup(auth, googleProvider);
+                        exitFreeWorkspace();
                       }}
                       className="w-full px-3 py-1.5 text-left text-[13.5px] text-[var(--sa-accent-text)] font-semibold hover:bg-[var(--sa-select-bg)] flex items-center gap-2 cursor-pointer"
                     >
                       <LogIn className="w-4 h-4" />
-                      <span>Sign In with Google</span>
+                      <span>Activate / Login License</span>
                     </button>
                     <button
                       type="button"
@@ -1666,7 +1856,7 @@ function AccountingApp() {
                       className="w-full px-3 py-1.5 text-left text-[13.5px] text-[var(--sa-muted)] hover:bg-[var(--sa-select-bg)] flex items-center gap-2 cursor-pointer"
                     >
                       <LogOut className="w-4 h-4" />
-                      <span>Back to Login Screen</span>
+                      <span>Back to Workspace Access</span>
                     </button>
                   </>
                 ) : (
@@ -1867,6 +2057,14 @@ function AccountingApp() {
                     <CompanyFeaturesScreen
                       company={activeCompany}
                       onSave={async (updates) => {
+                        if (licenseSession) {
+                          await updateLicensedCompany(licenseSession.token, activeCompany.id, updates);
+                          const list = await fetchLicensedCompanies(licenseSession.token);
+                          setCompanies(list);
+                          setActiveCompany(list.find((c) => c.id === activeCompany.id) || activeCompany);
+                          showToast('Feature settings saved.');
+                          return;
+                        }
                         if (isFreeWorkspace) {
                           const store = updateFreeCompany(activeCompany.id, updates);
                           setCompanies(store.companies);
@@ -1890,7 +2088,20 @@ function AccountingApp() {
                       members={dataset.members}
                       onSaveMember={async (m, addUid) => {
                         if (isFreeWorkspace) {
-                          showToast('Sign in with Google to add multi-user team members.');
+                          showToast('Activate a license to add multi-user team members.');
+                          return;
+                        }
+                        if (licenseSession) {
+                          await saveLicensedMaster(licenseSession.token, activeCompany.id, 'members', {
+                            ...m,
+                            id: m.uid,
+                          });
+                          if (addUid && !activeCompany.memberUids.includes(m.uid) && activeCompany.memberUids.length < 25) {
+                            await updateLicensedCompany(licenseSession.token, activeCompany.id, {
+                              memberUids: [...activeCompany.memberUids, m.uid],
+                            });
+                          }
+                          await refreshDataset(activeCompany.id);
                           return;
                         }
                         await saveCompanyMember(activeCompany.id, m);
@@ -1903,6 +2114,11 @@ function AccountingApp() {
                       }}
                       onDeleteMember={async (uid) => {
                         if (isFreeWorkspace) return;
+                        if (licenseSession) {
+                          await deleteLicensedMaster(licenseSession.token, activeCompany.id, 'members', uid);
+                          await refreshDataset(activeCompany.id);
+                          return;
+                        }
                         await deleteCompanyMember(activeCompany.id, uid);
                         await refreshDataset(activeCompany.id);
                       }}
@@ -1942,8 +2158,8 @@ function AccountingApp() {
                       isActive={isTabActive}
                       voucherType={tab.voucherType || 'Payment'}
                       editingVoucher={tab.voucher || null}
-                      currentDate={isFreeWorkspace ? liveTodayDate : currentDate}
-                      restrictDateChange={isFreeWorkspace}
+                      currentDate={isDateRestricted ? liveTodayDate : currentDate}
+                      restrictDateChange={isDateRestricted}
                       company={activeCompany}
                       dataset={dataset}
                       onChangeType={(vt) =>
@@ -2003,7 +2219,7 @@ function AccountingApp() {
                             ...v,
                             id: undefined,
                             voucherNo: '',
-                            date: isFreeWorkspace ? liveTodayDate : v.date,
+                            date: isDateRestricted ? liveTodayDate : v.date,
                             isCancelled: false,
                           });
                           showToast(`Duplicated ${v.voucherType} #${v.voucherNo}.`);
@@ -2049,6 +2265,14 @@ function AccountingApp() {
                       company={activeCompany}
                       dataset={dataset}
                       onSaveVoucherDate={async (v, bankDate) => {
+                        if (licenseSession) {
+                          const res = await saveLicensedVoucher(licenseSession.token, activeCompany.id, {
+                            ...v,
+                            reconciledBankDate: bankDate,
+                          });
+                          setDataset(res.dataset);
+                          return;
+                        }
                         if (isFreeWorkspace) {
                           const res = saveFreeVoucher(activeCompany.id, {
                             ...v,
@@ -2102,8 +2326,13 @@ function AccountingApp() {
                         }, fileName);
                       }}
                       onRestoreBackup={async (payload) => {
+                        if (licenseSession) {
+                          const res = await restoreLicensedBackup(licenseSession.token, activeCompany.id, payload);
+                          setDataset(res.dataset);
+                          return { restoredCount: res.restoredCount };
+                        }
                         if (isFreeWorkspace) {
-                          showToast('Sign in with Google to restore full cloud backups.');
+                          showToast('Activate a license to restore full cloud backups.');
                           return { restoredCount: 0 };
                         }
                         const res = await restoreCompanyBackup(activeCompany.id, payload);
@@ -2141,6 +2370,14 @@ function AccountingApp() {
                       }}
                       onSaveCompanyConfig={async (updates) => {
                         if (!activeCompany) return;
+                        if (licenseSession) {
+                          await updateLicensedCompany(licenseSession.token, activeCompany.id, updates);
+                          const list = await fetchLicensedCompanies(licenseSession.token);
+                          setCompanies(list);
+                          setActiveCompany(list.find((c) => c.id === activeCompany.id) || activeCompany);
+                          showToast('Workspace preferences saved.');
+                          return;
+                        }
                         if (isFreeWorkspace) {
                           const store = updateFreeCompany(activeCompany.id, updates);
                           setCompanies(store.companies);
@@ -2188,7 +2425,13 @@ function AccountingApp() {
             </span>
           )}
           <span className="hidden sm:inline">
-            {isFreeWorkspace ? 'Free Workspace · Date Locked' : isOnline ? 'Synced' : 'Offline'}
+            {isFreeWorkspace
+              ? 'Free Workspace · Date Locked'
+              : licenseSession
+                ? `Licensed (${licenseSession.user.planName})`
+                : isOnline
+                  ? 'Synced'
+                  : 'Offline'}
           </span>
         </div>
       </footer>
@@ -2291,12 +2534,20 @@ function AccountingApp() {
       {showSignOutConfirm && (
         <SmartConfirmDialog
           title="Sign Out of Smart Accounting"
-          message="Your saved books remain securely synced in the cloud. Are you sure you want to sign out?"
+          message="Your saved books remain safely stored. Are you sure you want to sign out?"
           confirmLabel="Sign Out"
           cancelLabel="Stay Signed In"
           onConfirm={async () => {
             setShowSignOutConfirm(false);
-            await signOut(auth);
+            setLicenseSession(null);
+            setCompanies([]);
+            setActiveCompany(null);
+            setDataset(EMPTY_DATASET);
+            setTabs([{ id: 'tab_overview', screen: 'dashboard', title: 'Dashboard' }]);
+            setActiveTabId('tab_overview');
+            if (auth.currentUser) {
+              await signOut(auth);
+            }
           }}
           onCancel={() => setShowSignOutConfirm(false)}
         />
