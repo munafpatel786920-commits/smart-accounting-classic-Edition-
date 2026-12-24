@@ -3,6 +3,10 @@ import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import {
   Search,
   ChevronDown,
+  ChevronRight,
+  ArrowLeft,
+  Home,
+  HelpCircle,
   Sun,
   Moon,
   Calendar,
@@ -12,6 +16,7 @@ import {
   LayoutDashboard,
   Maximize2,
   Minimize2,
+  Menu,
 } from 'lucide-react';
 import { auth, testConnection } from './firebase';
 import {
@@ -76,6 +81,7 @@ import { trackRecentReport } from './components/DesktopControls';
 import { LoginScreen } from './components/LoginScreen';
 import { SuperAdminPanel } from './components/SuperAdminPanel';
 import { DashboardScreen } from './components/DashboardScreen';
+import { ClassicControlMenu } from './components/ClassicControlMenu';
 import {
   CompanyFeaturesScreen,
   CompanyFormScreen,
@@ -93,7 +99,13 @@ import {
   ImportExportScreen,
   PayrollEntryScreen,
 } from './components/OperationalModules';
-import { ChangeDateModal, ChangePeriodModal, SmartConfirmDialog } from './components/SmartDialogs';
+import {
+  ChangeDateModal,
+  ChangePeriodModal,
+  HelpShortcutModal,
+  OtherVouchersModal,
+  SmartConfirmDialog,
+} from './components/SmartDialogs';
 import { CommandPalette } from './components/CommandPalette';
 import { ContextInspector } from './components/ContextInspector';
 import { SettingsWorkspace } from './components/SettingsWorkspace';
@@ -141,9 +153,32 @@ type TopMenuKey =
 interface TopMenuItemDef {
   id: string;
   label: string;
+  hotkey?: string;
   shortcut?: string;
   dividerBefore?: boolean;
   action: () => void;
+}
+
+interface TopMenuDef {
+  key: TopMenuKey;
+  label: string;
+  hotkey: string;
+  items: TopMenuItemDef[];
+}
+
+function renderMnemonicLabel(label: string, hotkey?: string) {
+  if (!hotkey) return label;
+  const idx = label.toLowerCase().indexOf(hotkey.toLowerCase());
+  if (idx === -1) return label;
+  return (
+    <>
+      {label.slice(0, idx)}
+      <span className="underline decoration-2 underline-offset-2 decoration-[var(--sa-accent)]">
+        {label.slice(idx, idx + 1)}
+      </span>
+      {label.slice(idx + 1)}
+    </>
+  );
 }
 
 function computeTabTitle(screen: ScreenId, opts?: NavOptions): string {
@@ -331,9 +366,13 @@ function AccountingApp() {
   const [periodTo, setPeriodTo] = useState(fyDefault.fyEnd);
 
   const [openMenu, setOpenMenu] = useState<TopMenuKey | null>(null);
+  const [menuItemIdx, setMenuItemIdx] = useState(0);
   const [showDateModal, setShowDateModal] = useState(false);
   const [showPeriodModal, setShowPeriodModal] = useState(false);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
+  const [showControlMenu, setShowControlMenu] = useState(false);
+  const [showHelpModal, setShowHelpModal] = useState(false);
+  const [showOtherVouchersModal, setShowOtherVouchersModal] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showSignOutConfirm, setShowSignOutConfirm] = useState(false);
   const [pendingCloseTabId, setPendingCloseTabId] = useState<string | null>(null);
@@ -343,6 +382,8 @@ function AccountingApp() {
   const [toast, setToast] = useState('');
 
   const menuBarRef = useRef<HTMLDivElement>(null);
+  const menuItemRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const topMenusRef = useRef<TopMenuDef[]>([]);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const activePrintRootRef = useRef<HTMLDivElement>(null);
   const autoFsAttemptedRef = useRef(false);
@@ -905,6 +946,9 @@ function AccountingApp() {
     const h = (e: KeyboardEvent) => {
       if (
         showCommandPalette ||
+        showControlMenu ||
+        showHelpModal ||
+        showOtherVouchersModal ||
         showDateModal ||
         showPeriodModal ||
         showSignOutConfirm ||
@@ -915,10 +959,130 @@ function AccountingApp() {
         return;
       }
 
-      if (openMenu && e.key === 'Escape') {
+      // Unified single Control Menu drawer (Alt+Q) works from any screen
+      if (e.altKey && !e.ctrlKey && !e.metaKey && matchesCharKey(e, 'q')) {
         e.preventDefault();
         e.stopPropagation();
         setOpenMenu(null);
+        setShowControlMenu(true);
+        return;
+      }
+
+      // Full keyboard control for open Top Menu dropdowns (Arrows, Home/End, Enter, Space, single-letter hotkeys, Alt+Menu jump)
+      const menusList = topMenusRef.current;
+      const inVoucherScreen = activeTab?.screen === 'voucher_entry';
+      if (openMenu) {
+        const curMenuIdx = menusList.findIndex((m) => m.key === openMenu);
+        const curMenu = menusList[curMenuIdx];
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          setOpenMenu(null);
+          return;
+        }
+        if (e.key === 'ArrowDown' && curMenu?.items.length) {
+          e.preventDefault();
+          e.stopPropagation();
+          setMenuItemIdx((i) => (i + 1) % curMenu.items.length);
+          return;
+        }
+        if (e.key === 'ArrowUp' && curMenu?.items.length) {
+          e.preventDefault();
+          e.stopPropagation();
+          setMenuItemIdx((i) => (i - 1 + curMenu.items.length) % curMenu.items.length);
+          return;
+        }
+        if (e.key === 'Home' && curMenu?.items.length) {
+          e.preventDefault();
+          e.stopPropagation();
+          setMenuItemIdx(0);
+          return;
+        }
+        if (e.key === 'End' && curMenu?.items.length) {
+          e.preventDefault();
+          e.stopPropagation();
+          setMenuItemIdx(curMenu.items.length - 1);
+          return;
+        }
+        if (e.key === 'ArrowRight' && menusList.length) {
+          e.preventDefault();
+          e.stopPropagation();
+          setOpenMenu(menusList[(curMenuIdx + 1) % menusList.length].key);
+          setMenuItemIdx(0);
+          return;
+        }
+        if (e.key === 'ArrowLeft' && menusList.length) {
+          e.preventDefault();
+          e.stopPropagation();
+          setOpenMenu(menusList[(curMenuIdx - 1 + menusList.length) % menusList.length].key);
+          setMenuItemIdx(0);
+          return;
+        }
+        if ((e.key === 'Enter' || e.key === ' ') && curMenu?.items[menuItemIdx]) {
+          e.preventDefault();
+          e.stopPropagation();
+          const chosen = curMenu.items[menuItemIdx];
+          setOpenMenu(null);
+          chosen.action();
+          return;
+        }
+        if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.length === 1) {
+          const hitMenu = menusList.find((m) => matchesCharKey(e, m.hotkey));
+          if (hitMenu) {
+            e.preventDefault();
+            e.stopPropagation();
+            setOpenMenu(hitMenu.key);
+            setMenuItemIdx(0);
+            return;
+          }
+        }
+        if (!e.ctrlKey && !e.altKey && !e.metaKey && e.key.length === 1 && curMenu) {
+          const hitItem = curMenu.items.find(
+            (it) => it.hotkey && matchesCharKey(e, it.hotkey)
+          );
+          if (hitItem) {
+            e.preventDefault();
+            e.stopPropagation();
+            setOpenMenu(null);
+            hitItem.action();
+            return;
+          }
+        }
+        return;
+      }
+
+      // Open any top menu bar dropdown via Alt + underlined mnemonic key (outside full-screen voucher entry)
+      if (!inVoucherScreen && e.altKey && !e.ctrlKey && !e.metaKey && e.key.length === 1) {
+        if (matchesCharKey(e, '0')) {
+          e.preventDefault();
+          e.stopPropagation();
+          navigate('dashboard');
+          return;
+        }
+        const hitMenu = menusList.find((m) => matchesCharKey(e, m.hotkey));
+        if (hitMenu) {
+          e.preventDefault();
+          e.stopPropagation();
+          setOpenMenu(hitMenu.key);
+          setMenuItemIdx(0);
+          return;
+        }
+      }
+
+      if (matchesShortcut(e, shortcuts.helpGuide) || (e.key === 'F1' && !e.altKey && !e.ctrlKey && !e.metaKey)) {
+        e.preventDefault();
+        e.stopPropagation();
+        setShowHelpModal(true);
+        return;
+      }
+
+      if (
+        matchesShortcut(e, shortcuts.otherVouchers) ||
+        (e.key === 'F10' && !e.altKey && !e.ctrlKey && !e.metaKey)
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        setShowOtherVouchersModal(true);
         return;
       }
 
@@ -932,11 +1096,25 @@ function AccountingApp() {
         return;
       }
 
-      if (matchesShortcut(e, shortcuts.saveRecord)) {
-        if (
-          (activeTab?.screen === 'voucher_entry' || activeTab?.screen === 'company_form') &&
-          shortcuts.saveRecord.toLowerCase() === 'ctrl+s'
-        ) {
+      // Save / Accept: supports Ctrl+A (when on a form screen) and Ctrl+S (or configured shortcut)
+      const onFormScreen =
+        activeTab?.screen === 'voucher_entry' ||
+        activeTab?.screen === 'company_form' ||
+        activeTab?.screen === 'masters_create' ||
+        activeTab?.screen === 'masters_alter' ||
+        activeTab?.screen === 'company_features';
+
+      if (
+        matchesShortcut(e, shortcuts.saveRecord) ||
+        ((e.ctrlKey || e.metaKey) && !e.altKey && matchesCharKey(e, 's'))
+      ) {
+        if (activeTab?.screen === 'voucher_entry' || activeTab?.screen === 'company_form') {
+          // Those screens listen directly to handle save with inline validation
+          return;
+        }
+        const isCtrlA = (e.ctrlKey || e.metaKey) && !e.altKey && matchesCharKey(e, 'a');
+        if (isCtrlA && !onFormScreen) {
+          // Allow normal text select-all inside search boxes / report pages
           return;
         }
         e.preventDefault();
@@ -945,11 +1123,24 @@ function AccountingApp() {
         return;
       }
 
-      if (matchesShortcut(e, shortcuts.editRecord)) {
+      if (
+        matchesShortcut(e, shortcuts.editRecord) ||
+        (matchesShortcut(e, shortcuts.openSelected) && activeTab?.screen !== 'voucher_entry')
+      ) {
+        if (activeTab?.screen === 'voucher_entry') return;
         e.preventDefault();
         e.stopPropagation();
         window.dispatchEvent(new CustomEvent('sa-edit-active'));
         return;
+      }
+
+      if (matchesShortcut(e, shortcuts.duplicateEntry)) {
+        if (activeTab?.screen === 'voucher_entry' || activeTab?.screen === 'day_book' || activeTab?.screen === 'report_register') {
+          e.preventDefault();
+          e.stopPropagation();
+          window.dispatchEvent(new CustomEvent('sa-duplicate-active'));
+          return;
+        }
       }
 
       if (matchesShortcut(e, shortcuts.exportExcel)) {
@@ -983,6 +1174,7 @@ function AccountingApp() {
       }
 
       if (matchesShortcut(e, shortcuts.salesVoucher)) {
+        if (activeTab?.screen === 'voucher_entry') return;
         e.preventDefault();
         e.stopPropagation();
         openOrSwitchVoucher('Sales');
@@ -990,6 +1182,7 @@ function AccountingApp() {
       }
 
       if (matchesShortcut(e, shortcuts.purchaseVoucher)) {
+        if (activeTab?.screen === 'voucher_entry') return;
         e.preventDefault();
         e.stopPropagation();
         openOrSwitchVoucher('Purchase');
@@ -997,6 +1190,7 @@ function AccountingApp() {
       }
 
       if (matchesShortcut(e, shortcuts.paymentVoucher)) {
+        if (activeTab?.screen === 'voucher_entry') return;
         e.preventDefault();
         e.stopPropagation();
         openOrSwitchVoucher('Payment');
@@ -1004,6 +1198,7 @@ function AccountingApp() {
       }
 
       if (matchesShortcut(e, shortcuts.receiptVoucher)) {
+        if (activeTab?.screen === 'voucher_entry') return;
         e.preventDefault();
         e.stopPropagation();
         openOrSwitchVoucher('Receipt');
@@ -1011,6 +1206,7 @@ function AccountingApp() {
       }
 
       if (matchesShortcut(e, shortcuts.journalVoucher)) {
+        if (activeTab?.screen === 'voucher_entry') return;
         e.preventDefault();
         e.stopPropagation();
         openOrSwitchVoucher('Journal');
@@ -1018,9 +1214,28 @@ function AccountingApp() {
       }
 
       if (matchesShortcut(e, shortcuts.contraVoucher)) {
+        if (activeTab?.screen === 'voucher_entry') return;
         e.preventDefault();
         e.stopPropagation();
         openOrSwitchVoucher('Contra');
+        return;
+      }
+
+      if (matchesShortcut(e, shortcuts.createMaster)) {
+        if (activeTab?.screen === 'voucher_entry') {
+          return; // Alt+C inside voucher entry creates ledger/item/godown inline
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        if (
+          activeTab?.screen === 'masters_create' ||
+          activeTab?.screen === 'masters_alter' ||
+          activeTab?.screen === 'chart_of_accounts'
+        ) {
+          window.dispatchEvent(new CustomEvent('sa-new-active'));
+        } else {
+          navigate('masters_create', { masterTab: 'ledgers', masterAutoNew: true });
+        }
         return;
       }
 
@@ -1039,9 +1254,6 @@ function AccountingApp() {
       }
 
       if (matchesShortcut(e, shortcuts.selectCompany)) {
-        if (activeTab?.screen === 'voucher_entry' && shortcuts.selectCompany.toLowerCase() === 'alt+c') {
-          return; // Alt+C inside voucher entry creates ledger/item inline
-        }
         e.preventDefault();
         e.stopPropagation();
         navigate('companies');
@@ -1049,6 +1261,7 @@ function AccountingApp() {
       }
 
       if (matchesShortcut(e, shortcuts.changeDate) || (e.key === 'F2' && !e.altKey && !e.ctrlKey && !e.metaKey)) {
+        if (activeTab?.screen === 'voucher_entry') return;
         e.preventDefault();
         e.stopPropagation();
         openDateModalRestricted();
@@ -1123,6 +1336,7 @@ function AccountingApp() {
     activeTab,
     freeWorkspaceMode,
     hasAuthenticatedUser,
+    menuItemIdx,
     navigate,
     openDateModalRestricted,
     openMenu,
@@ -1132,6 +1346,9 @@ function AccountingApp() {
     shortcuts,
     showAboutModal,
     showCommandPalette,
+    showControlMenu,
+    showHelpModal,
+    showOtherVouchersModal,
     showDateModal,
     showPeriodModal,
     showReportPrintPreview,
@@ -1141,160 +1358,178 @@ function AccountingApp() {
     triggerToolbarPrint,
   ]);
 
-  const topMenus: { key: TopMenuKey; label: string; items: TopMenuItemDef[] }[] = useMemo(
+  const topMenus: TopMenuDef[] = useMemo(
     () => [
       {
         key: 'company',
         label: 'Company',
+        hotkey: 'y',
         items: [
-          { id: 'co_list', label: 'Select / Switch Company', shortcut: shortcuts.selectCompany, action: () => navigate('companies') },
-          { id: 'co_new', label: 'Create New Company', action: () => navigate('company_form', { companyEditId: null, forceNewTab: true }) },
-          { id: 'co_edit', label: 'Edit Active Company', action: () => navigate('company_form', { companyEditId: activeCompany?.id || null }) },
-          { id: 'co_feat', label: 'Feature Controls', shortcut: 'F11', dividerBefore: true, action: () => navigate('company_features') },
-          { id: 'co_users', label: 'Users & Permissions', action: () => navigate('company_users') },
-          { id: 'co_period', label: 'Change Accounting Period', shortcut: shortcuts.changePeriod, dividerBefore: true, action: () => openPeriodModalRestricted() },
-          { id: 'co_date', label: 'Change Active Voucher Date', shortcut: shortcuts.changeDate, action: () => openDateModalRestricted() },
+          { id: 'co_list', label: 'Select / Switch Company', hotkey: 's', shortcut: shortcuts.selectCompany, action: () => navigate('companies') },
+          { id: 'co_new', label: 'Create New Company', hotkey: 'n', action: () => navigate('company_form', { companyEditId: null, forceNewTab: true }) },
+          { id: 'co_edit', label: 'Edit Active Company', hotkey: 'e', action: () => navigate('company_form', { companyEditId: activeCompany?.id || null }) },
+          { id: 'co_feat', label: 'Feature Controls', hotkey: 'f', shortcut: 'F11', dividerBefore: true, action: () => navigate('company_features') },
+          { id: 'co_users', label: 'Users & Permissions', hotkey: 'u', action: () => navigate('company_users') },
+          { id: 'co_period', label: 'Change Accounting Period', hotkey: 'p', shortcut: shortcuts.changePeriod, dividerBefore: true, action: () => openPeriodModalRestricted() },
+          { id: 'co_date', label: 'Change Active Voucher Date', hotkey: 'd', shortcut: shortcuts.changeDate, action: () => openDateModalRestricted() },
         ],
       },
       {
         key: 'masters',
         label: 'Masters',
+        hotkey: 'm',
         items: [
-          { id: 'm_ledgers', label: 'Ledgers', shortcut: shortcuts.openLedgers, action: () => navigate('masters_create', { masterTab: 'ledgers' }) },
-          { id: 'm_groups', label: 'Account Groups', action: () => navigate('masters_create', { masterTab: 'groups' }) },
-          { id: 'm_coa', label: 'Chart of Accounts', action: () => navigate('chart_of_accounts') },
-          { id: 'm_cc', label: 'Cost Centres', dividerBefore: true, action: () => navigate('masters_create', { masterTab: 'costCentres' }) },
-          { id: 'm_budgets', label: 'Budgets', action: () => navigate('masters_create', { masterTab: 'budgets' }) },
-          { id: 'm_vtypes', label: 'Voucher Types', action: () => navigate('masters_create', { masterTab: 'voucherTypes' }) },
-          { id: 'm_emp', label: 'Employees (Payroll)', dividerBefore: true, action: () => navigate('masters_create', { masterTab: 'employees' }) },
-          { id: 'm_payhead', label: 'Pay Heads', action: () => navigate('masters_create', { masterTab: 'payHeads' }) },
+          { id: 'm_ledgers', label: 'Ledgers', hotkey: 'l', shortcut: shortcuts.openLedgers, action: () => navigate('masters_create', { masterTab: 'ledgers' }) },
+          { id: 'm_groups', label: 'Account Groups', hotkey: 'g', action: () => navigate('masters_create', { masterTab: 'groups' }) },
+          { id: 'm_coa', label: 'Chart of Accounts', hotkey: 'a', action: () => navigate('chart_of_accounts') },
+          { id: 'm_cc', label: 'Cost Centres', hotkey: 'c', dividerBefore: true, action: () => navigate('masters_create', { masterTab: 'costCentres' }) },
+          { id: 'm_budgets', label: 'Budgets', hotkey: 'b', action: () => navigate('masters_create', { masterTab: 'budgets' }) },
+          { id: 'm_vtypes', label: 'Voucher Types', hotkey: 'v', action: () => navigate('masters_create', { masterTab: 'voucherTypes' }) },
+          { id: 'm_emp', label: 'Employees (Payroll)', hotkey: 'e', dividerBefore: true, action: () => navigate('masters_create', { masterTab: 'employees' }) },
+          { id: 'm_payhead', label: 'Pay Heads', hotkey: 'p', action: () => navigate('masters_create', { masterTab: 'payHeads' }) },
         ],
       },
       {
         key: 'transactions',
         label: 'Transactions',
+        hotkey: 't',
         items: [
-          { id: 't_sales', label: 'Sales Invoice', shortcut: shortcuts.salesVoucher, action: () => openOrSwitchVoucher('Sales') },
-          { id: 't_purchase', label: 'Purchase Invoice', shortcut: shortcuts.purchaseVoucher, action: () => openOrSwitchVoucher('Purchase') },
-          { id: 't_payment', label: 'Payment Entry', shortcut: shortcuts.paymentVoucher, action: () => openOrSwitchVoucher('Payment') },
-          { id: 't_receipt', label: 'Receipt Entry', shortcut: shortcuts.receiptVoucher, action: () => openOrSwitchVoucher('Receipt') },
-          { id: 't_journal', label: 'Journal Entry', shortcut: shortcuts.journalVoucher, action: () => openOrSwitchVoucher('Journal') },
-          { id: 't_contra', label: 'Contra Entry', shortcut: shortcuts.contraVoucher, action: () => openOrSwitchVoucher('Contra') },
-          { id: 't_cn', label: 'Credit Note', dividerBefore: true, action: () => openOrSwitchVoucher('Credit Note') },
-          { id: 't_dn', label: 'Debit Note', action: () => openOrSwitchVoucher('Debit Note') },
-          { id: 't_so', label: 'Sales Order', dividerBefore: true, action: () => openOrSwitchVoucher('Sales Order') },
-          { id: 't_po', label: 'Purchase Order', action: () => openOrSwitchVoucher('Purchase Order') },
-          { id: 't_deln', label: 'Delivery Note (Challan)', action: () => openOrSwitchVoucher('Delivery Note') },
-          { id: 't_rcptn', label: 'Receipt Note (GRN)', action: () => openOrSwitchVoucher('Receipt Note') },
-          { id: 't_daybook', label: 'Transaction Day Book', shortcut: shortcuts.navAccounting, dividerBefore: true, action: () => navigate('day_book') },
+          { id: 't_sales', label: 'Sales Invoice', hotkey: 's', shortcut: shortcuts.salesVoucher, action: () => openOrSwitchVoucher('Sales') },
+          { id: 't_purchase', label: 'Purchase Invoice', hotkey: 'p', shortcut: shortcuts.purchaseVoucher, action: () => openOrSwitchVoucher('Purchase') },
+          { id: 't_payment', label: 'Payment Entry', hotkey: 'y', shortcut: shortcuts.paymentVoucher, action: () => openOrSwitchVoucher('Payment') },
+          { id: 't_receipt', label: 'Receipt Entry', hotkey: 'r', shortcut: shortcuts.receiptVoucher, action: () => openOrSwitchVoucher('Receipt') },
+          { id: 't_journal', label: 'Journal Entry', hotkey: 'j', shortcut: shortcuts.journalVoucher, action: () => openOrSwitchVoucher('Journal') },
+          { id: 't_contra', label: 'Contra Entry', hotkey: 'c', shortcut: shortcuts.contraVoucher, action: () => openOrSwitchVoucher('Contra') },
+          { id: 't_cn', label: 'Credit Note', hotkey: 'n', dividerBefore: true, action: () => openOrSwitchVoucher('Credit Note') },
+          { id: 't_dn', label: 'Debit Note', hotkey: 'e', action: () => openOrSwitchVoucher('Debit Note') },
+          { id: 't_other', label: 'Other Voucher Options...', hotkey: 'o', shortcut: shortcuts.otherVouchers, action: () => setShowOtherVouchersModal(true) },
+          { id: 't_so', label: 'Sales Order', hotkey: 'a', dividerBefore: true, action: () => openOrSwitchVoucher('Sales Order') },
+          { id: 't_po', label: 'Purchase Order', hotkey: 'h', action: () => openOrSwitchVoucher('Purchase Order') },
+          { id: 't_deln', label: 'Delivery Note (Challan)', hotkey: 'l', action: () => openOrSwitchVoucher('Delivery Note') },
+          { id: 't_rcptn', label: 'Receipt Note (GRN)', hotkey: 'g', action: () => openOrSwitchVoucher('Receipt Note') },
+          { id: 't_daybook', label: 'Transaction Day Book', hotkey: 'd', shortcut: shortcuts.navAccounting, dividerBefore: true, action: () => navigate('day_book') },
         ],
       },
       {
         key: 'inventory',
         label: 'Inventory',
+        hotkey: 'i',
         items: [
-          { id: 'i_sum', label: 'Stock Summary', shortcut: shortcuts.openInventory, action: () => navigate('report_stock_summary') },
-          { id: 'i_ledger', label: 'Stock Item Ledger', action: () => navigate('report_stock_ledger') },
-          { id: 'i_items', label: 'Stock Items Master', dividerBefore: true, action: () => navigate('masters_create', { masterTab: 'stockItems' }) },
-          { id: 'i_groups', label: 'Stock Groups', action: () => navigate('masters_create', { masterTab: 'stockGroups' }) },
-          { id: 'i_units', label: 'Units of Measure', action: () => navigate('masters_create', { masterTab: 'units' }) },
-          { id: 'i_godowns', label: 'Godowns / Warehouses', action: () => navigate('masters_create', { masterTab: 'godowns' }) },
-          { id: 'i_stkj', label: 'Stock Journal (Transfer / Mfg)', shortcut: 'Alt+F7', dividerBefore: true, action: () => openOrSwitchVoucher('Stock Journal') },
-          { id: 'i_phst', label: 'Physical Stock Verification', action: () => openOrSwitchVoucher('Physical Stock') },
-          { id: 'i_matout', label: 'Material Out Voucher', action: () => openOrSwitchVoucher('Material Out') },
-          { id: 'i_matin', label: 'Material In Voucher', action: () => openOrSwitchVoucher('Material In') },
-          { id: 'i_so', label: 'Sales Order', dividerBefore: true, action: () => openOrSwitchVoucher('Sales Order') },
-          { id: 'i_po', label: 'Purchase Order', action: () => openOrSwitchVoucher('Purchase Order') },
-          { id: 'i_deln', label: 'Delivery Note (Challan)', action: () => openOrSwitchVoucher('Delivery Note') },
-          { id: 'i_rcptn', label: 'Receipt Note (GRN)', action: () => openOrSwitchVoucher('Receipt Note') },
-          { id: 'i_reg_so', label: 'Sales Order Register', dividerBefore: true, action: () => navigate('report_register', { registerType: 'Sales Order' }) },
-          { id: 'i_reg_po', label: 'Purchase Order Register', action: () => navigate('report_register', { registerType: 'Purchase Order' }) },
-          { id: 'i_reg_stkj', label: 'Stock Journal Register', action: () => navigate('report_register', { registerType: 'Stock Journal' }) },
-          { id: 'i_reg_phst', label: 'Physical Stock Register', action: () => navigate('report_register', { registerType: 'Physical Stock' }) },
+          { id: 'i_sum', label: 'Stock Summary', hotkey: 's', shortcut: shortcuts.openInventory, action: () => navigate('report_stock_summary') },
+          { id: 'i_ledger', label: 'Stock Item Ledger', hotkey: 'l', action: () => navigate('report_stock_ledger') },
+          { id: 'i_items', label: 'Stock Items Master', hotkey: 'i', dividerBefore: true, action: () => navigate('masters_create', { masterTab: 'stockItems' }) },
+          { id: 'i_groups', label: 'Stock Groups', hotkey: 'g', action: () => navigate('masters_create', { masterTab: 'stockGroups' }) },
+          { id: 'i_units', label: 'Units of Measure', hotkey: 'u', action: () => navigate('masters_create', { masterTab: 'units' }) },
+          { id: 'i_godowns', label: 'Godowns / Warehouses', hotkey: 'w', action: () => navigate('masters_create', { masterTab: 'godowns' }) },
+          { id: 'i_stkj', label: 'Stock Journal (Transfer / Mfg)', hotkey: 'j', shortcut: 'Alt+F7', dividerBefore: true, action: () => openOrSwitchVoucher('Stock Journal') },
+          { id: 'i_phst', label: 'Physical Stock Verification', hotkey: 'v', action: () => openOrSwitchVoucher('Physical Stock') },
+          { id: 'i_matout', label: 'Material Out Voucher', hotkey: 'o', action: () => openOrSwitchVoucher('Material Out') },
+          { id: 'i_matin', label: 'Material In Voucher', hotkey: 'n', action: () => openOrSwitchVoucher('Material In') },
+          { id: 'i_so', label: 'Sales Order', hotkey: 'a', dividerBefore: true, action: () => openOrSwitchVoucher('Sales Order') },
+          { id: 'i_po', label: 'Purchase Order', hotkey: 'p', action: () => openOrSwitchVoucher('Purchase Order') },
+          { id: 'i_deln', label: 'Delivery Note (Challan)', hotkey: 'd', action: () => openOrSwitchVoucher('Delivery Note') },
+          { id: 'i_rcptn', label: 'Receipt Note (GRN)', hotkey: 'r', action: () => openOrSwitchVoucher('Receipt Note') },
+          { id: 'i_reg_so', label: 'Sales Order Register', hotkey: '1', dividerBefore: true, action: () => navigate('report_register', { registerType: 'Sales Order' }) },
+          { id: 'i_reg_po', label: 'Purchase Order Register', hotkey: '2', action: () => navigate('report_register', { registerType: 'Purchase Order' }) },
+          { id: 'i_reg_stkj', label: 'Stock Journal Register', hotkey: '3', action: () => navigate('report_register', { registerType: 'Stock Journal' }) },
+          { id: 'i_reg_phst', label: 'Physical Stock Register', hotkey: '4', action: () => navigate('report_register', { registerType: 'Physical Stock' }) },
         ],
       },
       {
         key: 'banking',
         label: 'Banking',
+        hotkey: 'b',
         items: [
-          { id: 'b_reconcile', label: 'Bank Reconciliation', shortcut: shortcuts.openBanking, action: () => navigate('bank_reconciliation') },
-          { id: 'b_bankbook', label: 'Bank Book', action: () => navigate('report_cash_bank', { reportTab: 'bank' }) },
-          { id: 'b_cashbook', label: 'Cash Book', action: () => navigate('report_cash_bank', { reportTab: 'cash' }) },
+          { id: 'b_reconcile', label: 'Bank Reconciliation', hotkey: 'r', shortcut: shortcuts.openBanking, action: () => navigate('bank_reconciliation') },
+          { id: 'b_bankbook', label: 'Bank Book', hotkey: 'b', action: () => navigate('report_cash_bank', { reportTab: 'bank' }) },
+          { id: 'b_cashbook', label: 'Cash Book', hotkey: 'c', action: () => navigate('report_cash_bank', { reportTab: 'cash' }) },
         ],
       },
       {
         key: 'taxation',
         label: 'Taxation',
+        hotkey: 'x',
         items: [
-          { id: 'tx_gst', label: 'GST Reports (GSTR-3B / GSTR-1)', action: () => navigate('report_gst') },
-          { id: 'tx_tds', label: 'TDS / TCS Summary', action: () => navigate('report_tds') },
-          { id: 'tx_vat', label: 'VAT Reports', dividerBefore: true, action: () => navigate('report_vat') },
-          { id: 'tx_excise', label: 'Excise Duty', action: () => navigate('report_excise') },
-          { id: 'tx_stax', label: 'Service Tax', action: () => navigate('report_service_tax') },
-          { id: 'tx_masters', label: 'Tax Masters', dividerBefore: true, action: () => navigate('masters_create', { masterTab: 'tdsSections' }) },
+          { id: 'tx_gst', label: 'GST Reports (GSTR-3B / GSTR-1)', hotkey: 'g', action: () => navigate('report_gst') },
+          { id: 'tx_tds', label: 'TDS / TCS Summary', hotkey: 't', action: () => navigate('report_tds') },
+          { id: 'tx_vat', label: 'VAT Reports', hotkey: 'v', dividerBefore: true, action: () => navigate('report_vat') },
+          { id: 'tx_excise', label: 'Excise Duty', hotkey: 'e', action: () => navigate('report_excise') },
+          { id: 'tx_stax', label: 'Service Tax', hotkey: 's', action: () => navigate('report_service_tax') },
+          { id: 'tx_masters', label: 'Tax Masters', hotkey: 'm', dividerBefore: true, action: () => navigate('masters_create', { masterTab: 'tdsSections' }) },
         ],
       },
       {
         key: 'reports',
         label: 'Reports',
+        hotkey: 'r',
         items: [
-          { id: 'r_tb', label: 'Trial Balance', shortcut: shortcuts.openReports, action: () => navigate('report_trial_balance') },
-          { id: 'r_pnl', label: 'Profit & Loss Statement', action: () => navigate('report_pnl') },
-          { id: 'r_bs', label: 'Balance Sheet', action: () => navigate('report_balance_sheet') },
-          { id: 'r_ledger', label: 'Ledger Account Statement', dividerBefore: true, action: () => navigate('report_ledger') },
-          { id: 'r_sales', label: 'Sales Register', action: () => navigate('report_register', { registerType: 'Sales' }) },
-          { id: 'r_purc', label: 'Purchase Register', action: () => navigate('report_register', { registerType: 'Purchase' }) },
-          { id: 'r_rec', label: 'Receivables & Ageing', dividerBefore: true, action: () => navigate('report_outstanding', { reportTab: 'receivables' }) },
-          { id: 'r_pay', label: 'Payables & Ageing', action: () => navigate('report_outstanding', { reportTab: 'payables' }) },
-          { id: 'r_ratio', label: 'Financial Ratios', action: () => navigate('report_ratio') },
-          { id: 'r_payroll', label: 'Salary Register (Payroll)', action: () => navigate('report_payroll') },
-          { id: 'r_hub', label: 'All Reports Directory', dividerBefore: true, action: () => navigate('reports_hub') },
+          { id: 'r_tb', label: 'Trial Balance', hotkey: 't', shortcut: shortcuts.openReports, action: () => navigate('report_trial_balance') },
+          { id: 'r_pnl', label: 'Profit & Loss Statement', hotkey: 'p', action: () => navigate('report_pnl') },
+          { id: 'r_bs', label: 'Balance Sheet', hotkey: 'b', action: () => navigate('report_balance_sheet') },
+          { id: 'r_ledger', label: 'Ledger Account Statement', hotkey: 'l', dividerBefore: true, action: () => navigate('report_ledger') },
+          { id: 'r_sales', label: 'Sales Register', hotkey: 's', action: () => navigate('report_register', { registerType: 'Sales' }) },
+          { id: 'r_purc', label: 'Purchase Register', hotkey: 'u', action: () => navigate('report_register', { registerType: 'Purchase' }) },
+          { id: 'r_rec', label: 'Receivables & Ageing', hotkey: 'r', dividerBefore: true, action: () => navigate('report_outstanding', { reportTab: 'receivables' }) },
+          { id: 'r_pay', label: 'Payables & Ageing', hotkey: 'y', action: () => navigate('report_outstanding', { reportTab: 'payables' }) },
+          { id: 'r_ratio', label: 'Financial Ratios', hotkey: 'f', action: () => navigate('report_ratio') },
+          { id: 'r_payroll', label: 'Salary Register (Payroll)', hotkey: 'a', action: () => navigate('report_payroll') },
+          { id: 'r_hub', label: 'All Reports Directory', hotkey: 'd', dividerBefore: true, action: () => navigate('reports_hub') },
         ],
       },
       {
         key: 'tools',
         label: 'Tools',
+        hotkey: 's',
         items: [
-          { id: 'tl_cmd', label: 'Command Search', shortcut: shortcuts.commandPalette, action: () => setShowCommandPalette(true) },
-          { id: 'tl_payroll', label: 'Payroll Processing', dividerBefore: true, action: () => navigate('payroll_entry') },
-          { id: 'tl_emp', label: 'Manage Employees', action: () => navigate('masters_create', { masterTab: 'employees' }) },
-          { id: 'tl_payhead', label: 'Pay Heads Setup', action: () => navigate('masters_create', { masterTab: 'payHeads' }) },
-          { id: 'tl_salreg', label: 'Salary Register', action: () => navigate('report_payroll') },
-          { id: 'tl_imp', label: 'Import / Export Excel', dividerBefore: true, action: () => navigate('import_export') },
-          { id: 'tl_bak', label: 'Backup & Restore', action: () => navigate('backup_restore') },
-          { id: 'tl_audit', label: 'Audit Trail', action: () => navigate('audit_logs') },
-          { id: 'tl_insp', label: inspectorOpen ? 'Hide Context Inspector' : 'Show Context Inspector', dividerBefore: true, action: () => setInspectorOpen((v) => !v) },
-          { id: 'tl_feat', label: 'Company Features', shortcut: 'F11', action: () => navigate('company_features') },
-          { id: 'tl_set', label: 'Preferences & Shortcuts', shortcut: 'F12', action: () => navigate('settings') },
+          { id: 'tl_cmd', label: 'Command Search', hotkey: 'c', shortcut: shortcuts.commandPalette, action: () => setShowCommandPalette(true) },
+          { id: 'tl_payroll', label: 'Payroll Processing', hotkey: 'p', dividerBefore: true, action: () => navigate('payroll_entry') },
+          { id: 'tl_emp', label: 'Manage Employees', hotkey: 'e', action: () => navigate('masters_create', { masterTab: 'employees' }) },
+          { id: 'tl_payhead', label: 'Pay Heads Setup', hotkey: 'h', action: () => navigate('masters_create', { masterTab: 'payHeads' }) },
+          { id: 'tl_salreg', label: 'Salary Register', hotkey: 'r', action: () => navigate('report_payroll') },
+          { id: 'tl_imp', label: 'Import / Export Excel', hotkey: 'i', dividerBefore: true, action: () => navigate('import_export') },
+          { id: 'tl_bak', label: 'Backup & Restore', hotkey: 'b', action: () => navigate('backup_restore') },
+          { id: 'tl_audit', label: 'Audit Trail', hotkey: 'a', action: () => navigate('audit_logs') },
+          { id: 'tl_insp', label: inspectorOpen ? 'Hide Context Inspector' : 'Show Context Inspector', hotkey: 'v', dividerBefore: true, action: () => setInspectorOpen((v) => !v) },
+          { id: 'tl_feat', label: 'Company Features', hotkey: 'f', shortcut: 'F11', action: () => navigate('company_features') },
+          { id: 'tl_set', label: 'Preferences & Shortcuts', hotkey: 's', shortcut: 'F12', action: () => navigate('settings') },
         ],
       },
       {
         key: 'help',
         label: 'Help',
+        hotkey: 'h',
         items: [
-          { id: 'h_keys', label: 'Customize Keyboard Shortcuts', action: () => navigate('settings') },
-          { id: 'h_about', label: 'About Smart Accounting Classic Edition', action: () => setShowAboutModal(true) },
+          { id: 'h_guide', label: 'Keyboard Shortcut Guide', hotkey: 'g', shortcut: shortcuts.helpGuide, action: () => setShowHelpModal(true) },
+          { id: 'h_keys', label: 'Customize Keyboard Shortcuts', hotkey: 'c', shortcut: 'F12', action: () => navigate('settings') },
+          { id: 'h_about', label: 'About Smart Accounting Classic Edition', hotkey: 'a', dividerBefore: true, action: () => setShowAboutModal(true) },
         ],
       },
     ],
-    [activeCompany?.id, inspectorOpen, navigate, openOrSwitchVoucher, shortcuts]
+    [activeCompany?.id, inspectorOpen, navigate, openDateModalRestricted, openOrSwitchVoucher, openPeriodModalRestricted, shortcuts]
   );
+
+  topMenusRef.current = topMenus;
+
+  useEffect(() => {
+    if (!openMenu) return;
+    menuItemRefs.current[menuItemIdx]?.scrollIntoView({ block: 'nearest' });
+  }, [menuItemIdx, openMenu]);
 
   const statusHints = useMemo(() => {
     if (activeTab?.screen === 'voucher_entry') {
-      return `Enter: Next Field / Add Row · ${shortcuts.saveRecord}: Save · ${shortcuts.printView}: Print · Esc: Back`;
+      return `Enter: Next Field · ${shortcuts.saveRecord}/Ctrl+S: Save · ${shortcuts.createMaster}: New Master · ${shortcuts.duplicateEntry}: Duplicate · ${shortcuts.otherVouchers}: Other Vch · ${shortcuts.helpGuide}: Help · Esc: Back`;
     }
     if (
       activeTab?.screen === 'masters_create' ||
       activeTab?.screen === 'masters_alter' ||
       activeTab?.screen === 'chart_of_accounts'
     ) {
-      return `Arrow Up/Down: Select · Enter/${shortcuts.editRecord}: Edit · ${shortcuts.createNew}: New · ${shortcuts.focusSearch}: Search · Del: Delete · Esc: Back`;
+      return `↑/↓: Select · Enter/${shortcuts.openSelected}: Edit · ${shortcuts.createNew}/${shortcuts.createMaster}: New · ${shortcuts.focusSearch}: Search · Del: Delete · ${shortcuts.helpGuide}: Help · Esc: Back`;
     }
     if (activeTab?.screen === 'day_book' || activeTab?.screen?.startsWith('report_')) {
-      return `Click Header: Sort · Double-Click/Enter: Open · Right-Click: Actions · ${shortcuts.focusSearch}: Search · ${shortcuts.printView}: Print · ${shortcuts.exportExcel}: Excel`;
+      return `↑/↓: Select · Enter/${shortcuts.openSelected}: Open · ${shortcuts.duplicateEntry}: Duplicate · ${shortcuts.focusSearch}: Search · ${shortcuts.printView}: Print · ${shortcuts.exportExcel}: Excel · ${shortcuts.helpGuide}: Help`;
     }
-    return `Arrow Keys: Navigate · ${shortcuts.commandPalette}: Command Search · ${shortcuts.salesVoucher}: Sales · ${shortcuts.purchaseVoucher}: Purchase · ${shortcuts.paymentVoucher}: Payment · ${shortcuts.openReports}: Trial Balance`;
+    return `Alt+Q: Control Menu · ↑/↓ & Letter: Select · ${shortcuts.commandPalette}: Search · ${shortcuts.selectCompany}: Company · ${shortcuts.contraVoucher}-${shortcuts.purchaseVoucher}: Vouchers · ${shortcuts.otherVouchers}: Other · ${shortcuts.helpGuide}: Help`;
   }, [activeTab?.screen, shortcuts]);
 
   if (showSuperAdmin) {
@@ -1907,8 +2142,29 @@ function AccountingApp() {
             type="button"
             onClick={() => {
               setOpenMenu(null);
-              navigate('dashboard');
+              setShowControlMenu(true);
             }}
+            title="Open Unified Control Menu (Alt+Q)"
+            className="px-2.5 py-1 text-[13.5px] font-bold rounded-[2px] cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 bg-[var(--sa-navy)] text-white hover:bg-[var(--sa-navy-hover)] border border-[var(--sa-navy)]"
+          >
+            <Menu className="w-3.5 h-3.5" />
+            <span>Menu</span>
+            <span className="font-mono text-[10.5px] opacity-80 hidden sm:inline">Alt+Q</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setOpenMenu(null);
+              try {
+                localStorage.setItem('sa_home_view_v1', 'overview');
+              } catch {
+                // ignore
+              }
+              navigate('dashboard');
+              window.dispatchEvent(new CustomEvent('sa-open-dashboard-view'));
+            }}
+            title="Dashboard Overview & Smart Desk (Alt+0)"
             className={`px-2.5 py-1 text-[13.5px] font-semibold rounded-[2px] cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
               activeTopMenuKey === 'home' && !openMenu
                 ? 'bg-[var(--sa-select-bg)] text-[var(--sa-select-text)] border border-[var(--sa-select-border)]/40'
@@ -1928,9 +2184,21 @@ function AccountingApp() {
               <div key={menu.key} className="relative">
                 <button
                   type="button"
-                  onClick={() => setOpenMenu((prev) => (prev === menu.key ? null : menu.key))}
+                  title={`${menu.label} Menu (Alt+${menu.hotkey.toUpperCase()})`}
+                  aria-haspopup="menu"
+                  aria-expanded={isOpen}
+                  onClick={() => {
+                    setOpenMenu((prev) => {
+                      if (prev === menu.key) return null;
+                      setMenuItemIdx(0);
+                      return menu.key;
+                    });
+                  }}
                   onMouseEnter={() => {
-                    if (openMenu && openMenu !== menu.key) setOpenMenu(menu.key);
+                    if (openMenu && openMenu !== menu.key) {
+                      setOpenMenu(menu.key);
+                      setMenuItemIdx(0);
+                    }
                   }}
                   className={`px-2.5 py-1 text-[13.5px] font-semibold rounded-[2px] cursor-pointer whitespace-nowrap shrink-0 border ${
                     isOpen
@@ -1940,31 +2208,55 @@ function AccountingApp() {
                       : 'border-transparent text-[var(--sa-text-secondary)] hover:bg-[var(--sa-surface-hover)] hover:text-[var(--sa-text)]'
                   }`}
                 >
-                  {menu.label}
+                  {renderMnemonicLabel(menu.label, menu.hotkey)}
                 </button>
 
                 {isOpen && (
-                  <div className="absolute left-0 top-full mt-0.5 w-64 bg-[var(--sa-surface)] border border-[var(--sa-border-strong)] rounded-[2px] shadow-md py-1 z-50">
-                    {menu.items.map((item) => (
-                      <div key={item.id}>
-                        {item.dividerBefore && <div className="my-1 border-t border-[var(--sa-border)]" />}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setOpenMenu(null);
-                            item.action();
-                          }}
-                          className="w-full px-3 py-1.5 text-left flex items-center justify-between gap-2 text-[13.5px] text-[var(--sa-text)] hover:bg-[var(--sa-select-bg)] hover:text-[var(--sa-select-text)] cursor-pointer"
-                        >
-                          <span className="truncate font-medium">{item.label}</span>
-                          {item.shortcut && (
-                            <span className="font-mono text-[11px] text-[var(--sa-muted)] shrink-0">
-                              {item.shortcut}
+                  <div
+                    role="menu"
+                    aria-label={`${menu.label} menu`}
+                    className="absolute left-0 top-full mt-0.5 w-68 bg-[var(--sa-surface)] border border-[var(--sa-border-strong)] rounded-[2px] shadow-md py-1 z-50 max-h-[75vh] overflow-y-auto"
+                  >
+                    <div className="px-3 py-1 border-b border-[var(--sa-border)] bg-[var(--sa-surface-alt)] text-[10.5px] font-mono text-[var(--sa-muted)] flex items-center justify-between">
+                      <span>Alt+{menu.hotkey.toUpperCase()} · {menu.label}</span>
+                      <span>↑↓ / Letter / Enter</span>
+                    </div>
+                    {menu.items.map((item, idx) => {
+                      const active = idx === menuItemIdx;
+                      return (
+                        <div key={item.id}>
+                          {item.dividerBefore && <div className="my-1 border-t border-[var(--sa-border)]" />}
+                          <button
+                            ref={(el) => {
+                              menuItemRefs.current[idx] = el;
+                            }}
+                            role="menuitem"
+                            type="button"
+                            onMouseEnter={() => setMenuItemIdx(idx)}
+                            onClick={() => {
+                              setOpenMenu(null);
+                              item.action();
+                            }}
+                            className={`w-full px-3 py-1.5 text-left flex items-center justify-between gap-2 text-[13.5px] cursor-pointer ${
+                              active
+                                ? 'bg-[var(--sa-select-bg)] text-[var(--sa-select-text)] font-semibold'
+                                : 'text-[var(--sa-text)] hover:bg-[var(--sa-select-bg)] hover:text-[var(--sa-select-text)]'
+                            }`}
+                          >
+                            <span className="truncate font-medium">
+                              {renderMnemonicLabel(item.label, item.hotkey)}
                             </span>
-                          )}
-                        </button>
-                      </div>
-                    ))}
+                            <span className="flex items-center gap-1.5 shrink-0">
+                              {item.shortcut && (
+                                <span className="font-mono text-[11px] text-[var(--sa-muted)]">
+                                  {item.shortcut}
+                                </span>
+                              )}
+                            </span>
+                          </button>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -1972,17 +2264,77 @@ function AccountingApp() {
           })}
         </nav>
 
-        <div
-          className="h-7 px-2.5 rounded-[2px] border border-[var(--sa-border)] bg-[var(--sa-surface-alt)]/60 inline-flex items-center gap-1.5 text-[12.5px] text-[var(--sa-text)] shrink-0 whitespace-nowrap select-none"
-          aria-label="Current Date"
-        >
-          <Calendar className="w-3.5 h-3.5 text-[var(--sa-accent-text)] shrink-0" />
-          <span className="hidden sm:inline text-[var(--sa-muted)] font-medium">Current Date:</span>
-          <span className="font-mono font-semibold tabular-nums">
-            {formatDateDisplay(liveTodayDate, activeCompany?.dateFormat)}
-          </span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowHelpModal(true)}
+            className="h-7 px-2 rounded-[2px] hover:bg-[var(--sa-surface-hover)] inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--sa-text-secondary)] cursor-pointer whitespace-nowrap"
+            title={`Help & Keyboard Shortcuts (${shortcuts.helpGuide})`}
+          >
+            <HelpCircle className="w-3.5 h-3.5 text-[var(--sa-accent-text)]" />
+            <span className="hidden lg:inline">{shortcuts.helpGuide} Help</span>
+          </button>
+          <div
+            className="h-7 px-2.5 rounded-[2px] border border-[var(--sa-border)] bg-[var(--sa-surface-alt)]/60 inline-flex items-center gap-1.5 text-[12.5px] text-[var(--sa-text)] shrink-0 whitespace-nowrap select-none"
+            aria-label="Current Date"
+          >
+            <Calendar className="w-3.5 h-3.5 text-[var(--sa-accent-text)] shrink-0" />
+            <span className="hidden sm:inline text-[var(--sa-muted)] font-medium">Current Date:</span>
+            <span className="font-mono font-semibold tabular-nums">
+              {formatDateDisplay(liveTodayDate, activeCompany?.dateFormat)}
+            </span>
+          </div>
         </div>
       </div>
+      )}
+
+      {/* Compact Breadcrumb + Back / Home Strip for non-dashboard views */}
+      {!isVoucherFullScreen && activeTab && activeTab.screen !== 'dashboard' && activeTab.screen !== 'gateway' && (
+        <div className="h-8 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border)] px-3 flex items-center justify-between gap-2 text-[12.5px] shrink-0 no-print">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => closeTab(activeTab.id)}
+              className="px-2 py-0.5 rounded-[2px] hover:bg-[var(--sa-surface-hover)] text-[var(--sa-text)] font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
+              title="Go Back (Esc)"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back</span>
+            </button>
+            <span className="text-[var(--sa-border-strong)]">|</span>
+            <button
+              type="button"
+              onClick={() => navigate('dashboard')}
+              className="px-1.5 py-0.5 rounded-[2px] hover:bg-[var(--sa-surface-hover)] text-[var(--sa-muted)] hover:text-[var(--sa-text)] inline-flex items-center gap-1 cursor-pointer shrink-0"
+              title="Dashboard Home"
+            >
+              <Home className="w-3.5 h-3.5" />
+              <span>Home</span>
+            </button>
+            <ChevronRight className="w-3.5 h-3.5 text-[var(--sa-muted)] shrink-0" />
+            <span className="text-[var(--sa-muted)] capitalize shrink-0">{activeTopMenuKey}</span>
+            <ChevronRight className="w-3.5 h-3.5 text-[var(--sa-muted)] shrink-0" />
+            <span className="font-bold text-[var(--sa-text)] truncate">{activeTab.title}</span>
+          </div>
+          {tabs.length > 1 && (
+            <div className="hidden lg:flex items-center gap-1 overflow-x-auto max-w-[45%]">
+              {tabs.slice(-5).map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setActiveTabId(t.id)}
+                  className={`px-2 py-0.5 rounded-[2px] text-[11.5px] whitespace-nowrap cursor-pointer border ${
+                    t.id === activeTab.id
+                      ? 'bg-[var(--sa-select-bg)] text-[var(--sa-select-text)] border-[var(--sa-select-border)]/40 font-semibold'
+                      : 'bg-transparent border-transparent text-[var(--sa-muted)] hover:text-[var(--sa-text)] hover:bg-[var(--sa-surface-hover)]'
+                  }`}
+                >
+                  {t.dirty ? '• ' : ''}{t.title}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       )}
 
       {/* Main Full-Width Classic Workspace Body */}
@@ -2023,6 +2375,12 @@ function AccountingApp() {
                       currentDate={currentDate}
                       isActive={isTabActive}
                       onNavigate={navigate}
+                      onOpenVoucher={openOrSwitchVoucher}
+                      onOpenOtherVouchers={() => setShowOtherVouchersModal(true)}
+                      onOpenDateModal={openDateModalRestricted}
+                      onOpenPeriodModal={openPeriodModalRestricted}
+                      onOpenCommandPalette={() => setShowCommandPalette(true)}
+                      onOpenHelp={() => setShowHelpModal(true)}
                     />
                   )}
 
@@ -2185,6 +2543,9 @@ function AccountingApp() {
                       onQuickSaveStockItem={(data, label) => handleSaveMaster('stockItems', data, label)}
                       onQuickSaveMaster={handleSaveMaster}
                       onInspectorChange={handleInspectorChange}
+                      onOpenCompanies={() => navigate('companies')}
+                      onOpenOtherVouchers={() => setShowOtherVouchersModal(true)}
+                      onOpenSettings={() => navigate('settings')}
                       onBack={() => closeTab(tab.id)}
                     />
                   )}
@@ -2449,6 +2810,24 @@ function AccountingApp() {
         onNavigate={navigate}
       />
 
+      {showHelpModal && (
+        <HelpShortcutModal
+          shortcuts={shortcuts}
+          onOpenSettings={() => navigate('settings')}
+          onClose={() => setShowHelpModal(false)}
+        />
+      )}
+
+      {showOtherVouchersModal && (
+        <OtherVouchersModal
+          onSelect={(vt) => {
+            setShowOtherVouchersModal(false);
+            openOrSwitchVoucher(vt);
+          }}
+          onClose={() => setShowOtherVouchersModal(false)}
+        />
+      )}
+
       {showDateModal && (
         <ChangeDateModal
           currentDate={currentDate}
@@ -2550,6 +2929,25 @@ function AccountingApp() {
             }
           }}
           onCancel={() => setShowSignOutConfirm(false)}
+        />
+      )}
+
+      {showControlMenu && (
+        <ClassicControlMenu
+          variant="drawer"
+          companyName={activeCompany?.name}
+          activeCompanyId={activeCompany?.id}
+          isActive={showControlMenu}
+          onClose={() => setShowControlMenu(false)}
+          callbacks={{
+            onNavigate: navigate,
+            onOpenVoucher: openOrSwitchVoucher,
+            onOpenOtherVouchers: () => setShowOtherVouchersModal(true),
+            onOpenDateModal: openDateModalRestricted,
+            onOpenPeriodModal: openPeriodModalRestricted,
+            onOpenCommandPalette: () => setShowCommandPalette(true),
+            onOpenHelp: () => setShowHelpModal(true),
+          }}
         />
       )}
 

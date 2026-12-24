@@ -1310,7 +1310,7 @@ export function LedgerForm({
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && matchesCharKey(e, 's')) {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (matchesCharKey(e, 's') || matchesCharKey(e, 'a'))) {
         e.preventDefault();
         e.stopPropagation();
         void handleSubmit();
@@ -1851,7 +1851,7 @@ function PriceListForm({
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && matchesCharKey(e, 's')) {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (matchesCharKey(e, 's') || matchesCharKey(e, 'a'))) {
         e.preventDefault();
         e.stopPropagation();
         void handleSubmit();
@@ -2121,7 +2121,7 @@ function GroupForm({
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && matchesCharKey(e, 's')) {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (matchesCharKey(e, 's') || matchesCharKey(e, 'a'))) {
         e.preventDefault();
         e.stopPropagation();
         void submitForm();
@@ -2384,7 +2384,7 @@ export function StockItemForm({
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if (quickModal) return;
-      if ((e.ctrlKey || e.metaKey) && matchesCharKey(e, 's')) {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (matchesCharKey(e, 's') || matchesCharKey(e, 'a'))) {
         e.preventDefault();
         e.stopPropagation();
         void handleSubmit();
@@ -3059,7 +3059,7 @@ function QuickInventoryMasterModal({
         e.preventDefault();
         e.stopPropagation();
         onClose();
-      } else if ((e.ctrlKey || e.metaKey) && matchesCharKey(e, 's')) {
+      } else if ((e.ctrlKey || e.metaKey) && !e.altKey && (matchesCharKey(e, 's') || matchesCharKey(e, 'a'))) {
         e.preventDefault();
         e.stopPropagation();
         void handleSave();
@@ -3352,7 +3352,7 @@ function GenericMasterForm({
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && matchesCharKey(e, 's')) {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (matchesCharKey(e, 's') || matchesCharKey(e, 'a'))) {
         e.preventDefault();
         e.stopPropagation();
         void submitForm();

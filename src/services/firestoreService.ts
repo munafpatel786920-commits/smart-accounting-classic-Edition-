@@ -627,8 +627,21 @@ export async function saveVoucherAtomic(
   const audId = makeSafeId('aud');
   const audRef = doc(db, 'companies', companyId, 'auditLogs', audId);
 
+  const manualNo = (voucher.voucherNo || '').trim();
+  if (manualNo) {
+    const dupSnap = await getDocs(
+      query(collection(db, 'companies', companyId, 'vouchers'), where('voucherNo', '==', manualNo), limit(10))
+    );
+    const hasDup = dupSnap.docs.some(
+      (d) => d.id !== voucherId && d.data()?.voucherType === voucher.voucherType
+    );
+    if (hasDup) {
+      throw new Error(`Voucher number "${manualNo}" already exists for ${voucher.voucherType}. Enter a unique number.`);
+    }
+  }
+
   try {
-    let finalVoucherNo = voucher.voucherNo;
+    let finalVoucherNo = manualNo;
     let finalRevision = 1;
     await runTransaction(db, async (tx) => {
       const existingSnap = await tx.get(vchRef);

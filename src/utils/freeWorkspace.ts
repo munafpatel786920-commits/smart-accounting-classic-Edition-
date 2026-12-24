@@ -604,6 +604,18 @@ export function saveFreeVoucher(
     finalVoucherNo = `${voucher.voucherType.slice(0, 3).toUpperCase()}-${String(Date.now()).slice(-4)}`;
   }
 
+  const trimmedVoucherNo = finalVoucherNo.trim();
+  const duplicateVch = ds.vouchers.find(
+    (v) =>
+      v.id !== voucherId &&
+      v.voucherType === voucher.voucherType &&
+      (v.voucherNo || '').trim().toLowerCase() === trimmedVoucherNo.toLowerCase()
+  );
+  if (duplicateVch) {
+    throw new Error(`Voucher number "${trimmedVoucherNo}" already exists for ${voucher.voucherType}. Enter a unique number.`);
+  }
+  finalVoucherNo = trimmedVoucherNo;
+
   const nowIso = new Date().toISOString();
   const prev = isEdit ? ds.vouchers[existingIdx] : null;
   const saved: Voucher = {

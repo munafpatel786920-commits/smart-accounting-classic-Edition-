@@ -206,6 +206,7 @@ export function computeStockSummary(
     });
   }
 
+  const stockItemMap = new Map(dataset.stockItems.map((i) => [i.id, i]));
   for (const v of dataset.vouchers) {
     if (v.isCancelled || v.isOptional || v.date > toDate) continue;
     if (
@@ -216,7 +217,7 @@ export function computeStockSummary(
       continue;
     }
     for (const line of v.inventoryLines || []) {
-      const item = dataset.stockItems.find((i) => i.id === line.stockItemId);
+      const item = stockItemMap.get(line.stockItemId);
       if (!item) continue;
       const lineGdw = line.godownId || item.godownId || defaultGodownId;
       if (filterByGodown && lineGdw !== godownId) continue;
@@ -342,6 +343,7 @@ export function computeGodownStockMap(
     addQty(item.id, gId, item.openingQty || 0);
   }
 
+  const stockItemMap = new Map(dataset.stockItems.map((i) => [i.id, i]));
   for (const v of dataset.vouchers) {
     if (v.isCancelled || v.isOptional || v.date > toDate) continue;
     if (excludeVoucherId && v.id === excludeVoucherId) continue;
@@ -353,7 +355,7 @@ export function computeGodownStockMap(
       continue;
     }
     for (const line of v.inventoryLines || []) {
-      const item = dataset.stockItems.find((i) => i.id === line.stockItemId);
+      const item = stockItemMap.get(line.stockItemId);
       if (!item) continue;
       const gId = line.godownId || item.godownId || defaultGodownId;
       addQty(line.stockItemId, gId, line.direction === 'in' ? line.quantity : -line.quantity);

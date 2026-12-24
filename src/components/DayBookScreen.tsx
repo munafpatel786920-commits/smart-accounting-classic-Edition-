@@ -100,6 +100,9 @@ export function DayBookScreen({
   const [cancelTarget, setCancelTarget] = useState<Voucher | null>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; voucher: Voucher } | null>(null);
   const [statusNotice, setStatusNotice] = useState('');
+  const [page, setPage] = useState(0);
+  const [showAllRows, setShowAllRows] = useState(false);
+  const PAGE_SIZE = 50;
   const rowRefs = useRef<(HTMLTableRowElement | null)[]>([]);
   const filterInputRef = useRef<HTMLInputElement>(null);
 
@@ -162,17 +165,26 @@ export function DayBookScreen({
 
   useEffect(() => {
     setSelIdx(0);
+    setPage(0);
   }, [search, typeFilter, fromDate, toDate, onlyExceptions, includeOptional, sortKey, sortDir]);
 
+  const totalPages = showAllRows ? 1 : Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages - 1);
+  const pagedRows = useMemo(() => {
+    if (showAllRows) return filtered;
+    const start = safePage * PAGE_SIZE;
+    return filtered.slice(start, start + PAGE_SIZE);
+  }, [filtered, safePage, showAllRows]);
+
   useEffect(() => {
-    if (selIdx >= filtered.length && filtered.length > 0) {
-      setSelIdx(filtered.length - 1);
+    if (selIdx >= pagedRows.length && pagedRows.length > 0) {
+      setSelIdx(pagedRows.length - 1);
     }
-  }, [filtered.length, selIdx]);
+  }, [pagedRows.length, selIdx]);
 
   useEffect(() => {
     rowRefs.current[selIdx]?.scrollIntoView({ block: 'nearest' });
-  }, [selIdx]);
+  }, [selIdx, safePage]);
 
   const totalDr = filtered.reduce((s, v) => s + (v.isCancelled ? 0 : v.totalDebitPaise || 0), 0);
   const totalCr = filtered.reduce((s, v) => s + (v.isCancelled ? 0 : v.totalCreditPaise || 0), 0);
@@ -200,7 +212,7 @@ export function DayBookScreen({
     });
   };
 
-  const activeVoucher = filtered[selIdx] || null;
+  const activeVoucher = pagedRows[selIdx] || null;
 
   useEffect(() => {
     if (!isActive) return;
@@ -215,6 +227,9 @@ export function DayBookScreen({
     const onEdit = () => {
       if (activeVoucher) onOpenVoucher(activeVoucher);
     };
+    const onDuplicate = () => {
+      if (activeVoucher && onDuplicateVoucher) onDuplicateVoucher(activeVoucher);
+    };
     const onDelete = () => {
       if (activeVoucher) setDelTarget(activeVoucher);
     };
@@ -224,6 +239,7 @@ export function DayBookScreen({
     window.addEventListener('ca-db-filter', onFilter);
     window.addEventListener('sa-new-active', onNew);
     window.addEventListener('sa-edit-active', onEdit);
+    window.addEventListener('sa-duplicate-active', onDuplicate);
     window.addEventListener('sa-delete-active', onDelete);
     return () => {
       window.removeEventListener('sa-export-request', onExport);
@@ -231,9 +247,10 @@ export function DayBookScreen({
       window.removeEventListener('ca-db-filter', onFilter);
       window.removeEventListener('sa-new-active', onNew);
       window.removeEventListener('sa-edit-active', onEdit);
+      window.removeEventListener('sa-duplicate-active', onDuplicate);
       window.removeEventListener('sa-delete-active', onDelete);
     };
-  }, [activeVoucher, exportData, fixedType, fromDate, isActive, onCreateVoucher, onOpenVoucher, title]);
+  }, [activeVoucher, exportData, fixedType, fromDate, isActive, onCreateVoucher, onDuplicateVoucher, onOpenVoucher, title]);
 
   useEffect(() => {
     if (!isActive) return;
@@ -266,7 +283,7 @@ export function DayBookScreen({
       } else if (e.key === 'ArrowDown' && tag !== 'SELECT') {
         e.preventDefault();
         e.stopPropagation();
-        setSelIdx((i) => Math.min(Math.max(0, filtered.length - 1), i + 1));
+        setSelIdx((i) => Math.min(Math.max(0, pagedRows.length - 1), i + 1));
       } else if (e.key === 'ArrowUp' && tag !== 'SELECT') {
         e.preventDefault();
         e.stopPropagation();
@@ -276,34 +293,48 @@ export function DayBookScreen({
         setSelIdx(0);
       } else if (e.key === 'End' && !isTyping) {
         e.preventDefault();
-        setSelIdx(Math.max(0, filtered.length - 1));
+        setSelIdx(Math.max(0, pagedRows.length - 1));
       } else if (e.key === 'PageDown' && tag !== 'SELECT') {
         e.preventDefault();
-        setSelIdx((i) => Math.min(Math.max(0, filtered.length - 1), i + 14));
+        if (selIdx >= pagedRows.length - 1 && safePage < totalPages - 1) {
+          setPage((p) => p + 1);
+          setSelIdx(0);
+        } else {
+          setSelIdx((i) => Math.min(Math.max(0, pagedRows.length - 1), i + 14));
+        }
       } else if (e.key === 'PageUp' && tag !== 'SELECT') {
         e.preventDefault();
-        setSelIdx((i) => Math.max(0, i - 14));
+        if (selIdx === 0 && safePage > 0) {
+          setPage((p) => p - 1);
+          setSelIdx(0);
+        } else {
+          setSelIdx((i) => Math.max(0, i - 14));
+        }
+      } else if ((e.ctrlKey || e.metaKey) && !e.altKey && matchesCharKey(e, 'd') && pagedRows[selIdx] && onDuplicateVoucher) {
+        e.preventDefault();
+        e.stopPropagation();
+        onDuplicateVoucher(pagedRows[selIdx]);
       } else if (
-        e.key === 'Enter' &&
-        filtered[selIdx] &&
-        (!isTyping || target?.getAttribute('data-sa-search') === 'true')
+        (((e.ctrlKey || e.metaKey) && (e.key === 'Enter' || matchesCharKey(e, 'e'))) ||
+          (e.key === 'Enter' && (!isTyping || target?.getAttribute('data-sa-search') === 'true'))) &&
+        pagedRows[selIdx]
       ) {
         e.preventDefault();
         e.stopPropagation();
-        onOpenVoucher(filtered[selIdx]);
-      } else if (e.key === ' ' && !isTyping && filtered[selIdx]) {
+        onOpenVoucher(pagedRows[selIdx]);
+      } else if (e.key === ' ' && !isTyping && pagedRows[selIdx]) {
         e.preventDefault();
         e.stopPropagation();
-        toggleSelectRow(filtered[selIdx].id);
-      } else if ((e.key === 'Delete' || (e.altKey && matchesCharKey(e, 'd'))) && !isTyping && filtered[selIdx]) {
+        toggleSelectRow(pagedRows[selIdx].id);
+      } else if ((e.key === 'Delete' || (e.altKey && matchesCharKey(e, 'd'))) && !isTyping && pagedRows[selIdx]) {
         e.preventDefault();
         e.stopPropagation();
-        setDelTarget(filtered[selIdx]);
+        setDelTarget(pagedRows[selIdx]);
       }
     };
     window.addEventListener('keydown', h, true);
     return () => window.removeEventListener('keydown', h, true);
-  }, [cancelTarget, contextMenu, delTarget, filtered, isActive, onBack, onOpenVoucher, search, selIdx]);
+  }, [cancelTarget, contextMenu, delTarget, isActive, onBack, onDuplicateVoucher, onOpenVoucher, pagedRows, safePage, search, selIdx, totalPages]);
 
   const contextMenuItems = useMemo<ContextMenuItem[]>(() => {
     if (!contextMenu) return [];
@@ -572,14 +603,14 @@ export function DayBookScreen({
             </tr>
           </thead>
           <tbody className="divide-y divide-[var(--sa-border)] bg-[var(--sa-surface)]">
-            {filtered.length === 0 ? (
+            {pagedRows.length === 0 ? (
               <tr>
                 <td colSpan={6} className="px-6 py-12 text-center text-[var(--sa-muted)]">
                   No transactions match your filters for this period.
                 </td>
               </tr>
             ) : (
-              filtered.map((v, idx) => {
+              pagedRows.map((v, idx) => {
                 const isSel = idx === selIdx;
                 const isMarked = selectedIds.has(v.id);
                 const dispAmt = getVoucherDisplayAmount(v);
@@ -673,8 +704,42 @@ export function DayBookScreen({
             {filtered.length} record{filtered.length === 1 ? '' : 's'}
             {selectedIds.size > 0 ? ` · ${selectedIds.size} marked` : ''}
           </span>
-          <span className="hidden md:inline text-[12.5px]">
-            Up/Down: Select · Enter / Double-Click: Edit · Right-Click: Menu · Del: Delete
+          {filtered.length > PAGE_SIZE && (
+            <div className="inline-flex items-center gap-1.5 text-[12px]">
+              {!showAllRows && (
+                <>
+                  <button
+                    type="button"
+                    disabled={safePage === 0}
+                    onClick={() => { setPage((p) => Math.max(0, p - 1)); setSelIdx(0); }}
+                    className="px-2 py-0.5 border border-[var(--sa-border-strong)] rounded-[2px] hover:bg-[var(--sa-surface-hover)] disabled:opacity-40 cursor-pointer"
+                  >
+                    Prev
+                  </button>
+                  <span className="font-mono tabular-nums text-[var(--sa-text-secondary)]">
+                    Page {safePage + 1}/{totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={safePage >= totalPages - 1}
+                    onClick={() => { setPage((p) => Math.min(totalPages - 1, p + 1)); setSelIdx(0); }}
+                    className="px-2 py-0.5 border border-[var(--sa-border-strong)] rounded-[2px] hover:bg-[var(--sa-surface-hover)] disabled:opacity-40 cursor-pointer"
+                  >
+                    Next
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => { setShowAllRows((v) => !v); setPage(0); setSelIdx(0); }}
+                className="px-2 py-0.5 border border-[var(--sa-border-strong)] rounded-[2px] hover:bg-[var(--sa-surface-hover)] text-[var(--sa-accent-text)] cursor-pointer"
+              >
+                {showAllRows ? `Paginate (${PAGE_SIZE})` : 'Show All'}
+              </button>
+            </div>
+          )}
+          <span className="hidden lg:inline text-[12px]">
+            Enter / Ctrl+E: Edit · Ctrl+D: Duplicate · Del: Delete
           </span>
         </div>
         <div className="flex items-center gap-6 font-mono font-bold tabular-nums text-[14.5px]">

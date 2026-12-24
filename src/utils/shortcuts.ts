@@ -5,9 +5,13 @@
 
 export type ShortcutId =
   | 'commandPalette'
+  | 'helpGuide'
   | 'createNew'
+  | 'createMaster'
   | 'saveRecord'
   | 'editRecord'
+  | 'openSelected'
+  | 'duplicateEntry'
   | 'printView'
   | 'focusSearch'
   | 'exportExcel'
@@ -17,6 +21,7 @@ export type ShortcutId =
   | 'receiptVoucher'
   | 'journalVoucher'
   | 'contraVoucher'
+  | 'otherVouchers'
   | 'openLedgers'
   | 'openReports'
   | 'selectCompany'
@@ -34,27 +39,32 @@ export type ShortcutId =
 
 export type ShortcutMap = Record<ShortcutId, string>;
 
-export const SHORTCUT_STORAGE_KEY = 'sa_shortcuts_v2';
+export const SHORTCUT_STORAGE_KEY = 'sa_shortcuts_v3';
 
 export const DEFAULT_SHORTCUTS: ShortcutMap = {
   commandPalette: 'Ctrl+K',
+  helpGuide: 'F1',
   createNew: 'Ctrl+N',
-  saveRecord: 'Ctrl+S',
+  createMaster: 'Alt+C',
+  saveRecord: 'Ctrl+A',
   editRecord: 'Ctrl+E',
+  openSelected: 'Ctrl+Enter',
+  duplicateEntry: 'Ctrl+D',
   printView: 'Ctrl+P',
   focusSearch: 'Ctrl+F',
   exportExcel: 'Ctrl+Shift+E',
-  salesVoucher: 'Alt+S',
-  purchaseVoucher: 'Alt+P',
-  paymentVoucher: 'Alt+Y',
-  receiptVoucher: 'Alt+R',
-  journalVoucher: 'Alt+J',
-  contraVoucher: 'Alt+T',
+  salesVoucher: 'F8',
+  purchaseVoucher: 'F9',
+  paymentVoucher: 'F5',
+  receiptVoucher: 'F6',
+  journalVoucher: 'F7',
+  contraVoucher: 'F4',
+  otherVouchers: 'F10',
   openLedgers: 'Alt+L',
   openReports: 'Alt+O',
-  selectCompany: 'Alt+C',
-  changeDate: 'Alt+D',
-  changePeriod: 'Alt+M',
+  selectCompany: 'F3',
+  changeDate: 'F2',
+  changePeriod: 'Alt+F2',
   openBanking: 'Ctrl+B',
   openInventory: 'Ctrl+I',
   navOverview: 'Alt+1',
@@ -71,19 +81,24 @@ export const SHORTCUT_META: {
   label: string;
   category: 'Workspace' | 'Transactions' | 'Masters & Company' | 'Navigation';
 }[] = [
+  { id: 'helpGuide', label: 'Help & Keyboard Shortcut Guide', category: 'Workspace' },
   { id: 'commandPalette', label: 'Open Global Command Search', category: 'Workspace' },
-  { id: 'createNew', label: 'Create New Record (Context-Aware)', category: 'Workspace' },
-  { id: 'saveRecord', label: 'Save Active Form / Voucher', category: 'Workspace' },
-  { id: 'editRecord', label: 'Edit Selected Record', category: 'Workspace' },
+  { id: 'createNew', label: 'Create New Entry (Context-Aware)', category: 'Workspace' },
+  { id: 'saveRecord', label: 'Save / Accept Active Form or Voucher', category: 'Workspace' },
+  { id: 'openSelected', label: 'Open / Edit Selected Record', category: 'Workspace' },
+  { id: 'editRecord', label: 'Edit Active Entry', category: 'Workspace' },
+  { id: 'duplicateEntry', label: 'Duplicate Entry', category: 'Workspace' },
   { id: 'focusSearch', label: 'Search / Filter Current Screen', category: 'Workspace' },
   { id: 'printView', label: 'Print / Formal Document Preview', category: 'Workspace' },
   { id: 'exportExcel', label: 'Export Current View to Excel', category: 'Workspace' },
-  { id: 'salesVoucher', label: 'Sales Invoice Entry', category: 'Transactions' },
-  { id: 'purchaseVoucher', label: 'Purchase Invoice Entry', category: 'Transactions' },
-  { id: 'paymentVoucher', label: 'Payment Entry', category: 'Transactions' },
-  { id: 'receiptVoucher', label: 'Receipt Entry', category: 'Transactions' },
-  { id: 'journalVoucher', label: 'Journal Entry', category: 'Transactions' },
-  { id: 'contraVoucher', label: 'Contra Entry', category: 'Transactions' },
+  { id: 'contraVoucher', label: 'Contra Voucher', category: 'Transactions' },
+  { id: 'paymentVoucher', label: 'Payment Voucher', category: 'Transactions' },
+  { id: 'receiptVoucher', label: 'Receipt Voucher', category: 'Transactions' },
+  { id: 'journalVoucher', label: 'Journal Voucher', category: 'Transactions' },
+  { id: 'salesVoucher', label: 'Sales Voucher', category: 'Transactions' },
+  { id: 'purchaseVoucher', label: 'Purchase Voucher', category: 'Transactions' },
+  { id: 'otherVouchers', label: 'Other Voucher Options (CN/DN/Stock/Orders)', category: 'Transactions' },
+  { id: 'createMaster', label: 'Create New Master (Context / Inline)', category: 'Masters & Company' },
   { id: 'openLedgers', label: 'Open Ledger Masters', category: 'Masters & Company' },
   { id: 'selectCompany', label: 'Select / Switch Company', category: 'Masters & Company' },
   { id: 'changeDate', label: 'Change Active Voucher Date', category: 'Masters & Company' },
@@ -102,7 +117,7 @@ export const SHORTCUT_META: {
 
 export function loadShortcuts(): ShortcutMap {
   try {
-    const raw = localStorage.getItem(SHORTCUT_STORAGE_KEY) || localStorage.getItem('sa_shortcuts_v1');
+    const raw = localStorage.getItem(SHORTCUT_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_SHORTCUTS };
     const parsed = JSON.parse(raw) as Partial<ShortcutMap>;
     return { ...DEFAULT_SHORTCUTS, ...parsed };

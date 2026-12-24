@@ -11,6 +11,8 @@ import {
   Copy,
   FilePlus2,
   MoreHorizontal,
+  PanelRightClose,
+  PanelRightOpen,
   Pencil,
   Plus,
   Printer,
@@ -50,7 +52,7 @@ import {
   numberToWordsINR,
   toMinor,
 } from '../utils/money';
-import { matchesCharKey, moveFocusNextOnEnter } from '../utils/keyboard';
+import { focusNextFieldFrom, matchesCharKey, moveFocusNextOnEnter } from '../utils/keyboard';
 import { downloadPrintableHtml, printElementHtml } from '../utils/exportUtils';
 import {
   AutocompleteSelect,
@@ -255,6 +257,9 @@ interface VoucherEntryScreenProps {
   onQuickSaveStockItem: (data: Record<string, unknown>, label: string) => Promise<string>;
   onQuickSaveMaster?: (subCol: string, data: Record<string, unknown>, label: string) => Promise<string>;
   onInspectorChange?: (ctx: VoucherInspectorContext) => void;
+  onOpenCompanies?: () => void;
+  onOpenOtherVouchers?: () => void;
+  onOpenSettings?: () => void;
   onBack: () => void;
   restrictDateChange?: boolean;
 }
@@ -276,6 +281,9 @@ export function VoucherEntryScreen({
   onQuickSaveStockItem,
   onQuickSaveMaster,
   onInspectorChange,
+  onOpenCompanies,
+  onOpenOtherVouchers,
+  onOpenSettings,
   onBack,
   restrictDateChange = false,
 }: VoucherEntryScreenProps) {
@@ -289,7 +297,7 @@ export function VoucherEntryScreen({
   );
   const [entryMode, setEntryMode] = useState<EntryMode>(() => {
     if (editingVoucher?.entryMode) return editingVoucher.entryMode;
-    return 'double';
+    return SINGLE_ENTRY_VCH.has(voucherType) ? 'single' : 'double';
   });
   const [date, setDate] = useState(
     restrictDateChange ? currentDate : editingVoucher?.date || currentDate
@@ -458,11 +466,12 @@ export function VoucherEntryScreen({
 
   const [activeEntryIdx, setActiveEntryIdx] = useState(0);
   const [activeInvIdx, setActiveInvIdx] = useState(0);
-  const [activeSection, setActiveSection] = useState<'party' | 'inventory' | 'accounting'>(
-    (editingVoucher?.mode || (INVOICE_CAPABLE.has(voucherType) ? 'inventory' : 'accounting')) === 'inventory'
-      ? 'inventory'
-      : 'accounting'
-  );
+  const [activeSection, setActiveSection] = useState<'party' | 'inventory' | 'accounting'>(() => {
+    const initMode = editingVoucher?.mode || (INVOICE_CAPABLE.has(voucherType) ? 'inventory' : 'accounting');
+    if (initMode === 'inventory') return 'inventory';
+    const initEntryMode = editingVoucher?.entryMode || (SINGLE_ENTRY_VCH.has(voucherType) ? 'single' : 'double');
+    return initEntryMode === 'single' ? 'party' : 'accounting';
+  });
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showMoreDetails, setShowMoreDetails] = useState(false);
   const [showExtraCols, setShowExtraCols] = useState(false);
@@ -483,6 +492,24 @@ export function VoucherEntryScreen({
   const [rowMenu, setRowMenu] = useState<{ x: number; y: number; rowIdx: number; kind: 'inv' | 'single' | 'double' } | null>(
     null
   );
+  const [railCollapsed, setRailCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('sa_vch_rail_collapsed_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleVoucherRail = () => {
+    setRailCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('sa_vch_rail_collapsed_v1', next ? '1' : '0');
+      } catch {
+        // ignore storage error
+      }
+      return next;
+    });
+  };
 
   const [printFormat, setPrintFormat] = useState<'simple' | 'professional'>(() => {
     try {
@@ -505,8 +532,29 @@ export function VoucherEntryScreen({
   const voucherRootRef = useRef<HTMLDivElement>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const narrationInputRef = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
+  const saveButtonRef = useRef<HTMLButtonElement>(null);
   const dateInputRef = useRef<HTMLInputElement>(null);
+  const barcodeInputRef = useRef<HTMLInputElement>(null);
   const pendingFocusSelectorRef = useRef<string | null>(null);
+  const quickLedgerTargetRef = useRef<{
+    kind: 'party' | 'singleHeader' | 'singleRow' | 'doubleRow';
+    rowIdx?: number;
+  }>({ kind: 'party' });
+  const [pendingFocusTick, setPendingFocusTick] = useState(0);
+  const [barcodeInput, setBarcodeInput] = useState('');
+  const [barcodeNotice, setBarcodeNotice] = useState<{ text: string; isError?: boolean } | null>(null);
+
+  const scheduleVoucherFocus = (selector: string) => {
+    pendingFocusSelectorRef.current = selector;
+    setPendingFocusTick((t) => t + 1);
+  };
+
+  const flashBarcodeNotice = (text: string, isError = false) => {
+    setBarcodeNotice({ text, isError });
+    window.setTimeout(() => {
+      setBarcodeNotice((prev) => (prev?.text === text ? null : prev));
+    }, 2800);
+  };
 
   const voucherDateDisplay = useMemo(() => {
     if (!date) return { short: '', weekday: '' };
@@ -617,15 +665,32 @@ export function VoucherEntryScreen({
   useEffect(() => {
     const sel = pendingFocusSelectorRef.current;
     if (!sel) return;
-    const el = voucherRootRef.current?.querySelector<HTMLElement>(sel);
-    if (el) {
-      pendingFocusSelectorRef.current = null;
-      el.focus();
-      if (el instanceof HTMLInputElement && el.type !== 'checkbox' && el.type !== 'radio' && el.type !== 'date') {
-        el.select();
-      }
+    if (quickLedgerModal !== null || quickStockItemModal !== null || quickGodownModal || ledgerPicker !== null) {
+      return;
     }
-  }, [invLines.length, singleLines.length, entries.length]);
+    const raf = window.requestAnimationFrame(() => {
+      const targetSel = pendingFocusSelectorRef.current;
+      if (!targetSel) return;
+      const el = voucherRootRef.current?.querySelector<HTMLElement>(targetSel);
+      if (el) {
+        pendingFocusSelectorRef.current = null;
+        el.focus();
+        if (el instanceof HTMLInputElement && el.type !== 'checkbox' && el.type !== 'radio' && el.type !== 'date') {
+          el.select();
+        }
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [
+    invLines.length,
+    singleLines.length,
+    entries.length,
+    pendingFocusTick,
+    quickLedgerModal,
+    quickStockItemModal,
+    quickGodownModal,
+    ledgerPicker,
+  ]);
 
   const handlePrintVoucher = () => {
     const docNo = voucherNo || preview.nextNo;
@@ -668,10 +733,10 @@ export function VoucherEntryScreen({
     if (!editingVoucher) {
       setVoucherNo(preview.nextNo);
       const nextMode = INVOICE_CAPABLE.has(voucherType) ? 'inventory' : 'accounting';
-      const nextEntryMode: EntryMode = 'double';
+      const nextEntryMode: EntryMode = SINGLE_ENTRY_VCH.has(voucherType) ? 'single' : 'double';
       setMode(nextMode);
       setEntryMode(nextEntryMode);
-      setActiveSection(nextMode === 'inventory' ? 'inventory' : 'accounting');
+      setActiveSection(nextMode === 'inventory' ? 'inventory' : nextEntryMode === 'single' ? 'party' : 'accounting');
       setEntries((prev) => {
         const hasInput = prev.some((e) => e.ledgerId || toMinor(e.amount) > 0);
         return hasInput ? prev : makeDefaultDoubleEntries(voucherType);
@@ -1348,6 +1413,13 @@ export function VoucherEntryScreen({
     const onMoreDetails = () => setShowMoreDetails((v) => !v);
     const onToggleOptional = () => setIsOptional((v) => !v);
     const onSaveReq = () => void handleSave(false, false);
+    const onDuplicateReq = () => {
+      if (editingVoucher) {
+        void handleSave(true, false);
+      } else {
+        setError('Open an existing voucher to duplicate it.');
+      }
+    };
     const onNewReq = () => {
       if (isDirty) setConfirmDiscard(true);
       else resetFormForNewDocument();
@@ -1361,6 +1433,7 @@ export function VoucherEntryScreen({
     window.addEventListener('ca-vch-more-details', onMoreDetails);
     window.addEventListener('ca-vch-toggle-optional', onToggleOptional);
     window.addEventListener('sa-save-active', onSaveReq);
+    window.addEventListener('sa-duplicate-active', onDuplicateReq);
     window.addEventListener('sa-new-active', onNewReq);
     window.addEventListener('sa-delete-active', onDeleteReq);
     return () => {
@@ -1369,6 +1442,7 @@ export function VoucherEntryScreen({
       window.removeEventListener('ca-vch-more-details', onMoreDetails);
       window.removeEventListener('ca-vch-toggle-optional', onToggleOptional);
       window.removeEventListener('sa-save-active', onSaveReq);
+      window.removeEventListener('sa-duplicate-active', onDuplicateReq);
       window.removeEventListener('sa-new-active', onNewReq);
       window.removeEventListener('sa-delete-active', onDeleteReq);
     };
@@ -1587,6 +1661,20 @@ export function VoucherEntryScreen({
     const effectivePartyId = mode === 'inventory' ? partyLedgerId : partyLedgerId || finalEntries[0]?.ledgerId;
     const effectiveParty = dataset.ledgers.find((l) => l.id === effectivePartyId);
 
+    const trimmedNo = voucherNo.trim();
+    if (!asDuplicate && trimmedNo) {
+      const dupVch = dataset.vouchers.find(
+        (v) =>
+          v.id !== editingVoucher?.id &&
+          v.voucherType === voucherType &&
+          (v.voucherNo || '').trim().toLowerCase() === trimmedNo.toLowerCase()
+      );
+      if (dupVch) {
+        setError(`Voucher number "${trimmedNo}" already exists for ${voucherType}. Enter a unique number.`);
+        return;
+      }
+    }
+
     setSaving(true);
     try {
       const saved = await onSaveVoucher(
@@ -1639,6 +1727,7 @@ export function VoucherEntryScreen({
           onChangeType(voucherType);
         }
         resetFormForNewDocument();
+        scheduleVoucherFocus('[data-vch-party="true"]');
       } else {
         resetBaselineNextRenderRef.current = true;
       }
@@ -1654,12 +1743,33 @@ export function VoucherEntryScreen({
     else onBack();
   };
 
+  const openQuickLedgerModal = (
+    initial: Partial<Ledger> = {},
+    target?: { kind: 'party' | 'singleHeader' | 'singleRow' | 'doubleRow'; rowIdx?: number }
+  ) => {
+    window.dispatchEvent(new CustomEvent('sa-close-autocompletes'));
+    if (target) {
+      quickLedgerTargetRef.current = target;
+    } else if (activeSection === 'party') {
+      quickLedgerTargetRef.current = { kind: isSingleEntryActive ? 'singleHeader' : 'party' };
+    } else if (isSingleEntryActive) {
+      quickLedgerTargetRef.current = { kind: 'singleRow', rowIdx: activeSingleIdx };
+    } else if (mode === 'inventory') {
+      quickLedgerTargetRef.current = { kind: 'party' };
+    } else {
+      quickLedgerTargetRef.current = { kind: 'doubleRow', rowIdx: activeEntryIdx };
+    }
+    setQuickLedgerModal(initial);
+  };
+
   const openCreateStockItem = (rowIdx = activeInvIdx) => {
+    window.dispatchEvent(new CustomEvent('sa-close-autocompletes'));
     const safeIdx = Math.max(0, Math.min(rowIdx, invLines.length - 1));
     setQuickStockItemModal({ item: {}, rowIndex: safeIdx });
   };
 
   const openEditStockItem = (rowIdx = activeInvIdx) => {
+    window.dispatchEvent(new CustomEvent('sa-close-autocompletes'));
     const safeIdx = Math.max(0, Math.min(rowIdx, invLines.length - 1));
     const itemId = invLines[safeIdx]?.stockItemId;
     if (!itemId) return;
@@ -1793,7 +1903,7 @@ export function VoucherEntryScreen({
         } else if (mode === 'inventory' && INVOICE_CAPABLE.has(voucherType) && activeSection === 'inventory') {
           openCreateStockItem(activeInvIdx);
         } else {
-          setQuickLedgerModal({});
+          openQuickLedgerModal({});
         }
         return;
       }
@@ -1805,7 +1915,7 @@ export function VoucherEntryScreen({
         e.preventDefault();
         e.stopPropagation();
         if (restrictDateChange) {
-          setError('Date cannot be changed in Free Workspace. Sign in with Google for custom dates.');
+          setError('Date cannot be changed in Free Workspace. Activate a license for custom dates.');
           return;
         }
         const el = dateInputRef.current;
@@ -1848,7 +1958,7 @@ export function VoucherEntryScreen({
         e.stopPropagation();
         onChangeType('Purchase');
         return;
-      } else if ((e.ctrlKey || e.metaKey) && matchesCharKey(e, 's')) {
+      } else if ((e.ctrlKey || e.metaKey) && !e.altKey && (matchesCharKey(e, 's') || matchesCharKey(e, 'a'))) {
         e.preventDefault();
         e.stopPropagation();
         void handleSave(false, false);
@@ -1870,7 +1980,7 @@ export function VoucherEntryScreen({
         if (mode === 'inventory' && INVOICE_CAPABLE.has(voucherType) && activeSection === 'inventory') {
           openCreateStockItem(activeInvIdx);
         } else {
-          setQuickLedgerModal({});
+          openQuickLedgerModal({});
         }
       } else if (e.ctrlKey && e.key === 'Enter') {
         e.preventDefault();
@@ -1887,9 +1997,9 @@ export function VoucherEntryScreen({
               ? singleLines[activeSingleIdx]?.ledgerId || singleAccountId
               : entries[activeEntryIdx]?.ledgerId || partyLedgerId;
           const ldg = dataset.ledgers.find((l) => l.id === ldgId);
-          if (ldg) setQuickLedgerModal(ldg);
+          if (ldg) openQuickLedgerModal(ldg);
         }
-      } else if (e.key === 'F3') {
+      } else if (e.altKey && !e.ctrlKey && !e.metaKey && matchesCharKey(e, 'l')) {
         e.preventDefault();
         e.stopPropagation();
         if (mode === 'inventory') {
@@ -1905,6 +2015,49 @@ export function VoucherEntryScreen({
         e.stopPropagation();
         if (isDirty) setConfirmDiscard(true);
         else {
+          onChangeType(voucherType);
+          resetFormForNewDocument();
+        }
+        return;
+      } else if (e.key === 'PageUp' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (navVouchers.length === 0) {
+          setError(`No saved ${voucherType} vouchers yet.`);
+          return;
+        }
+        if (isDirty) {
+          setError('Save or discard current changes before opening previous voucher (PageUp).');
+          return;
+        }
+        const targetVch =
+          navIndex === -1
+            ? navVouchers[navVouchers.length - 1]
+            : navIndex > 0
+              ? navVouchers[navIndex - 1]
+              : undefined;
+        if (targetVch) {
+          handleOpenNavVoucher(targetVch);
+        }
+        return;
+      } else if (e.key === 'PageDown' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (navVouchers.length === 0) {
+          setError(`No saved ${voucherType} vouchers yet.`);
+          return;
+        }
+        if (isDirty) {
+          setError('Save or discard current changes before browsing vouchers (PageDown).');
+          return;
+        }
+        if (navIndex === -1) {
+          // On a fresh blank voucher (e.g., right after saving), PageDown jumps to the last saved entry
+          handleOpenNavVoucher(navVouchers[navVouchers.length - 1]);
+        } else if (navIndex < navVouchers.length - 1) {
+          handleOpenNavVoucher(navVouchers[navIndex + 1]);
+        } else {
+          // At the latest saved voucher, PageDown returns to a fresh New voucher
           onChangeType(voucherType);
           resetFormForNewDocument();
         }
@@ -1925,6 +2078,13 @@ export function VoucherEntryScreen({
         if (editingVoucher) {
           e.preventDefault();
           e.stopPropagation();
+          void handleSave(true, false);
+        }
+        return;
+      } else if (e.altKey && !e.ctrlKey && !e.metaKey && matchesCharKey(e, 'd')) {
+        if (editingVoucher) {
+          e.preventDefault();
+          e.stopPropagation();
           setConfirmDelete(true);
         }
         return;
@@ -1941,6 +2101,12 @@ export function VoucherEntryScreen({
           handleRequestCancel();
         }
       } else if (e.key === 'Enter' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
+        if (target?.id === 'vch-narration') {
+          e.preventDefault();
+          e.stopPropagation();
+          saveButtonRef.current?.focus();
+          return;
+        }
         if (
           target &&
           (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.getAttribute('data-enter-nav') === 'true')
@@ -3092,17 +3258,19 @@ export function VoucherEntryScreen({
   const isOtherVchActive = !mainKindSet.has(voucherType);
   void isOtherVchActive;
   const canPrev = navVouchers.length > 0 && (navIndex === -1 ? true : navIndex > 0);
-  const canNext = navVouchers.length > 0 && navIndex >= 0 && navIndex < navVouchers.length - 1;
+  const canNext = navVouchers.length > 0 && navIndex >= 0;
 
   return (
     <div
       ref={voucherRootRef}
-      className="sa-screen-wrap h-full flex flex-col overflow-hidden bg-[var(--sa-bg)] text-[var(--sa-text)]"
+      className="sa-screen-wrap h-full flex overflow-hidden bg-[var(--sa-surface)] text-[var(--sa-text)]"
     >
-      {/* Single Calm Top Bar — Zero Button Clutter */}
-      <div className="bg-[var(--sa-navy)] text-white px-4 h-11 flex items-center justify-between gap-3 shrink-0 no-print border-b border-black/25">
+      {/* Left/Main Full-Canvas Voucher Sheet Column */}
+      <div className="flex-1 min-w-0 h-full flex flex-col overflow-hidden bg-[var(--sa-surface)]">
+      {/* Slim Calm Top Bar — Original Smart Accounting Navy */}
+      <div className="bg-[var(--sa-navy)] text-white px-4 h-10 flex items-center justify-between gap-3 shrink-0 no-print border-b border-black/25">
         <div className="flex items-center gap-3 min-w-0">
-          <BrandMark size={26} />
+          <BrandMark size={24} />
           <select
             aria-label="Voucher Type"
             value={voucherType}
@@ -3148,7 +3316,7 @@ export function VoucherEntryScreen({
               onClick={() =>
                 handleOpenNavVoucher(navIndex === -1 ? navVouchers[navVouchers.length - 1] : navVouchers[navIndex - 1])
               }
-              title="Previous Voucher"
+              title="Previous / Last Saved Voucher (PageUp)"
               aria-label="Previous Voucher"
               className="h-7 w-7 inline-flex items-center justify-center text-white/85 hover:bg-white/15 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
             >
@@ -3164,8 +3332,15 @@ export function VoucherEntryScreen({
             <button
               type="button"
               disabled={!canNext}
-              onClick={() => handleOpenNavVoucher(navVouchers[navIndex + 1])}
-              title="Next Voucher"
+              onClick={() => {
+                if (navIndex < navVouchers.length - 1) {
+                  handleOpenNavVoucher(navVouchers[navIndex + 1]);
+                } else {
+                  onChangeType(voucherType);
+                  resetFormForNewDocument();
+                }
+              }}
+              title="Next Voucher / New (PageDown)"
               aria-label="Next Voucher"
               className="h-7 w-7 inline-flex items-center justify-center text-white/85 hover:bg-white/15 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
             >
@@ -3266,10 +3441,13 @@ export function VoucherEntryScreen({
                         setShowMoreMenu(false);
                         void handleSave(true, false);
                       }}
-                      className="w-full px-3 py-1.5 text-left text-[13px] hover:bg-[var(--sa-select-bg)] flex items-center gap-2 cursor-pointer"
+                      className="w-full px-3 py-1.5 text-left text-[13px] hover:bg-[var(--sa-select-bg)] flex items-center justify-between cursor-pointer"
                     >
-                      <Copy className="w-3.5 h-3.5 text-[var(--sa-muted)]" />
-                      <span>Duplicate Voucher</span>
+                      <span className="flex items-center gap-2">
+                        <Copy className="w-3.5 h-3.5 text-[var(--sa-muted)]" />
+                        Duplicate Voucher
+                      </span>
+                      <span className="font-mono text-[11px] opacity-75">Ctrl+D</span>
                     </button>
                     <button
                       type="button"
@@ -3283,7 +3461,7 @@ export function VoucherEntryScreen({
                         <Trash2 className="w-3.5 h-3.5" />
                         Delete Voucher
                       </span>
-                      <span className="font-mono text-[11px] opacity-75">Ctrl+D</span>
+                      <span className="font-mono text-[11px] opacity-75">Alt+D</span>
                     </button>
                   </>
                 )}
@@ -3436,27 +3614,58 @@ export function VoucherEntryScreen({
             </div>
           )}
 
-          {/* Calm, Open Voucher Header Sheet — Only Essential Fields */}
-          <section className="px-5 py-3 bg-[var(--sa-surface-alt)]/45 border-b border-[var(--sa-border)] shrink-0">
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-12 gap-x-4 gap-y-2.5 items-start">
-              {/* Voucher Number */}
-              <div className="col-span-1 lg:col-span-2">
-                <label className="sa-vch-label" htmlFor="vch-no-input">Voucher No.</label>
-                <input
-                  id="vch-no-input"
-                  aria-label="Voucher Number"
-                  className="sa-vch-input w-full font-mono font-semibold"
-                  value={voucherNo}
-                  placeholder={preview.isManual ? 'Manual #' : preview.nextNo}
-                  onChange={(e) => setVoucherNo(e.target.value)}
-                />
+          {/* Calm Flat Classic Ledger Header — Open Hairline Layout (Zero Box Grid Clutter) */}
+          <section className="px-6 py-3 bg-[var(--sa-surface)] border-b border-[var(--sa-border-strong)] shrink-0">
+            {/* Row 1: Voucher Type Pill + No. + Ref on Left | Active Date + Weekday on Right */}
+            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 pb-2.5 border-b border-[var(--sa-border)]/70">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                <div className="inline-flex items-center gap-2">
+                  <span className="px-2.5 py-0.5 rounded-[2px] bg-[var(--sa-accent)] text-white font-display text-[12.5px] font-bold tracking-wide">
+                    {voucherType}
+                  </span>
+                  <label className="text-[12.5px] font-semibold text-[var(--sa-muted)]" htmlFor="vch-no-input">
+                    No.
+                  </label>
+                  <input
+                    id="vch-no-input"
+                    aria-label="Voucher Number"
+                    className="w-28 bg-transparent border-b border-[var(--sa-border-strong)] focus:border-[var(--sa-accent)] focus:bg-[var(--sa-select-bg)]/35 px-1.5 py-0.5 text-[13.5px] font-mono font-bold text-[var(--sa-text)] outline-none"
+                    value={voucherNo}
+                    placeholder={preview.isManual ? 'Manual #' : preview.nextNo}
+                    onChange={(e) => setVoucherNo(e.target.value)}
+                  />
+                </div>
+
+                <div className="inline-flex items-center gap-2">
+                  <label className="text-[12.5px] font-semibold text-[var(--sa-muted)] whitespace-nowrap" htmlFor="vch-ref-input">
+                    {isSingleEntryActive
+                      ? 'Ref / Chq No. :'
+                      : mode === 'inventory' && isPurchaseSide
+                        ? 'Supplier Bill No. :'
+                        : 'Ref No. :'}
+                  </label>
+                  {isSingleEntryActive ? (
+                    <input
+                      id="vch-ref-input"
+                      className="w-36 bg-transparent border-b border-[var(--sa-border)] focus:border-[var(--sa-accent)] focus:bg-[var(--sa-select-bg)]/35 px-1.5 py-0.5 text-[13px] font-mono text-[var(--sa-text)] outline-none"
+                      placeholder="Optional"
+                      value={singleAccountRef}
+                      onChange={(e) => setSingleAccountRef(e.target.value)}
+                    />
+                  ) : (
+                    <input
+                      id="vch-ref-input"
+                      className="w-36 bg-transparent border-b border-[var(--sa-border)] focus:border-[var(--sa-accent)] focus:bg-[var(--sa-select-bg)]/35 px-1.5 py-0.5 text-[13px] font-mono text-[var(--sa-text)] outline-none"
+                      placeholder="Optional"
+                      value={referenceNo}
+                      onChange={(e) => setReferenceNo(e.target.value)}
+                    />
+                  )}
+                </div>
               </div>
 
-              {/* Voucher Date (F2) */}
-              <div className="col-span-1 lg:col-span-2 relative">
-                <span className="sa-vch-label">
-                  {restrictDateChange ? 'Date (Locked)' : 'Date (F2)'}
-                </span>
+              {/* Active Date Right-Aligned with Weekday */}
+              <div className="relative text-right">
                 <button
                   type="button"
                   disabled={restrictDateChange}
@@ -3476,17 +3685,17 @@ export function VoucherEntryScreen({
                       ? 'Date change is locked in Free Workspace'
                       : 'Change Date (F2)'
                   }
-                  className={`sa-vch-input w-full inline-flex items-center justify-between gap-1.5 font-mono font-semibold ${
+                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[2px] hover:bg-[var(--sa-surface-alt)] font-mono text-[13.5px] font-bold text-[var(--sa-text)] ${
                     restrictDateChange ? 'opacity-75 cursor-not-allowed' : 'cursor-pointer'
                   }`}
                 >
-                  <span className="truncate">{voucherDateDisplay.short || date}</span>
-                  <Calendar className="w-3.5 h-3.5 text-[var(--sa-muted)] shrink-0" />
+                  <Calendar className="w-3.5 h-3.5 text-[var(--sa-accent-text)] shrink-0" />
+                  <span>{voucherDateDisplay.short || date}</span>
                 </button>
                 {voucherDateDisplay.weekday && (
-                  <div className="text-[11px] text-[var(--sa-muted)] mt-0.5 font-medium">
+                  <div className="text-[11px] text-[var(--sa-muted)] pr-2 leading-tight">
                     {voucherDateDisplay.weekday}
-                    {restrictDateChange ? ' · Fixed' : ''}
+                    {restrictDateChange ? ' · Fixed' : ' · F2'}
                   </div>
                 )}
                 <input
@@ -3504,180 +3713,184 @@ export function VoucherEntryScreen({
                   tabIndex={-1}
                 />
               </div>
-
-              {/* Reference Number */}
-              <div className="col-span-1 lg:col-span-2">
-                <label className="sa-vch-label" htmlFor="vch-ref-input">
-                  {isSingleEntryActive
-                    ? 'Ref / Cheque No.'
-                    : mode === 'inventory' && isPurchaseSide
-                      ? 'Supplier Bill No.'
-                      : 'Reference No.'}
-                </label>
-                {isSingleEntryActive ? (
-                  <input
-                    id="vch-ref-input"
-                    className="sa-vch-input w-full font-mono"
-                    placeholder="Optional"
-                    value={singleAccountRef}
-                    onChange={(e) => setSingleAccountRef(e.target.value)}
-                  />
-                ) : (
-                  <input
-                    id="vch-ref-input"
-                    className="sa-vch-input w-full font-mono"
-                    placeholder="Optional"
-                    value={referenceNo}
-                    onChange={(e) => setReferenceNo(e.target.value)}
-                  />
-                )}
-              </div>
-
-              {/* Party / Cash-Bank Account Selector (Clean — F3 or dropdown Browse) */}
-              <div className="col-span-2 sm:col-span-4 lg:col-span-6" onFocus={() => setActiveSection('party')}>
-                <label className="sa-vch-label">
-                  {isSingleEntryActive
-                    ? voucherType === 'Payment'
-                      ? 'Paid from (Cash / Bank)'
-                      : voucherType === 'Receipt'
-                        ? 'Received in (Cash / Bank)'
-                        : 'Account (Cash / Bank)'
-                    : isInternalStockVch
-                      ? 'Party Account (optional)'
-                      : 'Party Account'}
-                </label>
-                {isSingleEntryActive ? (
-                  <AutocompleteSelect
-                    compact
-                    value={singleAccountId}
-                    onChange={setSingleAccountId}
-                    options={singleAccountOptions}
-                    placeholder="Type or select cash / bank account…"
-                    createLabel="Create Ledger (Alt+C)"
-                    onCreateNew={() => setQuickLedgerModal({})}
-                    browseLabel="Browse All (F3)"
-                    onBrowseAll={() => setLedgerPicker({ target: 'singleHeader' })}
-                    showSelectedRight={false}
-                    buttonClassName="!min-h-[30px] !rounded-[2px] !border-[var(--sa-border-strong)] font-semibold text-[13.5px] px-2.5"
-                  />
-                ) : (
-                  <AutocompleteSelect
-                    compact
-                    value={partyLedgerId}
-                    onChange={handlePartyChange}
-                    options={allLedgerOptions}
-                    placeholder="Type or select party / customer / supplier…"
-                    createLabel="Create Ledger (Alt+C)"
-                    onCreateNew={() => setQuickLedgerModal({})}
-                    browseLabel="Browse All (F3)"
-                    onBrowseAll={() => setLedgerPicker({ target: 'party' })}
-                    showSelectedRight={false}
-                    buttonClassName="!min-h-[30px] !rounded-[2px] !border-[var(--sa-border-strong)] font-semibold text-[13.5px] px-2.5"
-                  />
-                )}
-                {(isSingleEntryActive ? singleAccountId : partyLedgerId || selectedParty?.gstin) && (
-                  <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-[11.5px] text-[var(--sa-muted)]">
-                    {(isSingleEntryActive ? singleAccountId : partyLedgerId) && (
-                      <span className="font-mono tabular-nums">
-                        Current Balance:{' '}
-                        <span className="font-semibold text-[var(--sa-text-secondary)]">
-                          {formatSignedBalance(isSingleEntryActive ? singleAccountId : partyLedgerId)}
-                        </span>
-                      </span>
-                    )}
-                    {!isSingleEntryActive && selectedParty?.gstin && (
-                      <span className="font-mono">GSTIN: {selectedParty.gstin}</span>
-                    )}
-                  </div>
-                )}
-              </div>
             </div>
 
-            {/* Quiet Sales / Purchase Ledger, Price Level, Tax Type & Direct Godown Row (Invoice / Inventory Mode) */}
-            {mode === 'inventory' && INVOICE_CAPABLE.has(voucherType) && (
-              <div className="mt-2.5 pt-2.5 border-t border-[var(--sa-border)]/60 grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
-                {!NON_ACCOUNTING_VCH.has(voucherType) && (
-                  <div className={isSalesPriceEligible ? 'md:col-span-4' : 'md:col-span-5'}>
-                    <label className="sa-vch-label">
-                      {isSalesSide ? 'Sales Ledger' : 'Purchase Ledger'}
-                    </label>
-                    <AutocompleteSelect
-                      compact
-                      value={activeInvRevLedgerId}
-                      onChange={setInvRevLedgerId}
-                      options={revLedgerOptions}
-                      placeholder="Select ledger…"
-                      createLabel="Create Ledger (Alt+C)"
-                      onCreateNew={() => setQuickLedgerModal({})}
-                      showSelectedRight={false}
-                      buttonClassName="!min-h-[30px] !rounded-[2px] !border-[var(--sa-border-strong)] font-medium text-[13px] px-2.5"
-                    />
-                  </div>
-                )}
-
-                {isSalesPriceEligible && !isInternalStockVch && (
-                  <div className={!NON_ACCOUNTING_VCH.has(voucherType) ? 'md:col-span-3' : 'md:col-span-4'}>
-                    <label className="sa-vch-label" htmlFor="vch-price-level-select">
-                      Price Level
-                    </label>
-                    <select
-                      id="vch-price-level-select"
-                      value={priceLevel}
-                      onChange={(e) => applyPriceLevel(e.target.value)}
-                      className="sa-vch-input w-full cursor-pointer font-medium"
-                      title={
-                        availablePriceLevels.length === 0
-                          ? 'Create Price Lists in Masters → Price Lists first'
-                          : 'Select a Price List level to auto-fill Rate & Disc %'
-                      }
-                    >
-                      <option value="">Default (Item Master)</option>
-                      {availablePriceLevels.map((lvl) => (
-                        <option key={lvl} value={lvl}>
-                          {lvl}
-                        </option>
-                      ))}
-                      {priceLevel && !availablePriceLevels.some((l) => l.toLowerCase() === priceLevel.toLowerCase()) && (
-                        <option value={priceLevel}>{priceLevel}</option>
-                      )}
-                    </select>
-                  </div>
-                )}
-
-                {!NON_ACCOUNTING_VCH.has(voucherType) && !isInternalStockVch && (
-                  <div className={isSalesPriceEligible ? 'md:col-span-2' : 'md:col-span-3'}>
-                    <label className="sa-vch-label">Tax Type</label>
-                    <select
-                      value={supplyType}
-                      onChange={(e) => setSupplyType(e.target.value as SupplyType)}
-                      className="sa-vch-input w-full cursor-pointer font-medium"
-                    >
-                      <option value="Local">GST Local</option>
-                      <option value="Interstate">GST Interstate</option>
-                      <option value="VAT">VAT</option>
-                      <option value="Excise">Excise Duty</option>
-                      <option value="Service Tax">Service Tax</option>
-                      <option value="Exempt">Exempt</option>
-                      <option value="Nil Rated">Nil Rated</option>
-                      <option value="Zero Rated">Zero Rated</option>
-                      <option value="Export">Export</option>
-                    </select>
-                  </div>
-                )}
-
+            {/* Row 2: Flat Inline Ledger Stack Left | Compact Config Controls Right */}
+            <div className="pt-2.5 flex flex-col lg:flex-row lg:items-start justify-between gap-x-8 gap-y-2">
+              <div className="flex-1 min-w-0 max-w-2xl space-y-1.5">
+                {/* Party / Cash-Bank Account Line */}
                 <div
-                  className={
-                    !NON_ACCOUNTING_VCH.has(voucherType)
-                      ? isSalesPriceEligible
-                        ? 'md:col-span-3'
-                        : 'md:col-span-4'
-                      : 'md:col-span-5'
-                  }
+                  className="grid grid-cols-[140px_1fr] items-baseline gap-2"
+                  onFocus={() => setActiveSection('party')}
                 >
-                  <label className="sa-vch-label" htmlFor="vch-godown-select">
-                    Godown / Warehouse
+                  <label className="text-[13px] font-semibold text-[var(--sa-text-secondary)]">
+                    {isSingleEntryActive
+                      ? voucherType === 'Payment'
+                        ? 'Paid from :'
+                        : voucherType === 'Receipt'
+                          ? 'Received in :'
+                          : 'Account :'
+                      : isInternalStockVch
+                        ? 'Party (opt.) :'
+                        : 'Party A/c name :'}
                   </label>
-                  <div className="flex items-center gap-1.5">
+                  <div className="min-w-0">
+                    {isSingleEntryActive ? (
+                      <AutocompleteSelect
+                        compact
+                        value={singleAccountId}
+                        onChange={setSingleAccountId}
+                        options={singleAccountOptions}
+                        placeholder="Type or select cash / bank account…"
+                        createLabel="Create Ledger (Alt+C)"
+                        onCreateNew={() => openQuickLedgerModal({}, { kind: 'singleHeader' })}
+                        browseLabel="Browse All (Alt+L)"
+                        onBrowseAll={() => setLedgerPicker({ target: 'singleHeader' })}
+                        showSelectedRight={false}
+                        buttonClassName="!min-h-[28px] !rounded-none !border-0 !border-b !border-[var(--sa-border-strong)] !bg-transparent focus:!border-[var(--sa-accent)] font-bold text-[13.5px] px-1.5"
+                        dataAttrs={{ 'data-vch-party': 'true' }}
+                        onKeyDownAfterSelect={() => {
+                          const el = voucherRootRef.current?.querySelector<HTMLElement>('[data-vch-party="true"]');
+                          if (!focusNextFieldFrom(el || null, voucherRootRef.current)) {
+                            scheduleVoucherFocus('[data-se-ledger="0"]');
+                          }
+                        }}
+                      />
+                    ) : (
+                      <AutocompleteSelect
+                        compact
+                        value={partyLedgerId}
+                        onChange={handlePartyChange}
+                        options={allLedgerOptions}
+                        placeholder="Type or select party / customer / supplier…"
+                        createLabel="Create Ledger (Alt+C)"
+                        onCreateNew={() => openQuickLedgerModal({}, { kind: 'party' })}
+                        browseLabel="Browse All (Alt+L)"
+                        onBrowseAll={() => setLedgerPicker({ target: 'party' })}
+                        showSelectedRight={false}
+                        buttonClassName="!min-h-[28px] !rounded-none !border-0 !border-b !border-[var(--sa-border-strong)] !bg-transparent focus:!border-[var(--sa-accent)] font-bold text-[13.5px] px-1.5"
+                        dataAttrs={{ 'data-vch-party': 'true' }}
+                        onKeyDownAfterSelect={() => {
+                          const el = voucherRootRef.current?.querySelector<HTMLElement>('[data-vch-party="true"]');
+                          if (!focusNextFieldFrom(el || null, voucherRootRef.current)) {
+                            scheduleVoucherFocus(mode === 'inventory' ? '[data-inv-item="0"]' : '[data-de-ledger="0"]');
+                          }
+                        }}
+                      />
+                    )}
+                    {(isSingleEntryActive ? singleAccountId : partyLedgerId || selectedParty?.gstin) && (
+                      <div className="px-1.5 pt-0.5 flex flex-wrap items-center gap-x-3 text-[11.5px] italic text-[var(--sa-muted)]">
+                        {(isSingleEntryActive ? singleAccountId : partyLedgerId) && (
+                          <span className="font-mono not-italic tabular-nums">
+                            <span className="italic">Current balance:</span>{' '}
+                            <span className="font-semibold text-[var(--sa-accent-text)]">
+                              {formatSignedBalance(isSingleEntryActive ? singleAccountId : partyLedgerId)}
+                            </span>
+                          </span>
+                        )}
+                        {!isSingleEntryActive && selectedParty?.gstin && (
+                          <span className="font-mono not-italic">GSTIN: {selectedParty.gstin}</span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Sales / Purchase Ledger Line (Inventory / Invoice mode) */}
+                {mode === 'inventory' && INVOICE_CAPABLE.has(voucherType) && !NON_ACCOUNTING_VCH.has(voucherType) && (
+                  <div className="grid grid-cols-[140px_1fr] items-baseline gap-2">
+                    <label className="text-[13px] font-semibold text-[var(--sa-text-secondary)]">
+                      {isSalesSide ? 'Sales ledger :' : 'Purchase ledger :'}
+                    </label>
+                    <div className="min-w-0">
+                      <AutocompleteSelect
+                        compact
+                        value={activeInvRevLedgerId}
+                        onChange={setInvRevLedgerId}
+                        options={revLedgerOptions}
+                        placeholder="Select ledger…"
+                        createLabel="Create Ledger (Alt+C)"
+                        onCreateNew={() => openQuickLedgerModal({})}
+                        showSelectedRight={false}
+                        buttonClassName="!min-h-[28px] !rounded-none !border-0 !border-b !border-[var(--sa-border)] !bg-transparent focus:!border-[var(--sa-accent)] font-semibold text-[13.5px] px-1.5"
+                        dataAttrs={{ 'data-vch-rev-ledger': 'true' }}
+                        onKeyDownAfterSelect={() => {
+                          const el = voucherRootRef.current?.querySelector<HTMLElement>('[data-vch-rev-ledger="true"]');
+                          if (!focusNextFieldFrom(el || null, voucherRootRef.current)) {
+                            scheduleVoucherFocus('[data-inv-item="0"]');
+                          }
+                        }}
+                      />
+                      {activeInvRevLedgerId && (
+                        <div className="px-1.5 pt-0.5 text-[11.5px] italic text-[var(--sa-muted)]">
+                          Current balance:{' '}
+                          <span className="font-mono not-italic font-semibold text-[var(--sa-text-secondary)] tabular-nums">
+                            {formatSignedBalance(activeInvRevLedgerId)}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Compact Right-Side Invoice Options (Godown, Tax Type, Price Level) */}
+              {mode === 'inventory' && INVOICE_CAPABLE.has(voucherType) && (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 lg:flex-col lg:items-end lg:gap-1.5 shrink-0 text-[12.5px]">
+                  {!NON_ACCOUNTING_VCH.has(voucherType) && !isInternalStockVch && (
+                    <div className="inline-flex items-center gap-2">
+                      <label className="text-[var(--sa-muted)] font-semibold">Tax :</label>
+                      <select
+                        value={supplyType}
+                        onChange={(e) => setSupplyType(e.target.value as SupplyType)}
+                        className="bg-transparent border-b border-[var(--sa-border)] focus:border-[var(--sa-accent)] px-1 py-0.5 font-medium text-[var(--sa-text)] cursor-pointer outline-none"
+                      >
+                        <option value="Local">GST Local</option>
+                        <option value="Interstate">GST Interstate</option>
+                        <option value="VAT">VAT</option>
+                        <option value="Excise">Excise Duty</option>
+                        <option value="Service Tax">Service Tax</option>
+                        <option value="Exempt">Exempt</option>
+                        <option value="Nil Rated">Nil Rated</option>
+                        <option value="Zero Rated">Zero Rated</option>
+                        <option value="Export">Export</option>
+                      </select>
+                    </div>
+                  )}
+
+                  {isSalesPriceEligible && !isInternalStockVch && (
+                    <div className="inline-flex items-center gap-2">
+                      <label className="text-[var(--sa-muted)] font-semibold" htmlFor="vch-price-level-select">
+                        Price Level :
+                      </label>
+                      <select
+                        id="vch-price-level-select"
+                        value={priceLevel}
+                        onChange={(e) => applyPriceLevel(e.target.value)}
+                        className="bg-transparent border-b border-[var(--sa-border)] focus:border-[var(--sa-accent)] px-1 py-0.5 font-medium text-[var(--sa-text)] cursor-pointer outline-none max-w-[165px]"
+                        title={
+                          availablePriceLevels.length === 0
+                            ? 'Create Price Lists in Masters → Price Lists first'
+                            : 'Select a Price List level to auto-fill Rate & Disc %'
+                        }
+                      >
+                        <option value="">Default</option>
+                        {availablePriceLevels.map((lvl) => (
+                          <option key={lvl} value={lvl}>
+                            {lvl}
+                          </option>
+                        ))}
+                        {priceLevel && !availablePriceLevels.some((l) => l.toLowerCase() === priceLevel.toLowerCase()) && (
+                          <option value={priceLevel}>{priceLevel}</option>
+                        )}
+                      </select>
+                    </div>
+                  )}
+
+                  <div className="inline-flex items-center gap-1.5">
+                    <label className="text-[var(--sa-muted)] font-semibold" htmlFor="vch-godown-select">
+                      Godown :
+                    </label>
                     <select
                       id="vch-godown-select"
                       value={selectedGodownId}
@@ -3689,7 +3902,7 @@ export function VoucherEntryScreen({
                           setQuickGodownModal(true);
                         }
                       }}
-                      className="sa-vch-input flex-1 min-w-0 cursor-pointer font-medium"
+                      className="bg-transparent border-b border-[var(--sa-border)] focus:border-[var(--sa-accent)] px-1 py-0.5 font-medium text-[var(--sa-text)] cursor-pointer outline-none max-w-[155px]"
                       title="Applies this Godown directly to all item rows in this voucher"
                     >
                       {availableGodowns.length === 0 && <option value="">Main Location</option>}
@@ -3703,17 +3916,17 @@ export function VoucherEntryScreen({
                       <button
                         type="button"
                         onClick={() => setQuickGodownModal(true)}
-                        className="sa-btn px-2 py-1 text-[12px] shrink-0"
+                        className="p-0.5 rounded-[2px] text-[var(--sa-accent-text)] hover:bg-[var(--sa-select-bg)] cursor-pointer"
                         title="Create New Godown (Alt+C)"
+                        aria-label="Create New Godown"
                       >
                         <Plus className="w-3.5 h-3.5" />
-                        <span>New</span>
                       </button>
                     )}
                   </div>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
           </section>
 
           {/* Clean Line-Items Entry Table */}
@@ -3941,6 +4154,109 @@ export function VoucherEntryScreen({
                   </div>
                 )}
 
+                {/* Rapid Barcode / SKU Scanner Strip */}
+                <div className="px-6 py-1.5 bg-[var(--sa-surface-alt)]/55 border-b border-[var(--sa-border)] flex flex-wrap items-center gap-2.5 no-print no-enter-nav">
+                  <div className="relative flex-1 max-w-sm">
+                    <Search className="w-3.5 h-3.5 text-[var(--sa-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      ref={barcodeInputRef}
+                      type="text"
+                      value={barcodeInput}
+                      onChange={(e) => setBarcodeInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          const code = barcodeInput.trim().toLowerCase();
+                          if (!code) return;
+                          const matched = dataset.stockItems.find(
+                            (it) =>
+                              (it.barcode || '').trim().toLowerCase() === code ||
+                              (it.sku || '').trim().toLowerCase() === code
+                          );
+                          if (!matched) {
+                            flashBarcodeNotice(`No item found for barcode / SKU "${barcodeInput.trim()}"`, true);
+                            barcodeInputRef.current?.select();
+                            return;
+                          }
+                          const defaultRate = isInternalStockVch
+                            ? matched.purchaseRatePaise || matched.openingRatePaise || matched.salesRatePaise
+                            : isPurchaseSide
+                              ? matched.purchaseRatePaise
+                              : matched.salesRatePaise;
+                          const defaultGodownId = selectedGodownId || matched.godownId || availableGodowns[0]?.id || '';
+                          setInvLines((prev) => {
+                            const existingIdx = prev.findIndex((r) => r.stockItemId === matched.id);
+                            if (existingIdx >= 0) {
+                              return prev.map((r, i) => {
+                                if (i !== existingIdx) return r;
+                                const nextQty = (Number(r.qty) || 0) + 1;
+                                const priceMatch =
+                                  isSalesPriceEligible && !isInternalStockVch && priceLevel
+                                    ? resolvePriceListPricing(dataset.priceLists || [], priceLevel, matched.id, nextQty, date)
+                                    : null;
+                                return {
+                                  ...r,
+                                  qty: String(nextQty),
+                                  ...(priceMatch
+                                    ? {
+                                        rate: String(fromMinor(priceMatch.ratePaise)),
+                                        discount: String(priceMatch.discountPercent),
+                                      }
+                                    : {}),
+                                };
+                              });
+                            }
+                            const blankIdx = prev.findIndex((r) => !r.stockItemId);
+                            const priceMatch =
+                              isSalesPriceEligible && !isInternalStockVch && priceLevel
+                                ? resolvePriceListPricing(dataset.priceLists || [], priceLevel, matched.id, 1, date)
+                                : null;
+                            const newLine = {
+                              stockItemId: matched.id,
+                              qty: '1',
+                              rate: priceMatch
+                                ? String(fromMinor(priceMatch.ratePaise))
+                                : defaultRate
+                                  ? String(fromMinor(defaultRate))
+                                  : '',
+                              discount: priceMatch ? String(priceMatch.discountPercent) : '0',
+                              gstRate: isInternalStockVch ? '0' : String(matched.gstRate),
+                              cessRate: isInternalStockVch ? '0' : String(matched.cessRate || 0),
+                              gstInclusive: false,
+                              batchNo: matched.batchNo || '',
+                              godownId: defaultGodownId,
+                              direction: (isStockJournal ? 'out' : undefined) as 'in' | 'out' | undefined,
+                            };
+                            if (blankIdx >= 0) {
+                              return prev.map((r, i) => (i === blankIdx ? { ...r, ...newLine } : r));
+                            }
+                            return [...prev, newLine];
+                          });
+                          flashBarcodeNotice(`Added ${matched.name}${matched.sku ? ` (${matched.sku})` : ''}`);
+                          setBarcodeInput('');
+                          barcodeInputRef.current?.focus();
+                        }
+                      }}
+                      placeholder="Scan Barcode or enter SKU, press Enter…"
+                      aria-label="Scan barcode or SKU"
+                      className="w-full h-8 pl-8 pr-3 rounded-[3px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface)] text-[12.5px] font-mono text-[var(--sa-text)] focus:outline-none focus:ring-2 focus:ring-[var(--sa-accent)]"
+                    />
+                  </div>
+                  <span className="text-[11.5px] text-[var(--sa-muted)]">
+                    Repeat scan increments qty · <span className="font-mono">Alt+L</span> Ledger Picker
+                  </span>
+                  {barcodeNotice && (
+                    <span
+                      className={`text-[12px] font-medium ml-auto ${
+                        barcodeNotice.isError ? 'text-[var(--sa-danger)]' : 'text-[var(--sa-success)]'
+                      }`}
+                    >
+                      {barcodeNotice.text}
+                    </span>
+                  )}
+                </div>
+
                 <table className="sa-vch-table text-[13.5px]">
                   <thead>
                     <tr>
@@ -4095,6 +4411,12 @@ export function VoucherEntryScreen({
                               onCreateNew={() => openCreateStockItem(idx)}
                               buttonClassName="!px-1.5 font-medium text-[13.5px]"
                               dataAttrs={{ 'data-inv-item': idx }}
+                              onKeyDownAfterSelect={() => {
+                                const el = voucherRootRef.current?.querySelector<HTMLElement>(`[data-inv-item="${idx}"]`);
+                                if (!focusNextFieldFrom(el || null, voucherRootRef.current)) {
+                                  scheduleVoucherFocus(`[data-inv-qty="${idx}"]`);
+                                }
+                              }}
                             />
                             {item && (
                               <div className="px-1.5 pb-1 flex flex-wrap items-center gap-x-2 text-[11.5px] text-[var(--sa-muted)]">
@@ -4205,6 +4527,7 @@ export function VoucherEntryScreen({
                           )}
                           <td>
                             <input
+                              data-inv-qty={idx}
                               value={row.qty}
                               onChange={(e) => {
                                 const nextQtyVal = e.target.value;
@@ -4407,11 +4730,17 @@ export function VoucherEntryScreen({
                             headerRight="Balance"
                             showSelectedRight={false}
                             createLabel="New Ledger (Alt+C)"
-                            onCreateNew={() => setQuickLedgerModal({})}
-                            browseLabel="Browse (F3)"
+                            onCreateNew={() => openQuickLedgerModal({}, { kind: 'singleRow', rowIdx: idx })}
+                            browseLabel="Browse (Alt+L)"
                             onBrowseAll={() => setLedgerPicker({ target: 'singleRow', rowIdx: idx })}
                             buttonClassName="!px-2 font-medium text-[13.5px]"
                             dataAttrs={{ 'data-se-ledger': idx }}
+                            onKeyDownAfterSelect={() => {
+                              const el = voucherRootRef.current?.querySelector<HTMLElement>(`[data-se-ledger="${idx}"]`);
+                              if (!focusNextFieldFrom(el || null, voucherRootRef.current)) {
+                                scheduleVoucherFocus(`[data-se-end="${idx}"]`);
+                              }
+                            }}
                           />
                           {row.ledgerId && (
                             <div className="px-2 pb-0.5 text-[11px] text-[var(--sa-muted)] font-mono tabular-nums">
@@ -4627,11 +4956,17 @@ export function VoucherEntryScreen({
                             headerRight="Balance"
                             showSelectedRight={false}
                             createLabel="New Ledger (Alt+C)"
-                            onCreateNew={() => setQuickLedgerModal({})}
-                            browseLabel="Browse (F3)"
+                            onCreateNew={() => openQuickLedgerModal({}, { kind: 'doubleRow', rowIdx: idx })}
+                            browseLabel="Browse (Alt+L)"
                             onBrowseAll={() => setLedgerPicker({ target: 'doubleRow', rowIdx: idx })}
                             buttonClassName="!px-2 font-medium text-[13.5px]"
                             dataAttrs={{ 'data-de-ledger': idx }}
+                            onKeyDownAfterSelect={() => {
+                              const el = voucherRootRef.current?.querySelector<HTMLElement>(`[data-de-ledger="${idx}"]`);
+                              if (!focusNextFieldFrom(el || null, voucherRootRef.current)) {
+                                scheduleVoucherFocus(`[data-de-end="${idx}"]`);
+                              }
+                            }}
                           />
                           {row.ledgerId && (
                             <div className="px-2 pb-0.5 text-[11px] text-[var(--sa-muted)] font-mono tabular-nums">
@@ -4842,7 +5177,7 @@ export function VoucherEntryScreen({
                 value={narration}
                 onChange={(e) => setNarration(e.target.value)}
                 rows={2}
-                placeholder="Optional note or cheque details…"
+                placeholder="Optional note (Enter → Save button, Shift+Enter → new line)…"
                 className="sa-vch-input w-full resize-none"
               />
               {totalAmountPaise > 0 && (
@@ -4945,50 +5280,378 @@ export function VoucherEntryScreen({
         </div>
       </div>
 
-      {/* Calm Single Bottom Bar — Essential Shortcuts + Clear Primary Save */}
-      <div className="bg-[var(--sa-navy)] dark:bg-[#0f172a] text-white/85 border-t border-black/20 px-5 py-2 flex flex-wrap items-center justify-between gap-3 shrink-0 no-print">
-        <div className="hidden md:flex items-center gap-x-3 text-[11.5px] font-mono text-white/75">
-          <span>Enter Next</span>
-          <span aria-hidden="true">·</span>
-          <span>F2 Date</span>
-          <span aria-hidden="true">·</span>
-          <span>F3 Ledgers</span>
-          <span aria-hidden="true">·</span>
-          <span>F4–F9 Type</span>
-          <span aria-hidden="true">·</span>
-          <span>Esc Close</span>
-        </div>
+      {/* Calm Original Bottom Action Key Bar (Flat Slate Strip — High Contrast Light/Dark) */}
+      <div className="bg-[var(--sa-surface-alt)] text-[var(--sa-text)] border-t border-[var(--sa-border-strong)] px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 shrink-0 no-print">
+        <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
+          <button
+            type="button"
+            onClick={handleRequestCancel}
+            className="h-7 px-2.5 rounded-[2px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface)] hover:bg-[var(--sa-surface-hover)] inline-flex items-center gap-1.5 font-semibold cursor-pointer"
+            title="Close Voucher Entry (Esc)"
+          >
+            <span className="font-mono text-[10.5px] font-bold text-[var(--sa-accent-text)]">Esc</span>
+            <span>Back</span>
+          </button>
 
-        <div className="flex items-center gap-3 ml-auto">
+          {editingVoucher && (
+            <>
+              <button
+                type="button"
+                onClick={() => void handleSave(true, false)}
+                disabled={saving}
+                className="h-7 px-2.5 rounded-[2px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface)] hover:bg-[var(--sa-surface-hover)] inline-flex items-center gap-1.5 font-semibold cursor-pointer disabled:opacity-45"
+                title="Duplicate Voucher (Ctrl+D)"
+              >
+                <span className="font-mono text-[10.5px] font-bold text-[var(--sa-accent-text)]">Ctrl+D</span>
+                <span className="hidden sm:inline">Duplicate</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(true)}
+                className="h-7 px-2.5 rounded-[2px] border border-red-300 dark:border-red-800 bg-[var(--sa-surface)] hover:bg-red-50 dark:hover:bg-red-950/30 text-[var(--sa-danger)] inline-flex items-center gap-1.5 font-semibold cursor-pointer"
+                title="Delete Voucher (Alt+D)"
+              >
+                <span className="font-mono text-[10.5px] font-bold">Alt+D</span>
+                <span className="hidden sm:inline">Delete</span>
+              </button>
+            </>
+          )}
+
           <button
             type="button"
             onClick={() => setShowPrintModal(true)}
-            className="text-[12.5px] font-medium text-white/85 hover:text-white inline-flex items-center gap-1.5 cursor-pointer"
+            className="h-7 px-2.5 rounded-[2px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface)] hover:bg-[var(--sa-surface-hover)] inline-flex items-center gap-1.5 font-semibold cursor-pointer"
             title="Print Preview (Ctrl+P)"
           >
-            <Printer className="w-3.5 h-3.5" />
-            <span>Print</span>
+            <span className="font-mono text-[10.5px] font-bold text-[var(--sa-accent-text)]">Ctrl+P</span>
+            <span className="hidden sm:inline">Print</span>
           </button>
+
+          <span className="hidden xl:inline-flex items-center gap-1.5 pl-2 font-mono text-[11px] text-[var(--sa-muted)]">
+            <span>Enter Next</span>
+            <span>·</span>
+            <span>Alt+C New Master</span>
+            <span>·</span>
+            <span>Alt+L Ledgers</span>
+            <span>·</span>
+            <span>PgUp/PgDn</span>
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2 ml-auto">
           <button
             type="button"
             onClick={() => void handleSave(false, true)}
             disabled={saving}
-            className="text-[12.5px] font-semibold text-[#5eead4] hover:underline cursor-pointer whitespace-nowrap disabled:opacity-50"
+            className="h-7 px-3 rounded-[2px] border border-[var(--sa-accent)]/60 bg-[var(--sa-surface)] hover:bg-[var(--sa-accent-soft)] text-[var(--sa-accent-text)] text-[12.5px] font-semibold cursor-pointer whitespace-nowrap disabled:opacity-50"
           >
             Save &amp; New
           </button>
           <button
+            ref={saveButtonRef}
+            data-vch-save="true"
             type="button"
             disabled={saving}
             onClick={() => void handleSave(false, false)}
-            className="sa-btn-accent !min-h-[31px] !px-5 !text-[13px]"
-            title="Save Voucher (Ctrl+S)"
+            className="sa-btn-accent !min-h-[28px] !px-4 !text-[12.5px] focus:outline-none focus:ring-2 focus:ring-[var(--sa-navy)]"
+            title="Save Voucher (Enter / Ctrl+A / Ctrl+S)"
           >
             <Save className="w-3.5 h-3.5" />
-            <span>{saving ? 'Saving…' : 'Save (Ctrl+S)'}</span>
+            <span>{saving ? 'Saving…' : 'Save (Ctrl+A)'}</span>
           </button>
         </div>
       </div>
+      </div>
+
+      {/* Slim Collapsible Right-Edge Voucher Quick Rail (Original Smart Accounting Vertical Action Strip) */}
+      <aside
+        className={`hidden md:flex flex-col shrink-0 bg-[var(--sa-surface-alt)] border-l border-[var(--sa-border-strong)] no-print transition-[width] duration-150 ${
+          railCollapsed ? 'w-10' : 'w-[148px]'
+        }`}
+        aria-label="Voucher Quick Actions"
+      >
+        <div className="h-10 px-1.5 bg-[var(--sa-navy)] text-white border-b border-black/25 flex items-center justify-between shrink-0">
+          {!railCollapsed && (
+            <span className="text-[10.5px] font-bold uppercase tracking-[0.07em] text-white/85 pl-1 truncate">
+              Quick Keys
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={toggleVoucherRail}
+            title={railCollapsed ? 'Expand Quick Keys Rail' : 'Collapse Quick Keys Rail'}
+            className="w-6 h-6 rounded-[2px] hover:bg-white/15 text-white inline-flex items-center justify-center cursor-pointer mx-auto"
+          >
+            {railCollapsed ? <PanelRightOpen className="w-3.5 h-3.5" /> : <PanelRightClose className="w-3.5 h-3.5" />}
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-1.5 space-y-1">
+          <button
+            type="button"
+            disabled={restrictDateChange}
+            onClick={() => {
+              if (restrictDateChange) return;
+              const el = dateInputRef.current;
+              if (!el) return;
+              el.focus();
+              try {
+                (el as HTMLInputElement & { showPicker?: () => void }).showPicker?.();
+              } catch {
+                // fallback
+              }
+            }}
+            title="Change Date (F2)"
+            className={`w-full rounded-[2px] border border-[var(--sa-border)] bg-[var(--sa-surface)] hover:bg-[var(--sa-select-bg)] text-left cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center ${
+              railCollapsed ? 'justify-center py-1.5 px-0.5' : 'justify-between gap-1 px-2 py-1'
+            }`}
+          >
+            <span className="font-mono text-[10.5px] font-bold text-[var(--sa-accent-text)]">F2</span>
+            {!railCollapsed && <span className="text-[12px] font-medium truncate">Date</span>}
+          </button>
+
+          {onOpenCompanies && (
+            <button
+              type="button"
+              onClick={onOpenCompanies}
+              title="Select Company (F3)"
+              className={`w-full rounded-[2px] border border-[var(--sa-border)] bg-[var(--sa-surface)] hover:bg-[var(--sa-select-bg)] text-left cursor-pointer flex items-center ${
+                railCollapsed ? 'justify-center py-1.5 px-0.5' : 'justify-between gap-1 px-2 py-1'
+              }`}
+            >
+              <span className="font-mono text-[10.5px] font-bold text-[var(--sa-accent-text)]">F3</span>
+              {!railCollapsed && <span className="text-[12px] font-medium truncate">Company</span>}
+            </button>
+          )}
+
+          <div className="my-1.5 border-t border-[var(--sa-border)]" />
+
+          {(
+            [
+              { k: 'F4', vt: 'Contra' },
+              { k: 'F5', vt: 'Payment' },
+              { k: 'F6', vt: 'Receipt' },
+              { k: 'F7', vt: 'Journal' },
+              { k: 'F8', vt: 'Sales' },
+              { k: 'F9', vt: 'Purchase' },
+            ] as { k: string; vt: VoucherKind }[]
+          ).map(({ k, vt }) => {
+            const active = voucherType === vt;
+            return (
+              <button
+                key={vt}
+                type="button"
+                onClick={() => onChangeType(vt)}
+                title={`${vt} Voucher (${k})`}
+                className={`w-full rounded-[2px] border text-left cursor-pointer transition-colors flex items-center ${
+                  railCollapsed ? 'justify-center py-1.5 px-0.5' : 'justify-between gap-1 px-2 py-1'
+                } ${
+                  active
+                    ? 'bg-[var(--sa-accent)] border-[var(--sa-accent)] text-white font-bold'
+                    : 'bg-[var(--sa-surface)] border-[var(--sa-border)] text-[var(--sa-text)] hover:bg-[var(--sa-select-bg)] hover:border-[var(--sa-accent)]'
+                }`}
+              >
+                <span className={`font-mono text-[10.5px] font-bold ${active ? 'text-teal-100' : 'text-[var(--sa-accent-text)]'}`}>
+                  {k}
+                </span>
+                {!railCollapsed && <span className="text-[12px] truncate">{vt}</span>}
+              </button>
+            );
+          })}
+
+          {onOpenOtherVouchers && (
+            <button
+              type="button"
+              onClick={onOpenOtherVouchers}
+              title="Other Vouchers (F10)"
+              className={`w-full rounded-[2px] border border-[var(--sa-border)] bg-[var(--sa-surface)] hover:bg-[var(--sa-select-bg)] text-left cursor-pointer flex items-center ${
+                railCollapsed ? 'justify-center py-1.5 px-0.5' : 'justify-between gap-1 px-2 py-1'
+              }`}
+            >
+              <span className="font-mono text-[10.5px] font-bold text-[var(--sa-accent-text)]">F10</span>
+              {!railCollapsed && <span className="text-[12px] font-medium truncate">Other Vch</span>}
+            </button>
+          )}
+
+          {/* Dedicated Voucher Mode Selector Section */}
+          <div className="my-1.5 border-t border-[var(--sa-border)] pt-1.5 space-y-1">
+            {!railCollapsed && (
+              <div className="px-1 flex items-center justify-between text-[10px] font-bold uppercase tracking-[0.06em] text-[var(--sa-muted)]">
+                <span>Voucher Mode</span>
+                <span className="font-mono text-[var(--sa-accent-text)]">^H</span>
+              </div>
+            )}
+
+            {INVOICE_CAPABLE.has(voucherType) ? (
+              railCollapsed ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = mode === 'inventory' ? 'accounting' : 'inventory';
+                    setMode(next);
+                    setActiveSection(next === 'inventory' ? 'party' : 'accounting');
+                  }}
+                  title={`Voucher Mode: ${mode === 'inventory' ? 'Item Invoice' : 'Accounting'} (Ctrl+H)`}
+                  className="w-full rounded-[2px] border border-[var(--sa-navy)] bg-[var(--sa-navy)] text-white py-1.5 px-0.5 flex items-center justify-center font-mono text-[10px] font-bold cursor-pointer"
+                >
+                  {mode === 'inventory' ? 'INV' : 'ACC'}
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('inventory');
+                      setActiveSection('party');
+                    }}
+                    title="Item Invoice Mode (Ctrl+H)"
+                    className={`w-full rounded-[2px] border px-2 py-1 text-left text-[12px] cursor-pointer flex items-center justify-between gap-1 ${
+                      mode === 'inventory'
+                        ? 'bg-[var(--sa-navy)] border-[var(--sa-navy)] text-white font-bold'
+                        : 'bg-[var(--sa-surface)] border-[var(--sa-border)] text-[var(--sa-text)] hover:bg-[var(--sa-select-bg)]'
+                    }`}
+                  >
+                    <span className="truncate">Item Invoice</span>
+                    {mode === 'inventory' && <span className="text-[10px] text-teal-200 font-mono">●</span>}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('accounting');
+                      setActiveSection('accounting');
+                    }}
+                    title="Accounting Voucher Mode (Ctrl+H)"
+                    className={`w-full rounded-[2px] border px-2 py-1 text-left text-[12px] cursor-pointer flex items-center justify-between gap-1 ${
+                      mode === 'accounting'
+                        ? 'bg-[var(--sa-navy)] border-[var(--sa-navy)] text-white font-bold'
+                        : 'bg-[var(--sa-surface)] border-[var(--sa-border)] text-[var(--sa-text)] hover:bg-[var(--sa-select-bg)]'
+                    }`}
+                  >
+                    <span className="truncate">Accounting</span>
+                    {mode === 'accounting' && <span className="text-[10px] text-teal-200 font-mono">●</span>}
+                  </button>
+                </>
+              )
+            ) : SINGLE_ENTRY_VCH.has(voucherType) ? (
+              railCollapsed ? (
+                <button
+                  type="button"
+                  onClick={() => switchEntryMode(entryMode === 'single' ? 'double' : 'single')}
+                  title={`Voucher Mode: ${entryMode === 'single' ? 'Single Entry' : 'Double Entry'} (Ctrl+H)`}
+                  className="w-full rounded-[2px] border border-[var(--sa-navy)] bg-[var(--sa-navy)] text-white py-1.5 px-0.5 flex items-center justify-center font-mono text-[10px] font-bold cursor-pointer"
+                >
+                  {entryMode === 'single' ? 'SGL' : 'DBL'}
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => switchEntryMode('single')}
+                    title="Single Entry Mode (Ctrl+H)"
+                    className={`w-full rounded-[2px] border px-2 py-1 text-left text-[12px] cursor-pointer flex items-center justify-between gap-1 ${
+                      entryMode === 'single'
+                        ? 'bg-[var(--sa-navy)] border-[var(--sa-navy)] text-white font-bold'
+                        : 'bg-[var(--sa-surface)] border-[var(--sa-border)] text-[var(--sa-text)] hover:bg-[var(--sa-select-bg)]'
+                    }`}
+                  >
+                    <span className="truncate">Single Entry</span>
+                    {entryMode === 'single' && <span className="text-[10px] text-teal-200 font-mono">●</span>}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchEntryMode('double')}
+                    title="Double Entry Mode (Ctrl+H)"
+                    className={`w-full rounded-[2px] border px-2 py-1 text-left text-[12px] cursor-pointer flex items-center justify-between gap-1 ${
+                      entryMode === 'double'
+                        ? 'bg-[var(--sa-navy)] border-[var(--sa-navy)] text-white font-bold'
+                        : 'bg-[var(--sa-surface)] border-[var(--sa-border)] text-[var(--sa-text)] hover:bg-[var(--sa-select-bg)]'
+                    }`}
+                  >
+                    <span className="truncate">Double Entry</span>
+                    {entryMode === 'double' && <span className="text-[10px] text-teal-200 font-mono">●</span>}
+                  </button>
+                </>
+              )
+            ) : railCollapsed ? (
+              <div
+                title="Voucher Mode: Double Entry"
+                className="w-full rounded-[2px] border border-[var(--sa-navy)] bg-[var(--sa-navy)] text-white py-1.5 px-0.5 flex items-center justify-center font-mono text-[10px] font-bold"
+              >
+                DBL
+              </div>
+            ) : (
+              <div className="w-full rounded-[2px] border border-[var(--sa-navy)] bg-[var(--sa-navy)] text-white px-2 py-1 text-[12px] font-bold flex items-center justify-between gap-1">
+                <span className="truncate">Double Entry</span>
+                <span className="text-[10px] text-teal-200 font-mono">●</span>
+              </div>
+            )}
+          </div>
+
+          <div className="my-1.5 border-t border-[var(--sa-border)]" />
+
+          <button
+            type="button"
+            onClick={() => setIsOptional((v) => !v)}
+            title="Toggle Optional Draft"
+            className={`w-full rounded-[2px] border text-left cursor-pointer flex items-center ${
+              railCollapsed ? 'justify-center py-1.5 px-0.5' : 'justify-between gap-1 px-2 py-1'
+            } ${
+              isOptional
+                ? 'bg-[var(--sa-navy)] border-[var(--sa-navy)] text-white font-semibold'
+                : 'border-[var(--sa-border)] bg-[var(--sa-surface)] hover:bg-[var(--sa-select-bg)]'
+            }`}
+          >
+            <span className={`font-mono text-[10.5px] font-bold ${isOptional ? 'text-teal-200' : 'text-[var(--sa-accent-text)]'}`}>
+              Drf
+            </span>
+            {!railCollapsed && <span className="text-[12px] truncate">{isOptional ? 'Optional ✓' : 'Optional'}</span>}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowExtraCols((v) => !v)}
+            title="Toggle Extra Columns"
+            className={`w-full rounded-[2px] border border-[var(--sa-border)] bg-[var(--sa-surface)] hover:bg-[var(--sa-select-bg)] text-left cursor-pointer flex items-center ${
+              railCollapsed ? 'justify-center py-1.5 px-0.5' : 'justify-between gap-1 px-2 py-1'
+            }`}
+          >
+            <span className="font-mono text-[10.5px] font-bold text-[var(--sa-accent-text)]">Col</span>
+            {!railCollapsed && (
+              <span className="text-[12px] font-medium truncate">
+                {showExtraCols ? 'Hide Extra' : 'More Cols'}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowMoreDetails(true)}
+            title="Additional Document Details"
+            className={`w-full rounded-[2px] border border-[var(--sa-border)] bg-[var(--sa-surface)] hover:bg-[var(--sa-select-bg)] text-left cursor-pointer flex items-center ${
+              railCollapsed ? 'justify-center py-1.5 px-0.5' : 'justify-between gap-1 px-2 py-1'
+            }`}
+          >
+            <span className="font-mono text-[10.5px] font-bold text-[var(--sa-accent-text)]">Dtl</span>
+            {!railCollapsed && <span className="text-[12px] font-medium truncate">More Details</span>}
+          </button>
+        </div>
+
+        {onOpenSettings && (
+          <div className="p-1.5 border-t border-[var(--sa-border)] shrink-0">
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              title="Settings & Preferences (F12)"
+              className={`w-full rounded-[2px] border border-[var(--sa-border)] bg-[var(--sa-surface)] hover:bg-[var(--sa-select-bg)] text-left cursor-pointer flex items-center ${
+                railCollapsed ? 'justify-center py-1.5 px-0.5' : 'justify-between gap-1 px-2 py-1'
+              }`}
+            >
+              <span className="font-mono text-[10.5px] font-bold text-[var(--sa-accent-text)]">F12</span>
+              {!railCollapsed && <span className="text-[12px] font-medium truncate">Settings</span>}
+            </button>
+          </div>
+        )}
+      </aside>
 
       {/* Right-click Grid Row Context Menu */}
       {rowMenu && (
@@ -5112,20 +5775,25 @@ export function VoucherEntryScreen({
         }
         onSelect={(ledger) => {
           if (!ledgerPicker) return;
-          if (ledgerPicker.target === 'party') {
+          const t = ledgerPicker;
+          if (t.target === 'party') {
             handlePartyChange(ledger.id);
-          } else if (ledgerPicker.target === 'singleHeader') {
+            scheduleVoucherFocus(mode === 'inventory' ? '[data-inv-item="0"]' : '[data-de-ledger="0"]');
+          } else if (t.target === 'singleHeader') {
             setSingleAccountId(ledger.id);
-          } else if (ledgerPicker.target === 'singleRow') {
-            const rIdx = ledgerPicker.rowIdx ?? activeSingleIdx;
+            scheduleVoucherFocus('[data-se-ledger="0"]');
+          } else if (t.target === 'singleRow') {
+            const rIdx = t.rowIdx ?? activeSingleIdx;
             setSingleLines((prev) =>
               prev.map((r, i) => (i === rIdx ? { ...r, ledgerId: ledger.id } : r))
             );
+            scheduleVoucherFocus(`[data-se-end="${rIdx}"]`);
           } else {
-            const rIdx = ledgerPicker.rowIdx ?? activeEntryIdx;
+            const rIdx = t.rowIdx ?? activeEntryIdx;
             setEntries((prev) =>
               prev.map((r, i) => (i === rIdx ? { ...r, ledgerId: ledger.id } : r))
             );
+            scheduleVoucherFocus(`[data-de-end="${rIdx}"]`);
           }
           setLedgerPicker(null);
         }}
@@ -5135,15 +5803,35 @@ export function VoucherEntryScreen({
           if (target?.target === 'singleRow' && target.rowIdx !== undefined) {
             setActiveSection('accounting');
             setActiveSingleIdx(target.rowIdx);
+            openQuickLedgerModal(initialName ? { name: initialName } : {}, {
+              kind: 'singleRow',
+              rowIdx: target.rowIdx,
+            });
           } else if (target?.target === 'doubleRow' && target.rowIdx !== undefined) {
             setActiveSection('accounting');
             setActiveEntryIdx(target.rowIdx);
+            openQuickLedgerModal(initialName ? { name: initialName } : {}, {
+              kind: 'doubleRow',
+              rowIdx: target.rowIdx,
+            });
           } else if (target?.target === 'singleHeader' || target?.target === 'party') {
             setActiveSection('party');
+            openQuickLedgerModal(initialName ? { name: initialName } : {}, { kind: target.target });
+          } else {
+            openQuickLedgerModal(initialName ? { name: initialName } : {});
           }
-          setQuickLedgerModal(initialName ? { name: initialName } : {});
         }}
-        onClose={() => setLedgerPicker(null)}
+        onClose={() => {
+          const t = ledgerPicker;
+          setLedgerPicker(null);
+          if (t?.target === 'singleRow') {
+            scheduleVoucherFocus(`[data-se-ledger="${t.rowIdx ?? activeSingleIdx}"]`);
+          } else if (t?.target === 'doubleRow') {
+            scheduleVoucherFocus(`[data-de-ledger="${t.rowIdx ?? activeEntryIdx}"]`);
+          } else {
+            scheduleVoucherFocus('[data-vch-party="true"]');
+          }
+        }}
       />
 
       {/* Quick Ledger Create/Alter Modal */}
@@ -5157,23 +5845,56 @@ export function VoucherEntryScreen({
               tdsSections={dataset.tdsSections}
               onSave={async (data, label) => {
                 const newId = await onQuickSaveLedger(data, label);
-                if (!partyLedgerId && mode === 'inventory') setPartyLedgerId(newId);
-                else if (isSingleEntryActive) {
-                  if (activeSection === 'party' || !singleAccountId) {
-                    setSingleAccountId(newId);
-                  } else {
-                    setSingleLines((prev) =>
-                      prev.map((r, i) => (i === activeSingleIdx ? { ...r, ledgerId: newId } : r))
-                    );
-                  }
-                } else if (mode === 'accounting') {
-                  setEntries((prev) =>
-                    prev.map((r, i) => (i === activeEntryIdx ? { ...r, ledgerId: newId } : r))
+                const t = quickLedgerTargetRef.current;
+                if (t.kind === 'party' && mode === 'inventory') {
+                  setPartyLedgerId(newId);
+                  setActiveSection('inventory');
+                  setActiveInvIdx(0);
+                  scheduleVoucherFocus('[data-inv-item="0"]');
+                } else if (t.kind === 'singleHeader' || (isSingleEntryActive && !singleAccountId)) {
+                  setSingleAccountId(newId);
+                  setActiveSection('accounting');
+                  setActiveSingleIdx(0);
+                  scheduleVoucherFocus('[data-se-ledger="0"]');
+                } else if (t.kind === 'singleRow' && isSingleEntryActive) {
+                  const rIdx = t.rowIdx ?? activeSingleIdx;
+                  setSingleLines((prev) =>
+                    prev.map((r, i) => (i === rIdx ? { ...r, ledgerId: newId } : r))
                   );
+                  setActiveSection('accounting');
+                  setActiveSingleIdx(rIdx);
+                  scheduleVoucherFocus(`[data-se-end="${rIdx}"]`);
+                } else if (t.kind === 'party' && !isSingleEntryActive) {
+                  setPartyLedgerId(newId);
+                  setActiveSection('accounting');
+                  setActiveEntryIdx(0);
+                  scheduleVoucherFocus('[data-de-ledger="0"]');
+                } else if (mode === 'accounting') {
+                  const rIdx = t.rowIdx ?? activeEntryIdx;
+                  setEntries((prev) =>
+                    prev.map((r, i) => (i === rIdx ? { ...r, ledgerId: newId } : r))
+                  );
+                  setActiveSection('accounting');
+                  setActiveEntryIdx(rIdx);
+                  scheduleVoucherFocus(`[data-de-end="${rIdx}"]`);
+                } else if (!partyLedgerId && mode === 'inventory') {
+                  setPartyLedgerId(newId);
+                  scheduleVoucherFocus('[data-inv-item="0"]');
                 }
+                setSavedNotice(`${quickLedgerModal.id ? 'Updated' : 'Created'} ledger "${label}".`);
                 setQuickLedgerModal(null);
               }}
-              onCancel={() => setQuickLedgerModal(null)}
+              onCancel={() => {
+                const t = quickLedgerTargetRef.current;
+                setQuickLedgerModal(null);
+                if (t.kind === 'singleRow') {
+                  scheduleVoucherFocus(`[data-se-ledger="${t.rowIdx ?? activeSingleIdx}"]`);
+                } else if (t.kind === 'doubleRow') {
+                  scheduleVoucherFocus(`[data-de-ledger="${t.rowIdx ?? activeEntryIdx}"]`);
+                } else {
+                  scheduleVoucherFocus('[data-vch-party="true"]');
+                }
+              }}
             />
           </div>
         </div>
@@ -5221,9 +5942,14 @@ export function VoucherEntryScreen({
                 setActiveSection('inventory');
                 setActiveInvIdx(rowIdx);
                 setSavedNotice(`${isEdit ? 'Updated' : 'Created'} stock item "${label}".`);
+                scheduleVoucherFocus(`[data-inv-qty="${rowIdx}"]`);
                 setQuickStockItemModal(null);
               }}
-              onCancel={() => setQuickStockItemModal(null)}
+              onCancel={() => {
+                const rowIdx = quickStockItemModal.rowIndex;
+                setQuickStockItemModal(null);
+                scheduleVoucherFocus(`[data-inv-item="${rowIdx}"]`);
+              }}
             />
           </div>
         </div>
@@ -5241,9 +5967,13 @@ export function VoucherEntryScreen({
             ]);
             applyHeaderGodown(savedId);
             setSavedNotice(`Created godown "${label}" and applied to this voucher.`);
+            scheduleVoucherFocus(`[data-inv-item="${activeInvIdx}"]`);
             setQuickGodownModal(false);
           }}
-          onClose={() => setQuickGodownModal(false)}
+          onClose={() => {
+            setQuickGodownModal(false);
+            scheduleVoucherFocus('#vch-godown-select');
+          }}
         />
       )}
 
@@ -5394,7 +6124,7 @@ function QuickGodownModal({
         e.preventDefault();
         e.stopPropagation();
         onClose();
-      } else if ((e.ctrlKey || e.metaKey) && matchesCharKey(e, 's')) {
+      } else if ((e.ctrlKey || e.metaKey) && !e.altKey && (matchesCharKey(e, 's') || matchesCharKey(e, 'a'))) {
         e.preventDefault();
         e.stopPropagation();
         void handleSave();

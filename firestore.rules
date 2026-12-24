@@ -113,6 +113,12 @@ service cloud.firestore {
           'dateFormat', 'voucherNumbering', 'gstEnabled', 'inventoryEnabled',
           'payrollEnabled', 'tdsEnabled', 'vatEnabled', 'exciseEnabled', 'serviceTaxEnabled',
           'billWiseEnabled', 'costCenterEnabled',
+          'maintainAccounts', 'interestCalcEnabled', 'integrateAccountsInventory',
+          'priceLevelsEnabled', 'batchesEnabled', 'batchExpiryEnabled',
+          'jobOrderEnabled', 'costTrackingEnabled', 'jobCostingEnabled',
+          'discountColumnEnabled', 'actualBilledQtyEnabled', 'tcsEnabled',
+          'browserReportsEnabled', 'remoteSyncEnabled', 'payrollStatutoryEnabled',
+          'paymentRequestEnabled', 'multipleAddressEnabled', 'markModifiedVouchers',
           'theme', 'logoText', 'logoDataUrl',
           'securityEnabled', 'securityId', 'securityPasswordHash', 'securitySalt',
           'gstRates', 'voucherPrefixes', 'seeded',
@@ -149,6 +155,24 @@ service cloud.firestore {
         && (!('serviceTaxEnabled' in data) || data.serviceTaxEnabled is bool)
         && (!('billWiseEnabled' in data) || data.billWiseEnabled is bool)
         && (!('costCenterEnabled' in data) || data.costCenterEnabled is bool)
+        && (!('maintainAccounts' in data) || data.maintainAccounts is bool)
+        && (!('interestCalcEnabled' in data) || data.interestCalcEnabled is bool)
+        && (!('integrateAccountsInventory' in data) || data.integrateAccountsInventory is bool)
+        && (!('priceLevelsEnabled' in data) || data.priceLevelsEnabled is bool)
+        && (!('batchesEnabled' in data) || data.batchesEnabled is bool)
+        && (!('batchExpiryEnabled' in data) || data.batchExpiryEnabled is bool)
+        && (!('jobOrderEnabled' in data) || data.jobOrderEnabled is bool)
+        && (!('costTrackingEnabled' in data) || data.costTrackingEnabled is bool)
+        && (!('jobCostingEnabled' in data) || data.jobCostingEnabled is bool)
+        && (!('discountColumnEnabled' in data) || data.discountColumnEnabled is bool)
+        && (!('actualBilledQtyEnabled' in data) || data.actualBilledQtyEnabled is bool)
+        && (!('tcsEnabled' in data) || data.tcsEnabled is bool)
+        && (!('browserReportsEnabled' in data) || data.browserReportsEnabled is bool)
+        && (!('remoteSyncEnabled' in data) || data.remoteSyncEnabled is bool)
+        && (!('payrollStatutoryEnabled' in data) || data.payrollStatutoryEnabled is bool)
+        && (!('paymentRequestEnabled' in data) || data.paymentRequestEnabled is bool)
+        && (!('multipleAddressEnabled' in data) || data.multipleAddressEnabled is bool)
+        && (!('markModifiedVouchers' in data) || data.markModifiedVouchers is bool)
         && (!('theme' in data) || data.theme in ['classic-cream', 'classic-slate', 'classic-green'])
         && (!('logoText' in data) || (data.logoText is string && data.logoText.size() <= 12))
         && (!('logoDataUrl' in data) || (data.logoDataUrl is string && data.logoDataUrl.size() <= 180000 && (data.logoDataUrl == '' || data.logoDataUrl.matches('^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$'))))
@@ -249,7 +273,14 @@ service cloud.firestore {
           'currencySymbol', 'decimalPlaces', 'dateFormat', 'voucherNumbering',
           'gstEnabled', 'inventoryEnabled', 'payrollEnabled', 'tdsEnabled',
           'vatEnabled', 'exciseEnabled', 'serviceTaxEnabled',
-          'billWiseEnabled', 'costCenterEnabled', 'theme', 'logoText', 'logoDataUrl',
+          'billWiseEnabled', 'costCenterEnabled',
+          'maintainAccounts', 'interestCalcEnabled', 'integrateAccountsInventory',
+          'priceLevelsEnabled', 'batchesEnabled', 'batchExpiryEnabled',
+          'jobOrderEnabled', 'costTrackingEnabled', 'jobCostingEnabled',
+          'discountColumnEnabled', 'actualBilledQtyEnabled', 'tcsEnabled',
+          'browserReportsEnabled', 'remoteSyncEnabled', 'payrollStatutoryEnabled',
+          'paymentRequestEnabled', 'multipleAddressEnabled', 'markModifiedVouchers',
+          'theme', 'logoText', 'logoDataUrl',
           'securityEnabled', 'securityId', 'securityPasswordHash', 'securitySalt',
           'gstRates', 'voucherPrefixes', 'seeded', 'updatedAt'
         ]);

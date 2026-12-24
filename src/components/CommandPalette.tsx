@@ -120,6 +120,22 @@ export function CommandPalette({
           run: () => onNavigate('voucher_entry', { voucherType: 'Contra', voucher: null, forceNewTab: true }),
         },
         {
+          id: 'act_credit_note',
+          group: 'Quick Actions',
+          label: 'Credit Note',
+          subtitle: 'Sales return or customer credit adjustment',
+          icon: 'action',
+          run: () => onNavigate('voucher_entry', { voucherType: 'Credit Note', voucher: null, forceNewTab: true }),
+        },
+        {
+          id: 'act_debit_note',
+          group: 'Quick Actions',
+          label: 'Debit Note',
+          subtitle: 'Purchase return or supplier debit adjustment',
+          icon: 'action',
+          run: () => onNavigate('voucher_entry', { voucherType: 'Debit Note', voucher: null, forceNewTab: true }),
+        },
+        {
           id: 'act_sales_order',
           group: 'Quick Actions',
           label: 'Sales Order',
@@ -302,6 +318,38 @@ export function CommandPalette({
           run: () => onNavigate('report_service_tax'),
         },
         {
+          id: 'rep_cash_flow',
+          group: 'Workspaces & Reports',
+          label: 'Cash Flow Statement',
+          subtitle: 'Inflows, outflows & net cash movement',
+          icon: 'report',
+          run: () => onNavigate('report_cash_flow'),
+        },
+        {
+          id: 'rep_funds_flow',
+          group: 'Workspaces & Reports',
+          label: 'Funds Flow Statement',
+          subtitle: 'Working capital sources and applications',
+          icon: 'report',
+          run: () => onNavigate('report_funds_flow'),
+        },
+        {
+          id: 'rep_cost_centre',
+          group: 'Workspaces & Reports',
+          label: 'Cost Centre Report',
+          subtitle: 'Department & project debit/credit allocations',
+          icon: 'report',
+          run: () => onNavigate('report_cost_centre'),
+        },
+        {
+          id: 'rep_budget',
+          group: 'Workspaces & Reports',
+          label: 'Budget Variance Report',
+          subtitle: 'Actual spend vs budgeted limits',
+          icon: 'report',
+          run: () => onNavigate('report_budget'),
+        },
+        {
           id: 'rep_coa',
           group: 'Workspaces & Reports',
           label: 'Chart of Accounts',
@@ -323,11 +371,14 @@ export function CommandPalette({
       }
 
       for (const item of dataset.stockItems) {
+        const codeTag = [item.sku ? `SKU ${item.sku}` : '', item.barcode ? `BC ${item.barcode}` : '']
+          .filter(Boolean)
+          .join(' · ');
         list.push({
           id: `itm_${item.id}`,
           group: 'Stock Items',
           label: item.name,
-          subtitle: `${item.stockGroupName || 'Stock'} · Unit ${item.unitSymbol} · GST ${item.gstRate}%`,
+          subtitle: `${item.stockGroupName || 'Stock'} · Unit ${item.unitSymbol} · GST ${item.gstRate}%${codeTag ? ` · ${codeTag}` : ''}`,
           icon: 'stock',
           run: () => onNavigate('report_stock_ledger', { reportTab: item.id }),
         });
