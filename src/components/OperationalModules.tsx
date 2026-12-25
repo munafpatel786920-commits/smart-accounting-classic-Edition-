@@ -28,6 +28,7 @@ import {
 } from '../utils/exportUtils';
 import { matchesCharKey, moveFocusNextOnEnter } from '../utils/keyboard';
 import { formatDateDisplay, formatMoney, makeSafeId, toMinor, todayIso } from '../utils/money';
+import { matchBankStatementRows, type ParsedBankStmtRow } from '../utils/bankDocs';
 import { SortableTh } from './DesktopControls';
 import { SmartConfirmDialog } from './SmartDialogs';
 
@@ -47,6 +48,8 @@ export function BankReconciliationScreen({
   const banks = dataset.ledgers.filter((l) => isGroupDescendant(l.underGroupId, 'grp_bank', dataset.groups));
   const [bankId, setBankId] = useState(banks[0]?.id || '');
   const [stmtMsg, setStmtMsg] = useState('');
+  const [stmtPreview, setStmtPreview] = useState<ParsedBankStmtRow[] | null>(null);
+  const [applyingMatches, setApplyingMatches] = useState(false);
   const [sortKey, setSortKey] = useState<string>('date');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
 
@@ -147,18 +150,74 @@ export function BankReconciliationScreen({
 
   const handleImportStatement = async (file: File) => {
     const parsed = await parseSpreadsheetFile(file);
-    let matched = 0;
-    for (const row of parsed) {
-      const amtMinor = toMinor(String(row.Amount || row.Debit || row.Credit || 0));
-      const bDate = String(row.Date || row.BankDate || todayIso()).slice(0, 10);
-      if (amtMinor <= 0) continue;
-      const target = rows.find((r) => !r.voucher.reconciledBankDate && r.amount === amtMinor);
-      if (target) {
-        await onSaveVoucherDate(target.voucher, bDate);
-        matched++;
+    const matchedRows = matchBankStatementRows(parsed as Record<string, unknown>[], rows);
+    setStmtPreview(matchedRows);
+    const autoCount = matchedRows.filter((m) => m.selected).length;
+    setStmtMsg(
+      `Parsed ${matchedRows.length} bank statement row(s) — ${autoCount} ready to auto-match. Review below and click Apply Matches.`
+    );
+  };
+
+  const handleLoadSampleStatement = () => {
+    const sampleRows = rows
+      .filter((r) => !r.voucher.reconciledBankDate)
+      .slice(0, 5)
+      .map((r) => ({
+        Date: r.voucher.date,
+        Description: r.voucher.partyLedgerName || r.voucher.voucherType,
+        'Chq / Ref No': r.chequeNo || r.voucher.voucherNo,
+        Debit: r.drCr === 'Cr' ? (r.amount / 100).toFixed(2) : '',
+        Credit: r.drCr === 'Dr' ? (r.amount / 100).toFixed(2) : '',
+      }));
+    sampleRows.push({
+      Date: todayIso(),
+      Description: 'BANK CHARGES / SMS ALERT',
+      'Chq / Ref No': 'CHG-9012',
+      Debit: '118.00',
+      Credit: '',
+    });
+    const matchedRows = matchBankStatementRows(sampleRows, rows);
+    setStmtPreview(matchedRows);
+    setStmtMsg(
+      `Loaded sample bank statement (${matchedRows.length} rows) for testing — ${matchedRows.filter((m) => m.selected).length} matched with your books.`
+    );
+  };
+
+  const handleApplyMatchedRows = async () => {
+    if (!stmtPreview) return;
+    const toApply = stmtPreview.filter((s) => s.selected && s.matchedVoucherId);
+    if (toApply.length === 0) return;
+    setApplyingMatches(true);
+    try {
+      let applied = 0;
+      for (const s of toApply) {
+        const book = rows.find((r) => r.voucher.id === s.matchedVoucherId);
+        if (!book) continue;
+        await onSaveVoucherDate(book.voucher, s.date);
+        applied++;
       }
+      setStmtMsg(`Successfully reconciled ${applied} transaction(s) from bank statement.`);
+      setStmtPreview(null);
+    } finally {
+      setApplyingMatches(false);
     }
-    setStmtMsg(`Imported ${parsed.length} bank statement row(s); auto-matched ${matched} transaction(s).`);
+  };
+
+  const handleExportUnmatched = () => {
+    if (!stmtPreview) return;
+    const unmatched = stmtPreview.filter((s) => s.matchReason === 'Unmatched');
+    exportRowsToExcel(
+      unmatched.map((u) => ({
+        Date: u.date,
+        Description: u.description,
+        RefNo: u.refNo,
+        Debit: u.debitPaise / 100,
+        Credit: u.creditPaise / 100,
+        Status: 'Unmatched in Books',
+      })),
+      'UnmatchedBankStmt',
+      `${activeBank?.name || 'Bank'}_Unmatched_Statement`
+    );
   };
 
   return (
@@ -194,6 +253,9 @@ export function BankReconciliationScreen({
               onChange={(e) => e.target.files?.[0] && void handleImportStatement(e.target.files[0])}
             />
           </label>
+          <button type="button" onClick={handleLoadSampleStatement} className="sa-btn">
+            <span>Sample Stmt</span>
+          </button>
           <button type="button" onClick={triggerPrint} className="sa-btn">
             <Printer className="w-4 h-4" />
             <span>Print</span>
@@ -202,13 +264,122 @@ export function BankReconciliationScreen({
       </div>
 
       {stmtMsg && (
-        <div className="mx-4 mt-3 rounded-[3px] border border-[var(--sa-accent)] bg-[var(--sa-accent-soft)] px-4 py-2 text-sm font-medium text-[var(--sa-accent-text)] flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{stmtMsg}</span>
+        <div className="mx-4 mt-3 rounded-[3px] border border-[var(--sa-accent)] bg-[var(--sa-accent-soft)] px-4 py-2 text-sm font-medium text-[var(--sa-accent-text)] flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{stmtMsg}</span>
+          </div>
+          {stmtPreview && (
+            <button
+              type="button"
+              onClick={() => setStmtPreview(null)}
+              className="text-xs underline cursor-pointer"
+            >
+              Dismiss Preview
+            </button>
+          )}
         </div>
       )}
 
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        {stmtPreview && (
+          <div className="sa-card overflow-hidden border border-[var(--sa-accent)] no-print">
+            <div className="px-3.5 py-2 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border-strong)] flex flex-wrap items-center justify-between gap-2">
+              <div className="text-[13px] font-bold">
+                Auto-BRS Match Preview ({stmtPreview.filter((s) => s.selected).length} selected / {stmtPreview.length} rows)
+              </div>
+              <div className="flex items-center gap-2">
+                {stmtPreview.some((s) => s.matchReason === 'Unmatched') && (
+                  <button type="button" onClick={handleExportUnmatched} className="sa-btn text-[12px] py-1">
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Export Unmatched</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={applyingMatches || !stmtPreview.some((s) => s.selected)}
+                  onClick={() => void handleApplyMatchedRows()}
+                  className="sa-btn-primary text-[12px] py-1"
+                >
+                  {applyingMatches
+                    ? 'Applying...'
+                    : `Apply ${stmtPreview.filter((s) => s.selected).length} Matches`}
+                </button>
+              </div>
+            </div>
+            <div className="max-h-64 overflow-y-auto">
+              <table className="w-full text-[12px] border-collapse">
+                <thead className="sticky top-0 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border)] text-[10.5px] uppercase text-[var(--sa-muted)]">
+                  <tr>
+                    <th className="px-2.5 py-1.5 text-center w-10">Pick</th>
+                    <th className="px-2.5 py-1.5 text-left">Bank Date</th>
+                    <th className="px-2.5 py-1.5 text-left">Description / Ref</th>
+                    <th className="px-2.5 py-1.5 text-right">Debit</th>
+                    <th className="px-2.5 py-1.5 text-right">Credit</th>
+                    <th className="px-2.5 py-1.5 text-left">Book Match</th>
+                    <th className="px-2.5 py-1.5 text-center">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--sa-border)]">
+                  {stmtPreview.map((s) => (
+                    <tr key={s.idx} className="hover:bg-[var(--sa-surface-hover)]">
+                      <td className="px-2.5 py-1.5 text-center">
+                        <input
+                          type="checkbox"
+                          disabled={!s.matchedVoucherId}
+                          checked={s.selected}
+                          onChange={(e) =>
+                            setStmtPreview((prev) =>
+                              prev
+                                ? prev.map((r) => (r.idx === s.idx ? { ...r, selected: e.target.checked } : r))
+                                : null
+                            )
+                          }
+                        />
+                      </td>
+                      <td className="px-2.5 py-1.5 font-mono whitespace-nowrap">
+                        {formatDateDisplay(s.date, company.dateFormat)}
+                      </td>
+                      <td className="px-2.5 py-1.5">
+                        <div className="font-medium truncate max-w-[220px]">{s.description || '—'}</div>
+                        {s.refNo && <div className="font-mono text-[10.5px] text-[var(--sa-muted)]">{s.refNo}</div>}
+                      </td>
+                      <td className="px-2.5 py-1.5 text-right font-mono text-[var(--sa-danger)]">
+                        {s.debitPaise > 0 ? formatMoney(s.debitPaise, { symbol: company.currencySymbol, showZero: true }) : ''}
+                      </td>
+                      <td className="px-2.5 py-1.5 text-right font-mono text-[var(--sa-accent-text)]">
+                        {s.creditPaise > 0 ? formatMoney(s.creditPaise, { symbol: company.currencySymbol, showZero: true }) : ''}
+                      </td>
+                      <td className="px-2.5 py-1.5">
+                        {s.matchedVoucherNo ? (
+                          <div>
+                            <span className="font-mono font-bold">#{s.matchedVoucherNo}</span>{' '}
+                            <span className="text-[var(--sa-muted)]">{s.matchedParty}</span>
+                          </div>
+                        ) : (
+                          <span className="text-[var(--sa-muted)]">—</span>
+                        )}
+                      </td>
+                      <td className="px-2.5 py-1.5 text-center">
+                        <span
+                          className={`inline-block px-1.5 py-0.5 rounded-[2px] border text-[10px] font-bold ${
+                            s.matchReason === 'Ref + Amount' || s.matchReason === 'Amount + Date'
+                              ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                              : s.matchReason === 'Unmatched'
+                                ? 'bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 border-red-200 dark:border-red-800'
+                                : 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+                          }`}
+                        >
+                          {s.matchReason}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
         <div className="sa-card overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-[14px]">
@@ -641,11 +812,19 @@ export function PayrollEntryScreen({
                 </thead>
                 <tbody className="divide-y divide-[var(--sa-border)]">
                   <tr>
-                    <td className="p-2 font-sans">Basic</td>
+                    <td className="p-2 font-sans">Basic Salary</td>
                     <td className="p-2 text-right">{formatMoney(slip.basicPaise, { showZero: true })}</td>
                     <td className="p-2 font-sans">PF</td>
                     <td className="p-2 text-right">{formatMoney(slip.pfPaise, { showZero: true })}</td>
                   </tr>
+                  {(slip.daPaise || 0) > 0 && (
+                    <tr>
+                      <td className="p-2 font-sans">Dearness Allowance (DA)</td>
+                      <td className="p-2 text-right">{formatMoney(slip.daPaise || 0, { showZero: true })}</td>
+                      <td className="p-2 font-sans"></td>
+                      <td className="p-2 text-right"></td>
+                    </tr>
+                  )}
                   <tr>
                     <td className="p-2 font-sans">HRA</td>
                     <td className="p-2 text-right">{formatMoney(slip.hraPaise, { showZero: true })}</td>
@@ -655,15 +834,26 @@ export function PayrollEntryScreen({
                   <tr>
                     <td className="p-2 font-sans">Allowances</td>
                     <td className="p-2 text-right">{formatMoney(slip.allowancesPaise, { showZero: true })}</td>
-                    <td className="p-2 font-sans">Prof. Tax</td>
+                    <td className="p-2 font-sans">Prof. Tax (PT)</td>
                     <td className="p-2 text-right">{formatMoney(slip.ptPaise, { showZero: true })}</td>
                   </tr>
+                  {(slip.bonusPaise || 0) > 0 && (
+                    <tr>
+                      <td className="p-2 font-sans">Bonus / Incentive</td>
+                      <td className="p-2 text-right">{formatMoney(slip.bonusPaise || 0, { showZero: true })}</td>
+                      <td className="p-2 font-sans">TDS</td>
+                      <td className="p-2 text-right">{formatMoney(slip.tdsPaise, { showZero: true })}</td>
+                    </tr>
+                  )}
                   <tr>
-                    <td className="p-2 font-sans">Overtime</td>
+                    <td className="p-2 font-sans">Overtime Pay</td>
                     <td className="p-2 text-right">{formatMoney(slip.overtimePaise, { showZero: true })}</td>
-                    <td className="p-2 font-sans">TDS + Other</td>
+                    <td className="p-2 font-sans">{(slip.bonusPaise || 0) > 0 ? 'Advance / Other' : 'TDS + Other'}</td>
                     <td className="p-2 text-right">
-                      {formatMoney(slip.tdsPaise + slip.otherDeductionPaise, { showZero: true })}
+                      {formatMoney(
+                        (slip.bonusPaise || 0) > 0 ? slip.otherDeductionPaise : slip.tdsPaise + slip.otherDeductionPaise,
+                        { showZero: true }
+                      )}
                     </td>
                   </tr>
                   <tr className="font-bold bg-[var(--sa-surface-alt)]">

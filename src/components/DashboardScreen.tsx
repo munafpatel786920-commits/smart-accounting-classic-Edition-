@@ -198,8 +198,16 @@ export function DashboardScreen({
     () =>
       [...dataset.vouchers]
         .sort((a, b) => (a.date === b.date ? b.voucherNo.localeCompare(a.voucherNo) : b.date.localeCompare(a.date)))
-        .slice(0, 8),
+        .slice(0, 20),
     [dataset.vouchers]
+  );
+
+  const topStockItems = useMemo(
+    () =>
+      [...stockRows]
+        .sort((a, b) => b.closingValuePaise - a.closingValuePaise)
+        .slice(0, 5),
+    [stockRows]
   );
 
   const lastEntryDate = recentVouchers[0]?.date || '';
@@ -648,7 +656,7 @@ export function DashboardScreen({
                 </section>
 
                 {/* Business Snapshot 4x2 Matrix */}
-                <section className="bg-[var(--sa-surface)] border border-[var(--sa-border-strong)] rounded-[4px] flex flex-col flex-[1] min-h-0 overflow-hidden">
+                <section className="bg-[var(--sa-surface)] border border-[var(--sa-border-strong)] rounded-[4px] flex flex-col flex-[0.9] min-h-0 overflow-hidden">
                   <div className="px-3.5 py-1.5 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border-strong)] flex items-center justify-between gap-2 shrink-0">
                     <h2 className="font-display text-[13px] font-bold text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)]">
                       Business Snapshot
@@ -695,7 +703,7 @@ export function DashboardScreen({
                 </section>
 
                 {/* Recent Entries Full-Width Left Ledger */}
-                <section className="bg-[var(--sa-surface)] border border-[var(--sa-border-strong)] rounded-[4px] flex flex-col flex-[1.25] min-h-0 overflow-hidden">
+                <section className="bg-[var(--sa-surface)] border border-[var(--sa-border-strong)] rounded-[4px] flex flex-col flex-[1.4] min-h-0 overflow-hidden">
                   <div className="px-3.5 py-1.5 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border-strong)] flex items-center justify-between gap-2 shrink-0">
                     <h2 className="font-display text-[13px] font-bold text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)]">
                       Recent Entries
@@ -836,8 +844,8 @@ export function DashboardScreen({
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 flex-1 min-h-0 items-stretch">
                 {/* Column 1 (5/12): Monthly Sales & Purchases + Recent Vouchers */}
                 <div className="lg:col-span-5 flex flex-col gap-2.5 min-w-0 min-h-0">
-                  <section className="sa-card overflow-hidden shrink-0">
-                    <div className="sa-section-head !py-1.5 !px-3">
+                  <section className="sa-card overflow-hidden flex flex-col shrink-0">
+                    <div className="sa-section-head !py-1.5 !px-3 shrink-0">
                       <span>Monthly Sales &amp; Purchases</span>
                       <div className="flex items-center gap-3 text-[11.5px] font-medium text-[var(--sa-text-secondary)] normal-case tracking-normal">
                         <span className="inline-flex items-center gap-1">
@@ -850,34 +858,35 @@ export function DashboardScreen({
                         </span>
                       </div>
                     </div>
-                    <div className="p-2.5">
+                    <div className="p-3">
                       {monthlyData.length === 0 ? (
-                        <div className="py-5 text-center text-[12.5px] text-[var(--sa-muted)]">Select a valid accounting period to inspect monthly trends.</div>
+                        <div className="py-8 text-center text-[12.5px] text-[var(--sa-muted)]">Select a valid accounting period to inspect monthly trends.</div>
                       ) : (
                         <div className="flex gap-2">
-                          <div className="w-14 shrink-0 flex flex-col justify-between text-right text-[10.5px] font-mono text-[var(--sa-muted)] tabular-nums h-28 pb-4">
+                          <div className="w-14 shrink-0 flex flex-col justify-between text-right text-[10.5px] font-mono text-[var(--sa-muted)] tabular-nums h-44 pb-5">
                             <span>{formatCompactAxis(maxMonthlyVal, sym)}</span>
                             <span>{formatCompactAxis(Math.round(maxMonthlyVal * 0.5), sym)}</span>
                             <span>{sym}0</span>
                           </div>
                           <div className="flex-1 min-w-0 overflow-x-auto">
                             <div className="min-w-[340px] relative">
-                              <div className="absolute inset-x-0 top-0 h-[96px] flex flex-col justify-between pointer-events-none">
+                              <div className="absolute inset-x-0 top-0 h-[156px] flex flex-col justify-between pointer-events-none">
+                                <div className="border-t border-dashed border-[var(--sa-border)]" />
                                 <div className="border-t border-dashed border-[var(--sa-border)]" />
                                 <div className="border-t border-dashed border-[var(--sa-border)]" />
                                 <div className="border-t border-[var(--sa-border-strong)]" />
                               </div>
-                              <div className="relative flex items-end justify-between gap-1 h-28">
+                              <div className="relative flex items-end justify-between gap-1 h-44">
                                 {monthlyData.map((m) => {
-                                  const sH = maxMonthlyVal > 0 ? Math.max(m.sales > 0 ? 3 : 0, Math.round((m.sales / totalBarBase) * 90)) : 0;
-                                  const pH = maxMonthlyVal > 0 ? Math.max(m.purchases > 0 ? 3 : 0, Math.round((m.purchases / totalBarBase) * 90)) : 0;
+                                  const sH = maxMonthlyVal > 0 ? Math.max(m.sales > 0 ? 4 : 0, Math.round((m.sales / totalBarBase) * 148)) : 0;
+                                  const pH = maxMonthlyVal > 0 ? Math.max(m.purchases > 0 ? 4 : 0, Math.round((m.purchases / totalBarBase) * 148)) : 0;
                                   return (
-                                    <div key={m.key} className="flex-1 flex flex-col items-center gap-0.5 min-w-[24px]">
-                                      <div className="w-full flex items-end justify-center gap-[2px] h-[96px]">
-                                        <div title={`${m.label} Sales: ${fmt(m.sales)}`} style={{ height: `${sH}px` }} className="w-2.5 bg-[var(--sa-navy)] dark:bg-[var(--sa-primary)] rounded-t-[1px]" />
-                                        <div title={`${m.label} Purchases: ${fmt(m.purchases)}`} style={{ height: `${pH}px` }} className="w-2.5 bg-[var(--sa-accent)] rounded-t-[1px]" />
+                                    <div key={m.key} className="flex-1 flex flex-col items-center gap-1 min-w-[24px]">
+                                      <div className="w-full flex items-end justify-center gap-[3px] h-[156px]">
+                                        <div title={`${m.label} Sales: ${fmt(m.sales)}`} style={{ height: `${sH}px` }} className="w-3 bg-[var(--sa-navy)] dark:bg-[var(--sa-primary)] rounded-t-[1px] transition-all" />
+                                        <div title={`${m.label} Purchases: ${fmt(m.purchases)}`} style={{ height: `${pH}px` }} className="w-3 bg-[var(--sa-accent)] rounded-t-[1px] transition-all" />
                                       </div>
-                                      <span className="text-[10px] font-mono text-[var(--sa-muted)] whitespace-nowrap">{m.label}</span>
+                                      <span className="text-[10.5px] font-mono text-[var(--sa-muted)] whitespace-nowrap">{m.label}</span>
                                     </div>
                                   );
                                 })}
@@ -886,7 +895,7 @@ export function DashboardScreen({
                           </div>
                         </div>
                       )}
-                      <div className="mt-2 pt-2 border-t border-[var(--sa-border)] grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11.5px]">
+                      <div className="mt-2.5 pt-2.5 border-t border-[var(--sa-border)] grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-[11.5px]">
                         {[
                           { label: 'Sales', amt: pnl.salesTotal, cls: 'bg-[var(--sa-navy)] dark:bg-[var(--sa-primary)]', onClick: () => onNavigate('report_register', { registerType: 'Sales' }) },
                           { label: 'Purchases', amt: pnl.purchaseTotal, cls: 'bg-[var(--sa-accent)]', onClick: () => onNavigate('report_register', { registerType: 'Purchase' }) },
@@ -898,7 +907,7 @@ export function DashboardScreen({
                               <span className="text-[var(--sa-muted)] font-medium group-hover:text-[var(--sa-text)] truncate">{item.label}</span>
                               <span className="font-mono font-bold tabular-nums shrink-0">{fmt(Math.abs(item.amt))}</span>
                             </div>
-                            <div className="mt-0.5 h-1 w-full bg-[var(--sa-surface-alt)] rounded-[1px] overflow-hidden">
+                            <div className="mt-1 h-1.5 w-full bg-[var(--sa-surface-alt)] rounded-[1px] overflow-hidden">
                               <div className={`h-full ${item.cls}`} style={{ width: `${Math.min(100, Math.round((Math.abs(item.amt) / directIndirectMax) * 100))}%` }} />
                             </div>
                           </button>
@@ -916,20 +925,20 @@ export function DashboardScreen({
                     </div>
                     <div className="flex-1 min-h-0 overflow-auto">
                       <table className="w-full text-[12.5px] border-collapse">
-                        <thead>
+                        <thead className="sticky top-0 z-10 bg-[var(--sa-surface-alt)]">
                           <tr>
-                            <th className="px-2.5 py-1 text-left font-bold">Date</th>
-                            <th className="px-2.5 py-1 text-left font-bold">Type</th>
-                            <th className="px-2.5 py-1 text-left font-bold">No.</th>
-                            <th className="px-2.5 py-1 text-left font-bold">Party / Particulars</th>
-                            <th className="px-2.5 py-1 text-right font-bold">Amount</th>
+                            <th className="px-2.5 py-1.5 text-left font-bold">Date</th>
+                            <th className="px-2.5 py-1.5 text-left font-bold">Type</th>
+                            <th className="px-2.5 py-1.5 text-left font-bold">No.</th>
+                            <th className="px-2.5 py-1.5 text-left font-bold">Party / Particulars</th>
+                            <th className="px-2.5 py-1.5 text-right font-bold">Amount</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[var(--sa-border)]">
                           {recentVouchers.length === 0 ? (
-                            <tr><td colSpan={5} className="px-3 py-5 text-center text-[var(--sa-muted)]">No vouchers recorded yet.</td></tr>
+                            <tr><td colSpan={5} className="px-3 py-8 text-center text-[var(--sa-muted)]">No vouchers recorded yet.</td></tr>
                           ) : (
-                            recentVouchers.slice(0, 5).map((v) => (
+                            recentVouchers.map((v) => (
                               <tr
                                 key={v.id}
                                 onClick={() => onNavigate('voucher_entry', { voucherType: v.voucherType, voucher: v, forceNewTab: true })}
@@ -939,23 +948,31 @@ export function DashboardScreen({
                                 }}
                                 className="hover:bg-[var(--sa-select-bg)] cursor-pointer"
                               >
-                                <td className="px-2.5 py-1 font-mono text-[var(--sa-muted)] whitespace-nowrap">{formatDateDisplay(v.date, company.dateFormat)}</td>
-                                <td className="px-2.5 py-1 font-semibold whitespace-nowrap">{v.voucherType}</td>
-                                <td className="px-2.5 py-1 font-mono whitespace-nowrap">{v.voucherNo}</td>
-                                <td className="px-2.5 py-1 font-medium truncate max-w-[160px]">{v.partyLedgerName || v.entries[0]?.ledgerName || v.narration || v.voucherType}</td>
-                                <td className="px-2.5 py-1 text-right font-mono font-bold tabular-nums whitespace-nowrap">{fmt(v.totalDebitPaise || v.totalCreditPaise)}</td>
+                                <td className="px-2.5 py-1.5 font-mono text-[var(--sa-muted)] whitespace-nowrap">{formatDateDisplay(v.date, company.dateFormat)}</td>
+                                <td className="px-2.5 py-1.5 font-semibold whitespace-nowrap">{v.voucherType}</td>
+                                <td className="px-2.5 py-1.5 font-mono whitespace-nowrap">{v.voucherNo}</td>
+                                <td className="px-2.5 py-1.5 font-medium truncate max-w-[170px]">{v.partyLedgerName || v.entries[0]?.ledgerName || v.narration || v.voucherType}</td>
+                                <td className="px-2.5 py-1.5 text-right font-mono font-bold tabular-nums whitespace-nowrap">{fmt(v.totalDebitPaise || v.totalCreditPaise)}</td>
                               </tr>
                             ))
                           )}
                         </tbody>
                       </table>
                     </div>
+                    <div className="mt-auto px-3 py-1.5 border-t border-[var(--sa-border)] bg-[var(--sa-surface-alt)] flex items-center justify-between text-[11.5px] shrink-0 no-print">
+                      <span className="text-[var(--sa-muted)]">
+                        {periodVouchers.length} posting entr{periodVouchers.length === 1 ? 'y' : 'ies'} in period
+                      </span>
+                      <button type="button" onClick={() => onNavigate('day_book')} className="font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer">
+                        View All ›
+                      </button>
+                    </div>
                   </section>
                 </div>
 
                 {/* Column 2 (4/12): Outstanding Bills + Cash & Bank Accounts */}
                 <div className="lg:col-span-4 flex flex-col gap-2.5 min-w-0 min-h-0">
-                  <section className="sa-card overflow-hidden flex flex-col flex-1 min-h-0">
+                  <section className="sa-card overflow-hidden flex flex-col flex-[1.3] min-h-0">
                     <div className="sa-section-head !py-1.5 !px-3 shrink-0">
                       <div className="flex items-center gap-2">
                         <span>Outstandings</span>
@@ -974,29 +991,37 @@ export function DashboardScreen({
                     </div>
                     <div className="flex-1 min-h-0 overflow-auto">
                       <table className="w-full text-[12.5px] border-collapse">
-                        <thead>
+                        <thead className="sticky top-0 z-10 bg-[var(--sa-surface-alt)]">
                           <tr>
-                            <th className="px-2.5 py-1 text-left font-bold">Date</th>
-                            <th className="px-2.5 py-1 text-left font-bold">Party Account</th>
-                            <th className="px-2.5 py-1 text-right font-bold">Age</th>
-                            <th className="px-2.5 py-1 text-right font-bold">Pending</th>
+                            <th className="px-2.5 py-1.5 text-left font-bold">Date</th>
+                            <th className="px-2.5 py-1.5 text-left font-bold">Party Account</th>
+                            <th className="px-2.5 py-1.5 text-right font-bold">Age</th>
+                            <th className="px-2.5 py-1.5 text-right font-bold">Pending</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[var(--sa-border)]">
                           {activeOutstandings.length === 0 ? (
-                            <tr><td colSpan={4} className="px-3 py-5 text-center text-[var(--sa-muted)]">No pending {osView}.</td></tr>
+                            <tr><td colSpan={4} className="px-3 py-8 text-center text-[var(--sa-muted)]">No pending {osView}.</td></tr>
                           ) : (
-                            activeOutstandings.slice(0, 5).map((o, idx) => (
+                            activeOutstandings.slice(0, 15).map((o, idx) => (
                               <tr key={`${o.partyLedgerId}_${o.billRef}_${idx}`} onClick={() => onNavigate('report_ledger', { ledgerId: o.partyLedgerId })} className="hover:bg-[var(--sa-select-bg)] cursor-pointer">
-                                <td className="px-2.5 py-1 font-mono text-[var(--sa-muted)] whitespace-nowrap">{o.date === '2020-01-01' ? 'Op.' : formatDateDisplay(o.date, company.dateFormat)}</td>
-                                <td className="px-2.5 py-1 font-semibold truncate max-w-[140px]" title={`${o.partyLedgerName} (${o.billRef})`}>{o.partyLedgerName}</td>
-                                <td className="px-2.5 py-1 text-right font-mono text-[var(--sa-muted)] whitespace-nowrap">{o.ageDays}d</td>
-                                <td className="px-2.5 py-1 text-right font-mono font-bold tabular-nums whitespace-nowrap">{fmt(o.pendingPaise)}</td>
+                                <td className="px-2.5 py-1.5 font-mono text-[var(--sa-muted)] whitespace-nowrap">{o.date === '2020-01-01' ? 'Op.' : formatDateDisplay(o.date, company.dateFormat)}</td>
+                                <td className="px-2.5 py-1.5 font-semibold truncate max-w-[150px]" title={`${o.partyLedgerName} (${o.billRef})`}>{o.partyLedgerName}</td>
+                                <td className="px-2.5 py-1.5 text-right font-mono text-[var(--sa-muted)] whitespace-nowrap">{o.ageDays}d</td>
+                                <td className="px-2.5 py-1.5 text-right font-mono font-bold tabular-nums whitespace-nowrap">{fmt(o.pendingPaise)}</td>
                               </tr>
                             ))
                           )}
                         </tbody>
                       </table>
+                    </div>
+                    <div className="mt-auto px-3 py-1.5 border-t border-[var(--sa-border)] bg-[var(--sa-surface-alt)] flex items-center justify-between text-[11.5px] shrink-0">
+                      <span className="text-[var(--sa-muted)]">
+                        Total {osView === 'receivables' ? 'Receivable' : 'Payable'} ({activeOutstandings.length} bills)
+                      </span>
+                      <span className="font-mono font-bold tabular-nums text-[var(--sa-text)]">
+                        {fmt(osView === 'receivables' ? totalReceivablePaise : totalPayablePaise)}
+                      </span>
                     </div>
                   </section>
 
@@ -1009,10 +1034,10 @@ export function DashboardScreen({
                     </div>
                     <div className="divide-y divide-[var(--sa-border)] text-[12.5px] flex-1 min-h-0 overflow-y-auto">
                       {[...cashRows, ...bankRows].length === 0 ? (
-                        <div className="px-3 py-4 text-center text-[var(--sa-muted)]">No Cash or Bank accounts configured.</div>
+                        <div className="px-3 py-6 text-center text-[var(--sa-muted)]">No Cash or Bank accounts configured.</div>
                       ) : (
                         [...cashRows, ...bankRows].map((r) => (
-                          <button key={r.ledger.id} type="button" onClick={() => onNavigate('report_ledger', { ledgerId: r.ledger.id })} className="w-full px-3 py-1.5 flex items-center justify-between text-left hover:bg-[var(--sa-select-bg)] cursor-pointer gap-2">
+                          <button key={r.ledger.id} type="button" onClick={() => onNavigate('report_ledger', { ledgerId: r.ledger.id })} className="w-full px-3 py-2 flex items-center justify-between text-left hover:bg-[var(--sa-select-bg)] cursor-pointer gap-2">
                             <div className="min-w-0">
                               <div className="font-semibold truncate leading-tight">{r.ledger.name}</div>
                               <div className="text-[10.5px] text-[var(--sa-muted)] truncate">{r.groupName}</div>
@@ -1024,16 +1049,25 @@ export function DashboardScreen({
                         ))
                       )}
                     </div>
-                    {unreconciledCount > 0 && (
-                      <div className="px-3 py-1 border-t border-[var(--sa-border)] bg-[var(--sa-surface-alt)] flex items-center justify-between text-[11.5px] shrink-0">
-                        <span className="text-[var(--sa-warning)] font-semibold">{unreconciledCount} unreconciled item(s)</span>
-                        <button type="button" onClick={() => onNavigate('bank_reconciliation')} className="font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer">Reconcile</button>
-                      </div>
-                    )}
+                    <div className="mt-auto px-3 py-1.5 border-t border-[var(--sa-border)] bg-[var(--sa-surface-alt)] flex items-center justify-between text-[11.5px] shrink-0">
+                      {unreconciledCount > 0 ? (
+                        <>
+                          <span className="text-[var(--sa-warning)] font-semibold">{unreconciledCount} unreconciled item(s)</span>
+                          <button type="button" onClick={() => onNavigate('bank_reconciliation')} className="font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer">Reconcile ›</button>
+                        </>
+                      ) : (
+                        <>
+                          <span className="text-[var(--sa-muted)]">Total Liquidity ({cashRows.length + bankRows.length} a/c)</span>
+                          <span className="font-mono font-bold tabular-nums text-[var(--sa-accent-text)]">
+                            {formatDrCr(totalLiquiditySigned, { symbol: sym, decimals: dec, showZero: true })}
+                          </span>
+                        </>
+                      )}
+                    </div>
                   </section>
                 </div>
 
-                {/* Column 3 (3/12): Tax & Key Ratios + Stock Alerts + Recent Reports */}
+                {/* Column 3 (3/12): Tax & Key Ratios + Stock Watch + Reports & Quick Actions */}
                 <div className="lg:col-span-3 flex flex-col gap-2.5 min-w-0 min-h-0">
                   <section className="sa-card overflow-hidden shrink-0">
                     <div className="sa-section-head !py-1.5 !px-3">
@@ -1046,12 +1080,14 @@ export function DashboardScreen({
                       {[
                         { label: gst.netTotalPayable >= 0 ? 'Net GST Payable' : 'Excess GST ITC', val: fmt(Math.abs(gst.netTotalPayable)), cls: gst.netTotalPayable > 0 ? 'text-[var(--sa-warning)]' : 'text-[var(--sa-accent-text)]', onClick: () => onNavigate('report_gst') },
                         { label: 'Closing Stock Value', val: fmt(bs.closingStockPaise), cls: 'text-[var(--sa-text)]', onClick: () => onNavigate('report_stock_summary') },
+                        { label: 'Working Capital', val: fmt(ratios.workingCapitalPaise), cls: ratios.workingCapitalPaise >= 0 ? 'text-[var(--sa-text)]' : 'text-[var(--sa-danger)]', onClick: () => onNavigate('report_ratio') },
                         { label: 'Gross Profit Margin', val: `${ratios.grossProfitMargin.toFixed(1)}%`, cls: 'text-[var(--sa-text)]', onClick: () => onNavigate('report_ratio') },
                         { label: 'Net Profit Margin', val: `${ratios.netProfitMargin.toFixed(1)}%`, cls: pnl.netProfit >= 0 ? 'text-[var(--sa-success)]' : 'text-[var(--sa-danger)]', onClick: () => onNavigate('report_ratio') },
                         { label: 'Current Ratio', val: `${ratios.currentRatio.toFixed(2)} : 1`, cls: 'text-[var(--sa-text)]', onClick: () => onNavigate('report_ratio') },
                         { label: 'Quick Ratio', val: `${ratios.quickRatio.toFixed(2)} : 1`, cls: 'text-[var(--sa-text)]', onClick: () => onNavigate('report_ratio') },
+                        { label: 'Debt / Equity', val: `${ratios.debtEquityRatio.toFixed(2)} : 1`, cls: 'text-[var(--sa-text)]', onClick: () => onNavigate('report_ratio') },
                       ].map((item) => (
-                        <button key={item.label} type="button" onClick={item.onClick} className="w-full px-3 py-1 flex items-center justify-between text-left hover:bg-[var(--sa-select-bg)] cursor-pointer gap-2">
+                        <button key={item.label} type="button" onClick={item.onClick} className="w-full px-3 py-1.5 flex items-center justify-between text-left hover:bg-[var(--sa-select-bg)] cursor-pointer gap-2">
                           <span className="text-[var(--sa-text-secondary)] font-medium truncate">{item.label}</span>
                           <span className={`font-mono font-bold tabular-nums shrink-0 ${item.cls}`}>{item.val}</span>
                         </button>
@@ -1059,49 +1095,77 @@ export function DashboardScreen({
                     </div>
                   </section>
 
-                  <section className="sa-card overflow-hidden shrink-0">
-                    <div className="sa-section-head !py-1.5 !px-3">
-                      <span>Stock Alerts</span>
+                  <section className="sa-card overflow-hidden flex flex-col flex-[0.9] min-h-0">
+                    <div className="sa-section-head !py-1.5 !px-3 shrink-0">
+                      <span>{lowStockAlerts.length > 0 ? `Stock Alerts (${lowStockAlerts.length})` : 'Top Stock Items'}</span>
                       <button type="button" onClick={() => onNavigate('report_stock_summary')} className="text-[11.5px] font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer no-print normal-case tracking-normal">
                         Summary ›
                       </button>
                     </div>
-                    {lowStockAlerts.length === 0 ? (
-                      <div className="px-3 py-2 text-[12px] text-[var(--sa-muted)]">All {stockRows.length} tracked stock items are healthy.</div>
-                    ) : (
-                      <div className="divide-y divide-[var(--sa-border)] text-[12px]">
-                        {lowStockAlerts.slice(0, 3).map((s) => (
-                          <button key={s.item.id} type="button" onClick={() => onNavigate('report_stock_ledger', { reportTab: s.item.id })} className="w-full px-3 py-1 flex items-center justify-between text-left hover:bg-[var(--sa-select-bg)] cursor-pointer gap-2">
+                    <div className="divide-y divide-[var(--sa-border)] text-[12px] flex-1 min-h-0 overflow-y-auto">
+                      {lowStockAlerts.length > 0 ? (
+                        lowStockAlerts.slice(0, 6).map((s) => (
+                          <button key={s.item.id} type="button" onClick={() => onNavigate('report_stock_ledger', { reportTab: s.item.id })} className="w-full px-3 py-1.5 flex items-center justify-between text-left hover:bg-[var(--sa-select-bg)] cursor-pointer gap-2">
                             <span className="truncate font-medium">{s.item.name}</span>
                             <span className="font-mono font-bold tabular-nums text-[var(--sa-warning)] shrink-0">{s.closingQty} {s.item.unitSymbol}</span>
                           </button>
-                        ))}
-                      </div>
-                    )}
+                        ))
+                      ) : topStockItems.length > 0 ? (
+                        topStockItems.map((s) => (
+                          <button key={s.item.id} type="button" onClick={() => onNavigate('report_stock_ledger', { reportTab: s.item.id })} className="w-full px-3 py-1.5 flex items-center justify-between text-left hover:bg-[var(--sa-select-bg)] cursor-pointer gap-2">
+                            <span className="truncate font-medium">{s.item.name}</span>
+                            <span className="font-mono font-bold tabular-nums text-[var(--sa-text)] shrink-0">{fmt(s.closingValuePaise)}</span>
+                          </button>
+                        ))
+                      ) : (
+                        <div className="px-3 py-4 text-[12px] text-[var(--sa-muted)] text-center">No stock items configured yet.</div>
+                      )}
+                    </div>
                   </section>
 
-                  <section className="sa-card overflow-hidden flex flex-col flex-1 min-h-0 no-print">
+                  <section className="sa-card overflow-hidden flex flex-col flex-[1.1] min-h-0 no-print">
                     <div className="sa-section-head !py-1.5 !px-3 shrink-0">
-                      <span>Recent Reports</span>
+                      <span>Recent Reports &amp; Quick Access</span>
                       <button type="button" onClick={() => onNavigate('reports_hub')} className="text-[11.5px] font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer normal-case tracking-normal">
                         All ›
                       </button>
                     </div>
                     <div className="divide-y divide-[var(--sa-border)] text-[12px] flex-1 min-h-0 overflow-y-auto">
-                      {(recentReports.length > 0
-                        ? recentReports.slice(0, 4)
+                      {(recentReports.length >= 6
+                        ? recentReports.slice(0, 8)
                         : [
-                            { title: 'Trial Balance', screen: 'report_trial_balance' as ScreenId },
-                            { title: 'Profit & Loss Statement', screen: 'report_pnl' as ScreenId },
-                            { title: 'Balance Sheet', screen: 'report_balance_sheet' as ScreenId },
-                            { title: 'Transaction Day Book', screen: 'day_book' as ScreenId },
-                          ]
+                            ...recentReports,
+                            ...[
+                              { title: 'Trial Balance', screen: 'report_trial_balance' as ScreenId },
+                              { title: 'Profit & Loss Statement', screen: 'report_pnl' as ScreenId },
+                              { title: 'Balance Sheet', screen: 'report_balance_sheet' as ScreenId },
+                              { title: 'Transaction Day Book', screen: 'day_book' as ScreenId },
+                              { title: 'GSTR-3B / GSTR-1 Summary', screen: 'report_gst' as ScreenId },
+                              { title: 'Outstanding Ageing', screen: 'report_outstanding' as ScreenId },
+                              { title: 'Stock Summary', screen: 'report_stock_summary' as ScreenId },
+                              { title: 'Exception Reports & Audit', screen: 'exception_audit' as ScreenId },
+                            ].filter((d) => !recentReports.some((r) => r.screen === d.screen)),
+                          ].slice(0, 8)
                       ).map((rep) => (
                         <button key={rep.screen} type="button" onClick={() => onNavigate(rep.screen)} className="w-full px-3 py-1.5 flex items-center justify-between text-left hover:bg-[var(--sa-select-bg)] cursor-pointer gap-2">
                           <span className="font-semibold truncate">{rep.title}</span>
                           <span className="font-mono text-[10.5px] text-[var(--sa-muted)] shrink-0">Open</span>
                         </button>
                       ))}
+                    </div>
+                    <div className="mt-auto p-2 border-t border-[var(--sa-border)] bg-[var(--sa-surface-alt)] grid grid-cols-2 gap-1.5 shrink-0">
+                      <button type="button" onClick={() => onNavigate('statutory_utilities')} className="px-2 py-1 rounded-[2px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface)] hover:bg-[var(--sa-select-bg)] text-[11px] font-semibold text-left truncate cursor-pointer">
+                        GSTR-9 / CMP-08
+                      </button>
+                      <button type="button" onClick={() => onNavigate('statutory_utilities')} className="px-2 py-1 rounded-[2px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface)] hover:bg-[var(--sa-select-bg)] text-[11px] font-semibold text-left truncate cursor-pointer">
+                        PF ECR / Form 16
+                      </button>
+                      <button type="button" onClick={() => onNavigate('advanced_inventory')} className="px-2 py-1 rounded-[2px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface)] hover:bg-[var(--sa-select-bg)] text-[11px] font-semibold text-left truncate cursor-pointer">
+                        Stock Ageing / SO-PO
+                      </button>
+                      <button type="button" onClick={() => onNavigate('power_reports')} className="px-2 py-1 rounded-[2px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface)] hover:bg-[var(--sa-select-bg)] text-[11px] font-semibold text-left truncate cursor-pointer">
+                        Scenario / Group Co.
+                      </button>
                     </div>
                   </section>
                 </div>

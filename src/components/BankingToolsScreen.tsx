@@ -1,18 +1,22 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   CalendarClock,
   CheckCircle2,
   FileSpreadsheet,
+  Mail,
+  MessageCircle,
   Plus,
   Printer,
   RotateCcw,
   Save,
   Search,
+  Trash2,
   X,
 } from 'lucide-react';
 import type { Company, CompanyDataset, Voucher } from '../types/accounting';
-import { exportRowsToExcel } from '../utils/exportUtils';
+import { exportRowsToExcel, printElementHtml } from '../utils/exportUtils';
+import { buildMailtoUrl, buildWhatsAppUrl } from '../utils/partyCashflow';
 import {
   CHEQUE_PRESETS,
   dateToDigitsDDMMYYYY,
@@ -45,7 +49,23 @@ export function BankingToolsScreen({
   onBack,
 }: BankingToolsScreenProps) {
   const todayIso = new Date().toISOString().slice(0, 10);
-  const [tab, setTab] = useState<'cheque_print' | 'pdc_register'>('cheque_print');
+  const [tab, setTab] = useState<'cheque_print' | 'pdc_register' | 'deposit_slip' | 'payment_advice'>('cheque_print');
+  const depositSlipRef = useRef<HTMLDivElement>(null);
+  const adviceRef = useRef<HTMLDivElement>(null);
+
+  // Deposit Slip state
+  const [slipDate, setSlipDate] = useState(todayIso);
+  const [slipAccountNo, setSlipAccountNo] = useState('');
+  const [slipBranch, setSlipBranch] = useState('');
+  const [slipSelectedIds, setSlipSelectedIds] = useState<string[]>([]);
+  const [slipManualLines, setSlipManualLines] = useState<
+    Array<{ id: string; chequeNo: string; chequeDate: string; partyName: string; bankBranch: string; amount: string }>
+  >([]);
+
+  // Payment Advice state
+  const [adviceVoucherId, setAdviceVoucherId] = useState('');
+  const [adviceMode, setAdviceMode] = useState('NEFT / RTGS');
+  const [adviceUtrNo, setAdviceUtrNo] = useState('');
 
   const bankLedgers = useMemo(() => getBankLedgers(dataset), [dataset]);
   const [selectedBankId, setSelectedBankId] = useState(bankLedgers[0]?.id || '');
@@ -366,6 +386,28 @@ export function BankingToolsScreen({
             }`}
           >
             PDC Register ({pdcRows.filter((r) => r.status !== 'cleared').length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('deposit_slip')}
+            className={`px-3 py-1 text-[12.5px] font-semibold rounded-[2px] cursor-pointer ${
+              tab === 'deposit_slip'
+                ? 'bg-[var(--sa-navy)] text-white'
+                : 'text-[var(--sa-muted)] hover:text-[var(--sa-text)]'
+            }`}
+          >
+            Deposit Slip
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('payment_advice')}
+            className={`px-3 py-1 text-[12.5px] font-semibold rounded-[2px] cursor-pointer ${
+              tab === 'payment_advice'
+                ? 'bg-[var(--sa-navy)] text-white'
+                : 'text-[var(--sa-muted)] hover:text-[var(--sa-text)]'
+            }`}
+          >
+            Payment Advice
           </button>
         </div>
       </div>
@@ -982,6 +1024,418 @@ export function BankingToolsScreen({
           </div>
         </div>
       )}
+
+      {/* TAB 3: BANK DEPOSIT SLIP */}
+      {tab === 'deposit_slip' && (() => {
+        const activeBank = bankLedgers.find((b) => b.id === selectedBankId) || bankLedgers[0];
+        const sym = company.currencySymbol || '₹';
+        const fmt = (p: number) => formatMoney(p, { symbol: sym, decimals: company.decimalPlaces ?? 2, showZero: true });
+        const receiptVouchers = dataset.vouchers
+          .filter(
+            (v) =>
+              !v.isCancelled &&
+              v.voucherType === 'Receipt' &&
+              (!activeBank || v.entries.some((e) => e.ledgerId === activeBank.id && e.drCr === 'Dr'))
+          )
+          .slice(0, 30);
+
+        const selectedFromBooks = receiptVouchers
+          .filter((v) => slipSelectedIds.includes(v.id))
+          .map((v) => {
+            const bankEntry = v.entries.find((e) => e.ledgerId === activeBank?.id);
+            return {
+              chequeNo: bankEntry?.chequeNo || v.referenceNo || v.voucherNo,
+              chequeDate: bankEntry?.chequeDate || v.date,
+              partyName: v.partyLedgerName || v.entries.find((e) => e.drCr === 'Cr')?.ledgerName || 'Party',
+              bankBranch: '',
+              amountPaise: bankEntry?.amountPaise || v.totalDebitPaise || 0,
+            };
+          });
+
+        const manualMapped = slipManualLines
+          .map((m) => ({
+            chequeNo: m.chequeNo || 'CASH',
+            chequeDate: m.chequeDate,
+            partyName: m.partyName || 'Cash / Deposit',
+            bankBranch: m.bankBranch,
+            amountPaise: toMinor(m.amount),
+          }))
+          .filter((m) => m.amountPaise > 0);
+
+        const slipLines = [...selectedFromBooks, ...manualMapped];
+        const totalPaise = slipLines.reduce((s, l) => s + l.amountPaise, 0);
+
+        const renderSlipCopy = (copyLabel: string) => (
+          <div className="border-2 border-[#0f1f35] rounded-[3px] p-4 bg-white text-slate-900">
+            <div className="flex items-start justify-between border-b-2 border-[#0f1f35] pb-2 mb-2.5 gap-3">
+              <div>
+                <div className="text-[15px] font-extrabold text-[#0f1f35]">
+                  {activeBank?.name || 'BANK'} — DEPOSIT SLIP
+                </div>
+                <div className="text-[11px] text-slate-600 mt-0.5">
+                  Branch: {slipBranch || 'Main Branch'} · A/c No: <strong>{slipAccountNo || '—'}</strong>
+                </div>
+              </div>
+              <div className="text-right shrink-0">
+                <div className="text-[10px] font-bold uppercase px-2 py-0.5 border border-[#0f1f35] inline-block">
+                  {copyLabel}
+                </div>
+                <div className="text-[11px] font-mono mt-1">
+                  Date: <strong>{formatDateDisplay(slipDate)}</strong>
+                </div>
+              </div>
+            </div>
+            <div className="text-[11.5px] mb-2">
+              <strong>Account Holder:</strong> {company.name}
+              {company.address ? ` · ${company.address}` : ''}
+            </div>
+            <table className="w-full border-collapse text-[11.5px]">
+              <thead>
+                <tr className="bg-slate-100">
+                  <th className="border border-slate-400 px-2 py-1 text-center w-8">#</th>
+                  <th className="border border-slate-400 px-2 py-1 text-left">Cheque / Ref</th>
+                  <th className="border border-slate-400 px-2 py-1 text-left">Chq Date</th>
+                  <th className="border border-slate-400 px-2 py-1 text-left">Drawer / Party</th>
+                  <th className="border border-slate-400 px-2 py-1 text-left">Bank / Branch</th>
+                  <th className="border border-slate-400 px-2 py-1 text-right">Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {slipLines.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="border border-slate-300 px-2 py-4 text-center text-slate-400">
+                      Select receipt cheques or add a manual cash/cheque row on the left.
+                    </td>
+                  </tr>
+                ) : (
+                  slipLines.map((l, idx) => (
+                    <tr key={idx}>
+                      <td className="border border-slate-300 px-2 py-1 text-center">{idx + 1}</td>
+                      <td className="border border-slate-300 px-2 py-1 font-mono font-bold">{l.chequeNo}</td>
+                      <td className="border border-slate-300 px-2 py-1 font-mono">{formatDateDisplay(l.chequeDate)}</td>
+                      <td className="border border-slate-300 px-2 py-1">{l.partyName}</td>
+                      <td className="border border-slate-300 px-2 py-1 text-slate-600">{l.bankBranch || '—'}</td>
+                      <td className="border border-slate-300 px-2 py-1 text-right font-mono font-bold">{fmt(l.amountPaise)}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+              <tfoot>
+                <tr className="bg-slate-50">
+                  <td colSpan={5} className="border border-slate-400 px-2 py-1.5 text-right font-bold">
+                    Total ({slipLines.length} instrument{slipLines.length === 1 ? '' : 's'})
+                  </td>
+                  <td className="border border-slate-400 px-2 py-1.5 text-right font-mono font-extrabold text-[13px]">
+                    {fmt(totalPaise)}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+            <div className="mt-2 text-[11px]">
+              <strong>In Words:</strong> {numberToWordsINR(totalPaise)}
+            </div>
+            <div className="mt-7 flex justify-between text-[10.5px] text-slate-600">
+              <span>Deposited By (Sign &amp; Mobile)</span>
+              <span>Cashier / Bank Stamp</span>
+            </div>
+          </div>
+        );
+
+        return (
+          <div className="grid grid-cols-1 xl:grid-cols-[360px_minmax(0,1fr)] gap-3">
+            <div className="space-y-3">
+              <div className="sa-card p-3.5 space-y-2.5">
+                <div className="text-[13px] font-bold">Slip Details</div>
+                <div>
+                  <label className="text-[11px] font-semibold text-[var(--sa-muted)]">Deposit Bank</label>
+                  <select className="sa-input w-full mt-0.5" value={selectedBankId} onChange={(e) => setSelectedBankId(e.target.value)}>
+                    {bankLedgers.map((b) => (
+                      <option key={b.id} value={b.id}>{b.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[11px] font-semibold text-[var(--sa-muted)]">Slip Date</label>
+                    <input type="date" className="sa-input w-full mt-0.5 font-mono" value={slipDate} onChange={(e) => setSlipDate(e.target.value)} />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold text-[var(--sa-muted)]">A/c No</label>
+                    <input className="sa-input w-full mt-0.5 font-mono" placeholder="e.g. 502000..." value={slipAccountNo} onChange={(e) => setSlipAccountNo(e.target.value)} />
+                  </div>
+                </div>
+                <div>
+                  <label className="text-[11px] font-semibold text-[var(--sa-muted)]">Branch Name</label>
+                  <input className="sa-input w-full mt-0.5" placeholder="e.g. Ring Road Branch" value={slipBranch} onChange={(e) => setSlipBranch(e.target.value)} />
+                </div>
+                <button
+                  type="button"
+                  disabled={slipLines.length === 0}
+                  onClick={() => printElementHtml(depositSlipRef.current, `Deposit Slip - ${activeBank?.name || 'Bank'}`)}
+                  className="sa-btn-primary w-full inline-flex items-center justify-center gap-1.5"
+                >
+                  <Printer className="w-4 h-4" />
+                  Print Dual-Copy Deposit Slip
+                </button>
+              </div>
+
+              <div className="sa-card overflow-hidden">
+                <div className="sa-section-head">
+                  <span>Pick Receipts from Books</span>
+                  <span className="font-mono text-[11px]">{slipSelectedIds.length} picked</span>
+                </div>
+                <div className="max-h-52 overflow-y-auto divide-y divide-[var(--sa-border)] text-[12px]">
+                  {receiptVouchers.length === 0 ? (
+                    <div className="p-3 text-[var(--sa-muted)]">No Receipt vouchers for this bank yet.</div>
+                  ) : (
+                    receiptVouchers.map((v) => {
+                      const checked = slipSelectedIds.includes(v.id);
+                      return (
+                        <label key={v.id} className="px-3 py-2 flex items-center justify-between gap-2 cursor-pointer hover:bg-[var(--sa-surface-hover)]">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) =>
+                                setSlipSelectedIds((prev) =>
+                                  e.target.checked ? [...prev, v.id] : prev.filter((id) => id !== v.id)
+                                )
+                              }
+                            />
+                            <div className="min-w-0">
+                              <div className="font-semibold truncate">{v.partyLedgerName || v.voucherNo}</div>
+                              <div className="text-[10.5px] font-mono text-[var(--sa-muted)]">{formatDateDisplay(v.date)} · #{v.voucherNo}</div>
+                            </div>
+                          </div>
+                          <span className="font-mono font-bold shrink-0">{fmt(v.totalDebitPaise)}</span>
+                        </label>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+
+              <div className="sa-card p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[12px] font-bold">Manual Cheque / Cash Row</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSlipManualLines((prev) => [
+                        ...prev,
+                        { id: `${Date.now()}`, chequeNo: '', chequeDate: slipDate, partyName: '', bankBranch: '', amount: '' },
+                      ])
+                    }
+                    className="sa-btn text-[11px] py-0.5 px-2 inline-flex items-center gap-1"
+                  >
+                    <Plus className="w-3 h-3" /> Add
+                  </button>
+                </div>
+                {slipManualLines.map((m) => (
+                  <div key={m.id} className="grid grid-cols-2 gap-1.5 border-t border-[var(--sa-border)] pt-2">
+                    <input className="sa-input text-[11.5px] font-mono" placeholder="Chq No / CASH" value={m.chequeNo} onChange={(e) => setSlipManualLines((prev) => prev.map((r) => (r.id === m.id ? { ...r, chequeNo: e.target.value } : r)))} />
+                    <input className="sa-input text-[11.5px] font-mono text-right" placeholder="Amount" type="number" value={m.amount} onChange={(e) => setSlipManualLines((prev) => prev.map((r) => (r.id === m.id ? { ...r, amount: e.target.value } : r)))} />
+                    <input className="sa-input text-[11.5px]" placeholder="Party / Drawer" value={m.partyName} onChange={(e) => setSlipManualLines((prev) => prev.map((r) => (r.id === m.id ? { ...r, partyName: e.target.value } : r)))} />
+                    <div className="flex gap-1">
+                      <input className="sa-input text-[11.5px] w-full" placeholder="Bank" value={m.bankBranch} onChange={(e) => setSlipManualLines((prev) => prev.map((r) => (r.id === m.id ? { ...r, bankBranch: e.target.value } : r)))} />
+                      <button type="button" onClick={() => setSlipManualLines((prev) => prev.filter((r) => r.id !== m.id))} className="sa-btn px-1.5 text-red-600"><Trash2 className="w-3.5 h-3.5" /></button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="sa-card p-4 overflow-auto">
+              <div ref={depositSlipRef} className="space-y-4 max-w-3xl mx-auto">
+                {renderSlipCopy('Bank Copy')}
+                <div className="border-t border-dashed border-slate-400 text-center text-[10px] text-slate-400 pt-1">
+                  — Cut Here —
+                </div>
+                {renderSlipCopy('Customer Counterfoil')}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* TAB 4: SUPPLIER PAYMENT ADVICE */}
+      {tab === 'payment_advice' && (() => {
+        const sym = company.currencySymbol || '₹';
+        const fmt = (p: number) => formatMoney(p, { symbol: sym, decimals: company.decimalPlaces ?? 2, showZero: true });
+        const payments = dataset.vouchers
+          .filter((v) => !v.isCancelled && v.voucherType === 'Payment')
+          .sort((a, b) => b.date.localeCompare(a.date));
+        const selectedVch = payments.find((v) => v.id === adviceVoucherId) || payments[0];
+        const partyLines = selectedVch ? selectedVch.entries.filter((e) => e.drCr === 'Dr') : [];
+        const crEntry = selectedVch?.entries.find((e) => e.drCr === 'Cr');
+        const supplierLedger = selectedVch
+          ? dataset.ledgers.find((l) => l.id === (selectedVch.partyLedgerId || partyLines[0]?.ledgerId))
+          : undefined;
+        const utrDisplay = adviceUtrNo || crEntry?.chequeNo || selectedVch?.referenceNo || '—';
+        const shareText = selectedVch
+          ? `Payment Advice from ${company.name}\nPaid To: ${supplierLedger?.name || selectedVch.partyLedgerName || ''}\nAmount: ${fmt(selectedVch.totalDebitPaise)}\nDate: ${formatDateDisplay(selectedVch.date)}\nMode: ${adviceMode} · Ref/UTR: ${utrDisplay}\nVoucher #: ${selectedVch.voucherNo}`
+          : '';
+        const phone = (supplierLedger?.mobile || '').replace(/\D/g, '');
+
+        return (
+          <div className="grid grid-cols-1 xl:grid-cols-[340px_minmax(0,1fr)] gap-3">
+            <div className="sa-card p-3.5 space-y-2.5 h-fit">
+              <div className="text-[13px] font-bold">Select Payment Voucher</div>
+              <select
+                className="sa-input w-full"
+                value={selectedVch?.id || ''}
+                onChange={(e) => setAdviceVoucherId(e.target.value)}
+              >
+                {payments.length === 0 && <option value="">No Payment vouchers found</option>}
+                {payments.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    #{v.voucherNo} · {v.partyLedgerName || v.entries[0]?.ledgerName || 'Payment'} ({fmt(v.totalDebitPaise)})
+                  </option>
+                ))}
+              </select>
+              <div>
+                <label className="text-[11px] font-semibold text-[var(--sa-muted)]">Payment Mode</label>
+                <select className="sa-input w-full mt-0.5" value={adviceMode} onChange={(e) => setAdviceMode(e.target.value)}>
+                  <option value="NEFT / RTGS">NEFT / RTGS</option>
+                  <option value="IMPS / UPI">IMPS / UPI</option>
+                  <option value="Cheque">Cheque</option>
+                  <option value="Cash">Cash</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-[11px] font-semibold text-[var(--sa-muted)]">UTR / Cheque No (Override)</label>
+                <input
+                  className="sa-input w-full mt-0.5 font-mono"
+                  placeholder={crEntry?.chequeNo || 'Optional UTR / Cheque #'}
+                  value={adviceUtrNo}
+                  onChange={(e) => setAdviceUtrNo(e.target.value)}
+                />
+              </div>
+              <div className="pt-1 flex flex-col gap-2">
+                <button
+                  type="button"
+                  disabled={!selectedVch}
+                  onClick={() => printElementHtml(adviceRef.current, `Payment Advice - ${selectedVch?.voucherNo || ''}`)}
+                  className="sa-btn-primary w-full inline-flex items-center justify-center gap-1.5"
+                >
+                  <Printer className="w-4 h-4" />
+                  Print / Save PDF
+                </button>
+                {selectedVch && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <a
+                      href={buildWhatsAppUrl(phone, shareText)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="sa-btn inline-flex items-center justify-center gap-1.5 text-[12px]"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      WhatsApp
+                    </a>
+                    <a
+                      href={buildMailtoUrl(supplierLedger?.email || '', `Payment Advice #${selectedVch.voucherNo} - ${company.name}`, shareText)}
+                      className="sa-btn inline-flex items-center justify-center gap-1.5 text-[12px]"
+                    >
+                      <Mail className="w-3.5 h-3.5" />
+                      Email
+                    </a>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="sa-card p-4 overflow-auto">
+              {!selectedVch ? (
+                <div className="p-10 text-center text-[var(--sa-muted)]">
+                  Create a Payment voucher first to print a Supplier Payment Advice.
+                </div>
+              ) : (
+                <div ref={adviceRef} className="max-w-3xl mx-auto border-2 border-[#0f1f35] rounded-[3px] p-6 bg-white text-slate-900">
+                  <div className="flex items-start justify-between border-b-2 border-[#0f1f35] pb-3 mb-4 gap-3">
+                    <div>
+                      <div className="text-[19px] font-extrabold text-[#0f1f35]">{company.name}</div>
+                      <div className="text-[11.5px] text-slate-600 mt-0.5">
+                        {company.address}{company.city ? `, ${company.city}` : ''}{company.state ? ` — ${company.state}` : ''}
+                      </div>
+                      <div className="text-[11px] text-slate-600 mt-0.5">
+                        {company.gstin && <>GSTIN: <strong>{company.gstin}</strong></>}
+                        {company.phone && <> · Ph: {company.phone}</>}
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="text-[14px] font-extrabold tracking-wide text-teal-700">PAYMENT ADVICE</div>
+                      <div className="text-[11.5px] font-mono mt-1">Ref #: <strong>{selectedVch.voucherNo}</strong></div>
+                      <div className="text-[11.5px] font-mono">Date: <strong>{formatDateDisplay(selectedVch.date)}</strong></div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4 text-[12px]">
+                    <div className="bg-slate-50 border border-slate-300 rounded-[3px] p-2.5">
+                      <div className="text-[10px] font-bold uppercase text-slate-500 mb-1">Paid To (Supplier)</div>
+                      <div className="font-extrabold text-[13.5px]">{supplierLedger?.name || selectedVch.partyLedgerName || partyLines[0]?.ledgerName}</div>
+                      {supplierLedger?.address && <div className="text-slate-600">{supplierLedger.address}</div>}
+                      {supplierLedger?.gstin && <div className="font-mono text-slate-600">GSTIN: {supplierLedger.gstin}</div>}
+                    </div>
+                    <div className="bg-slate-50 border border-slate-300 rounded-[3px] p-2.5">
+                      <div className="text-[10px] font-bold uppercase text-slate-500 mb-1">Payment Details</div>
+                      <div><strong>From Bank:</strong> {crEntry?.ledgerName || 'Bank / Cash'}</div>
+                      <div><strong>Mode:</strong> {adviceMode}</div>
+                      <div><strong>UTR / Chq #:</strong> <span className="font-mono font-bold">{utrDisplay}</span></div>
+                    </div>
+                  </div>
+
+                  <table className="w-full border-collapse text-[12px]">
+                    <thead>
+                      <tr className="bg-[#0f1f35] text-white">
+                        <th className="px-2.5 py-2 text-left w-8">#</th>
+                        <th className="px-2.5 py-2 text-left">Particulars</th>
+                        <th className="px-2.5 py-2 text-left">Ref Type</th>
+                        <th className="px-2.5 py-2 text-left">Bill Ref</th>
+                        <th className="px-2.5 py-2 text-right">Amount ({sym})</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {partyLines.map((e, i) => (
+                        <tr key={i}>
+                          <td className="border-b border-slate-300 px-2.5 py-2">{i + 1}</td>
+                          <td className="border-b border-slate-300 px-2.5 py-2 font-semibold">{e.ledgerName}</td>
+                          <td className="border-b border-slate-300 px-2.5 py-2 text-slate-600">{e.billRefType || 'On Account'}</td>
+                          <td className="border-b border-slate-300 px-2.5 py-2 font-mono font-bold">{e.billRefName || '—'}</td>
+                          <td className="border-b border-slate-300 px-2.5 py-2 text-right font-mono font-bold">{fmt(e.amountPaise)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot>
+                      <tr className="bg-slate-100">
+                        <td colSpan={4} className="px-2.5 py-2 text-right font-bold">Total Payment Released</td>
+                        <td className="px-2.5 py-2 text-right font-mono font-extrabold text-[14px] text-[#0f1f35]">
+                          {fmt(selectedVch.totalDebitPaise)}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+
+                  <div className="mt-2.5 text-[11.5px]">
+                    <strong>Amount in Words:</strong> {numberToWordsINR(selectedVch.totalDebitPaise)}
+                  </div>
+                  {selectedVch.narration && (
+                    <div className="mt-1.5 text-[11.5px] text-slate-600">
+                      <strong>Remarks:</strong> {selectedVch.narration}
+                    </div>
+                  )}
+
+                  <div className="mt-9 flex justify-between items-end text-[11px] text-slate-600">
+                    <span>Computer-generated Payment Advice. Please acknowledge receipt.</span>
+                    <div className="text-center border-t border-slate-800 pt-1 min-w-[150px] font-bold text-slate-900">
+                      Authorized Signatory
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

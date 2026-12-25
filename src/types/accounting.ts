@@ -296,6 +296,10 @@ export interface UnitOfMeasure extends BaseRecord {
   symbol: string;
   formalName: string;
   decimalPlaces: number;
+  unitKind?: 'inventory' | 'payroll';
+  compoundFirst?: string;
+  compoundBase?: string;
+  compoundRatio?: number;
 }
 
 export interface Godown extends BaseRecord {
@@ -381,39 +385,116 @@ export interface PriceList extends BaseRecord {
   slabs?: PriceListSlab[];
 }
 
+export type PayHeadType =
+  | 'Earnings'
+  | 'Deductions'
+  | 'Statutory'
+  | 'Employer'
+  | 'EmployerOther'
+  | 'Bonus'
+  | 'Gratuity'
+  | 'LoansAndAdvances'
+  | 'Reimbursements';
+
+export type PayHeadCalcType =
+  | 'Flat'
+  | 'PercentOfBasic'
+  | 'PercentOfBasicDA'
+  | 'PercentOfGross'
+  | 'Attendance'
+  | 'Production'
+  | 'UserDefined';
+
+export interface PayHeadSlab {
+  effectiveFrom: string;
+  greaterThan: number;
+  upto: number;
+  slabType: 'Percentage' | 'Value';
+  value: number;
+}
+
+export interface EmployeePayHeadLine {
+  payHeadId: string;
+  payHeadName: string;
+  payslipName?: string;
+  type: PayHeadType;
+  calculationType: PayHeadCalcType;
+  rateOrAmount: number;
+  attendanceTypeName?: string;
+  affectNetSalary?: boolean;
+  roundingMethod?: 'Not Applicable' | 'Normal Rounding' | 'Upward Rounding' | 'Downward Rounding';
+  roundingLimit?: number;
+  slabs?: PayHeadSlab[];
+}
+
 export interface Employee extends BaseRecord {
   name: string;
   code: string;
+  categoryName?: string;
   groupName: string;
   designation: string;
   dateOfJoining: string;
+  location?: string;
+  gender?: string;
   pan?: string;
+  aadhaar?: string;
   uan?: string;
   esiNo?: string;
   bankAccountNo?: string;
+  ifscCode?: string;
   basicSalaryPaise: number;
+  daPaise?: number;
   hraPaise: number;
   allowancesPaise: number;
   pfRate: number;
   esiRate: number;
   ptPaise: number;
   tdsPaise: number;
+  salaryStructure?: EmployeePayHeadLine[];
 }
 
 export interface PayHead extends BaseRecord {
   name: string;
-  type: 'Earnings' | 'Deductions' | 'Statutory';
-  calculationType: 'Flat' | 'PercentOfBasic' | 'Attendance';
+  alias?: string;
+  type: PayHeadType;
+  incomeType?: 'Fixed' | 'Variable';
+  underGroupId?: string;
+  underGroupName?: string;
+  affectNetSalary?: boolean;
+  payslipName?: string;
+  useForGratuity?: boolean;
+  incomeTaxDetails?: {
+    enabled: boolean;
+    taxability?: string;
+    exemptionLimit?: number;
+  };
+  calculationType: PayHeadCalcType;
   defaultValue: number;
+  attendanceTypeName?: string;
+  calculationPeriod?: 'Days' | 'Fortnights' | 'Months' | 'Weeks';
+  perDayBasis?: 'CalendarPeriod' | 'UserDefined';
+  computeOn?:
+    | 'OnSpecifiedFormula'
+    | 'OnCurrentEarningsTotal'
+    | 'OnCurrentDeductionsTotal'
+    | 'OnCurrentSubTotal';
+  formulaPayHeadNames?: string[];
+  slabs?: PayHeadSlab[];
+  roundingMethod?: 'Not Applicable' | 'Normal Rounding' | 'Upward Rounding' | 'Downward Rounding';
+  roundingLimit?: number;
+  openingBalancePaise?: number;
+  openingBalanceType?: 'Dr' | 'Cr';
 }
 
 export interface PayrollCategory extends BaseRecord {
   name: string;
+  kind?: 'category' | 'group';
+  parentCategory?: string;
 }
 
 export interface AttendanceType extends BaseRecord {
   name: string;
-  type: 'Present' | 'Leave with Pay' | 'Leave without Pay' | 'Overtime';
+  type: 'Present' | 'Leave with Pay' | 'Leave without Pay' | 'Overtime' | 'Production';
   unit?: string;
 }
 
@@ -427,9 +508,12 @@ export interface PayrollRecord extends BaseRecord {
   totalDays: number;
   overtimeHours: number;
   basicPaise: number;
+  daPaise?: number;
   hraPaise: number;
   allowancesPaise: number;
   overtimePaise: number;
+  bonusPaise?: number;
+  productionPayPaise?: number;
   grossPaise: number;
   pfPaise: number;
   esiPaise: number;
@@ -437,6 +521,10 @@ export interface PayrollRecord extends BaseRecord {
   tdsPaise: number;
   otherDeductionPaise: number;
   netPayPaise: number;
+  payHeadLines?: { name: string; type: PayHeadType; amountPaise: number }[];
+  paidVoucherNo?: string;
+  paidDate?: string;
+  paidBankLedgerName?: string;
 }
 
 export interface TdsSection extends BaseRecord {
@@ -562,5 +650,9 @@ export type ScreenId =
   | 'import_export'
   | 'backup_restore'
   | 'audit_logs'
+  | 'exception_audit'
+  | 'advanced_inventory'
+  | 'power_reports'
+  | 'statutory_utilities'
   | 'reports_hub'
   | 'settings';

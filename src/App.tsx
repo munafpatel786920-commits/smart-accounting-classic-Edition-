@@ -108,12 +108,17 @@ import { PartyCashflowScreen } from './components/PartyCashflowScreen';
 import { BankingToolsScreen } from './components/BankingToolsScreen';
 import { InventoryAssetsScreen } from './components/InventoryAssetsScreen';
 import { AutomationToolsScreen } from './components/AutomationToolsScreen';
+import { ExceptionAuditScreen } from './components/ExceptionAuditScreen';
+import { AdvancedInventoryScreen } from './components/AdvancedInventoryScreen';
+import { PowerReportsScreen } from './components/PowerReportsScreen';
+import { StatutoryUtilitiesScreen } from './components/StatutoryUtilitiesScreen';
+import { TallyPayrollScreen } from './components/TallyPayrollScreen';
+import { recordVoucherEditLog, type EditLogAction } from './utils/editLogStore';
 import {
   AuditLogScreen,
   BackupRestoreScreen,
   BankReconciliationScreen,
   ImportExportScreen,
-  PayrollEntryScreen,
 } from './components/OperationalModules';
 import {
   ChangeDateModal,
@@ -233,6 +238,10 @@ function computeTabTitle(screen: ScreenId, opts?: NavOptions): string {
     import_export: 'Import / Export',
     backup_restore: 'Backup & Restore',
     audit_logs: 'Audit Trail',
+    exception_audit: 'Exception Reports & Audit Control',
+    advanced_inventory: 'Advanced Inventory & Orders',
+    power_reports: 'Scenario, Confirmation & Group Co.',
+    statutory_utilities: 'Statutory Returns & Attachments',
     settings: 'Settings',
   };
   return map[screen] || 'Workspace';
@@ -307,6 +316,7 @@ function getSectionForScreen(screen: ScreenId, opts?: NavOptions): WorkspaceSect
     screen === 'import_export' ||
     screen === 'backup_restore' ||
     screen === 'audit_logs' ||
+    screen === 'exception_audit' ||
     screen === 'settings'
   ) {
     return 'tools';
@@ -1453,28 +1463,76 @@ function AccountingApp() {
         existingIds.add(entry.ledgerId);
       }
     }
+    const beforeVoucher = safePayload.id
+      ? dataset.vouchers.find((v) => v.id === safePayload.id) || null
+      : null;
+    const logUserName =
+      licenseSession?.user.customerName ||
+      user?.displayName ||
+      user?.email ||
+      (isFreeWorkspace ? 'Free Workspace' : 'User');
+    const logUserEmail = user?.email || licenseSession?.user.contactEmail || '';
+    const emitEditLog = (savedVch: Voucher) => {
+      let action: EditLogAction = beforeVoucher ? 'ALTER' : 'CREATE';
+      if (beforeVoucher && !beforeVoucher.isCancelled && savedVch.isCancelled) {
+        action = 'CANCEL';
+      } else if (beforeVoucher && beforeVoucher.isCancelled && !savedVch.isCancelled) {
+        action = 'RESTORE';
+      }
+      recordVoucherEditLog({
+        companyId: activeCompany.id,
+        currencySymbol: activeCompany.currencySymbol,
+        action,
+        before: beforeVoucher,
+        after: savedVch,
+        userName: logUserName,
+        userEmail: logUserEmail,
+      });
+    };
+
     if (licenseSession) {
       const res = await saveLicensedVoucher(licenseSession.token, activeCompany.id, safePayload, autoCfg);
+      emitEditLog(res.saved);
       setDataset(res.dataset);
       return res.saved;
     }
     if (isFreeWorkspace) {
       const res = saveFreeVoucher(activeCompany.id, safePayload, autoCfg);
+      emitEditLog(res.saved);
       setDataset(res.dataset);
       return res.saved;
     }
     const saved = await saveVoucherAtomic(activeCompany.id, safePayload, autoCfg);
+    emitEditLog(saved);
     await refreshDataset(activeCompany.id);
     return saved;
   };
 
   const handleDeleteVoucher = async (v: Voucher) => {
     if (!activeCompany) return;
+    const logUserName =
+      licenseSession?.user.customerName ||
+      user?.displayName ||
+      user?.email ||
+      (isFreeWorkspace ? 'Free Workspace' : 'User');
+    const logUserEmail = user?.email || licenseSession?.user.contactEmail || '';
+    const logDelete = () =>
+      recordVoucherEditLog({
+        companyId: activeCompany.id,
+        currencySymbol: activeCompany.currencySymbol,
+        action: 'DELETE',
+        before: v,
+        after: null,
+        userName: logUserName,
+        userEmail: logUserEmail,
+      });
+
     if (licenseSession) {
       const nextDs = await deleteLicensedMaster(licenseSession.token, activeCompany.id, 'vouchers', v.id, {
         entityType: v.voucherType,
         summary: `Deleted ${v.voucherType} #${v.voucherNo}`,
       });
+      logDelete();
       setDataset(nextDs);
       showToast(`Deleted ${v.voucherType} #${v.voucherNo}.`);
       return;
@@ -1484,6 +1542,7 @@ function AccountingApp() {
         entityType: v.voucherType,
         summary: `Deleted ${v.voucherType} #${v.voucherNo}`,
       });
+      logDelete();
       setDataset(nextDs);
       showToast(`Deleted ${v.voucherType} #${v.voucherNo}.`);
       return;
@@ -1492,6 +1551,7 @@ function AccountingApp() {
       entityType: v.voucherType,
       summary: `Deleted ${v.voucherType} #${v.voucherNo}`,
     });
+    logDelete();
     await refreshDataset(activeCompany.id);
     showToast(`Deleted ${v.voucherType} #${v.voucherNo}.`);
   };
@@ -1525,7 +1585,10 @@ function AccountingApp() {
     const salPay = dataset.ledgers.find((l) => l.id === 'ldg_salary_payable');
     const pfPay = dataset.ledgers.find((l) => l.id === 'ldg_pf_payable');
     const tdsPay = dataset.ledgers.find((l) => l.id === 'ldg_tds_payable');
-    if (salExp && salPay) {
+    const existingAccrual = dataset.vouchers.some(
+      (v) => v.voucherType === 'Journal' && v.voucherNo === rec.voucherNo
+    );
+    if (salExp && salPay && !existingAccrual) {
       const entries = [
         { ledgerId: salExp.id, ledgerName: salExp.name, drCr: 'Dr' as const, amountPaise: rec.grossPaise },
         {
@@ -1541,6 +1604,12 @@ function AccountingApp() {
       if (tdsPay && rec.tdsPaise > 0) {
         entries.push({ ledgerId: tdsPay.id, ledgerName: tdsPay.name, drCr: 'Cr' as const, amountPaise: rec.tdsPaise });
       }
+      const dedParts: string[] = [];
+      if (rec.pfPaise > 0) dedParts.push(`PF ${(rec.pfPaise / 100).toFixed(2)}`);
+      if (rec.esiPaise > 0) dedParts.push(`ESI ${(rec.esiPaise / 100).toFixed(2)}`);
+      if (rec.ptPaise > 0) dedParts.push(`PT ${(rec.ptPaise / 100).toFixed(2)}`);
+      if (rec.tdsPaise > 0) dedParts.push(`TDS ${(rec.tdsPaise / 100).toFixed(2)}`);
+      if (rec.otherDeductionPaise > 0) dedParts.push(`Adv/Oth ${(rec.otherDeductionPaise / 100).toFixed(2)}`);
       const journalPayload = {
         voucherType: 'Journal' as const,
         voucherNo: rec.voucherNo,
@@ -1549,7 +1618,7 @@ function AccountingApp() {
         entries,
         totalDebitPaise: rec.grossPaise,
         totalCreditPaise: rec.grossPaise,
-        narration: `Monthly salary posted for ${rec.employeeName} (${rec.month})`,
+        narration: `Monthly salary posted for ${rec.employeeName} (${rec.month}) · Days ${rec.daysPresent}/${rec.totalDays}${dedParts.length ? ` · Ded: ${dedParts.join(', ')}` : ''} · Net ${(rec.netPayPaise / 100).toFixed(2)}`,
       };
       if (licenseSession) {
         await saveLicensedVoucher(licenseSession.token, activeCompany.id, journalPayload);
@@ -2357,11 +2426,15 @@ function AccountingApp() {
                   )}
 
                   {tab.screen === 'payroll_entry' && activeCompany && (
-                    <PayrollEntryScreen
+                    <TallyPayrollScreen
                       isActive={isTabActive}
                       company={activeCompany}
                       dataset={dataset}
                       onSavePayroll={handleSavePayroll}
+                      onSaveMaster={handleSaveMaster}
+                      onDeleteMaster={handleDeleteMaster}
+                      onSaveVoucher={handleSaveVoucher}
+                      onDeleteVoucher={handleDeleteVoucher}
                       onNavigate={navigate}
                       onBack={() => closeTab(tab.id)}
                     />
@@ -2413,6 +2486,65 @@ function AccountingApp() {
                       isActive={isTabActive}
                       company={activeCompany}
                       dataset={dataset}
+                      onBack={() => closeTab(tab.id)}
+                    />
+                  )}
+
+                  {tab.screen === 'exception_audit' && activeCompany && (
+                    <ExceptionAuditScreen
+                      company={activeCompany}
+                      dataset={dataset}
+                      fromDate={periodFrom}
+                      toDate={periodTo}
+                      onNavigate={navigate}
+                      onOpenVoucher={(v) =>
+                        navigate('voucher_entry', { voucherType: v.voucherType, voucher: v, forceNewTab: true })
+                      }
+                      onBack={() => closeTab(tab.id)}
+                    />
+                  )}
+
+                  {tab.screen === 'advanced_inventory' && activeCompany && (
+                    <AdvancedInventoryScreen
+                      company={activeCompany}
+                      dataset={dataset}
+                      fromDate={periodFrom}
+                      toDate={periodTo}
+                      onNavigate={navigate}
+                      onOpenVoucher={(v) =>
+                        navigate('voucher_entry', { voucherType: v.voucherType, voucher: v, forceNewTab: true })
+                      }
+                      onBack={() => closeTab(tab.id)}
+                    />
+                  )}
+
+                  {tab.screen === 'power_reports' && activeCompany && (
+                    <PowerReportsScreen
+                      company={activeCompany}
+                      dataset={dataset}
+                      companies={companies}
+                      fromDate={periodFrom}
+                      toDate={periodTo}
+                      onLoadCompanyDataset={async (companyId) => {
+                        if (licenseSession) return loadLicensedDataset(licenseSession.token, companyId);
+                        if (!auth.currentUser && freeWorkspaceMode) {
+                          return getFreeDataset(loadFreeWorkspace(), companyId);
+                        }
+                        return loadCompanyDataset(companyId);
+                      }}
+                      onBack={() => closeTab(tab.id)}
+                    />
+                  )}
+
+                  {tab.screen === 'statutory_utilities' && activeCompany && (
+                    <StatutoryUtilitiesScreen
+                      company={activeCompany}
+                      dataset={dataset}
+                      fromDate={periodFrom}
+                      toDate={periodTo}
+                      onOpenVoucher={(v) =>
+                        navigate('voucher_entry', { voucherType: v.voucherType, voucher: v, forceNewTab: true })
+                      }
                       onBack={() => closeTab(tab.id)}
                     />
                   )}
