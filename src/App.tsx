@@ -10,6 +10,7 @@ import {
   Sun,
   Moon,
   Calendar,
+  Calculator,
   LogIn,
   LogOut,
   X,
@@ -88,6 +89,7 @@ import { LoginScreen } from './components/LoginScreen';
 import { SuperAdminPanel } from './components/SuperAdminPanel';
 import { DashboardScreen } from './components/DashboardScreen';
 import { ClassicControlMenu } from './components/ClassicControlMenu';
+import { CalculatorPanel } from './components/CalculatorPanel';
 import {
   CompanyFeaturesScreen,
   CompanyFormScreen,
@@ -98,6 +100,14 @@ import { MastersManager, type MasterTab } from './components/MastersManager';
 import { VoucherEntryScreen } from './components/VoucherEntryScreen';
 import { DayBookScreen } from './components/DayBookScreen';
 import { FinancialReports } from './components/FinancialReports';
+import {
+  EInvoiceEWayScreen,
+  Gstr2bReconciliationScreen,
+} from './components/GstComplianceScreens';
+import { PartyCashflowScreen } from './components/PartyCashflowScreen';
+import { BankingToolsScreen } from './components/BankingToolsScreen';
+import { InventoryAssetsScreen } from './components/InventoryAssetsScreen';
+import { AutomationToolsScreen } from './components/AutomationToolsScreen';
 import {
   AuditLogScreen,
   BackupRestoreScreen,
@@ -207,6 +217,12 @@ function computeTabTitle(screen: ScreenId, opts?: NavOptions): string {
     report_cost_centre: 'Cost Centres Report',
     report_budget: 'Budget Variance',
     report_gst: 'GST Reports',
+    report_gstr2b: 'GSTR-2A/2B Recon',
+    einvoice_eway: 'E-Invoice & E-Way',
+    party_cashflow: 'Reminders & Interest',
+    banking_cheques: 'Cheque & PDC',
+    inventory_assets: 'Alerts, IMEI & Assets',
+    automation_tools: 'Automation & Year-End',
     report_tds: 'TDS / TCS Summary',
     report_vat: 'VAT Reports',
     report_excise: 'Excise Duty',
@@ -233,9 +249,17 @@ function getSectionForScreen(screen: ScreenId, opts?: NavOptions): WorkspaceSect
   ) {
     return 'company';
   }
-  if (screen === 'bank_reconciliation' || screen === 'report_cash_bank') return 'banking';
+  if (
+    screen === 'bank_reconciliation' ||
+    screen === 'banking_cheques' ||
+    screen === 'report_cash_bank'
+  ) {
+    return 'banking';
+  }
   if (
     screen === 'report_gst' ||
+    screen === 'report_gstr2b' ||
+    screen === 'einvoice_eway' ||
     screen === 'report_tds' ||
     screen === 'report_vat' ||
     screen === 'report_excise' ||
@@ -243,7 +267,13 @@ function getSectionForScreen(screen: ScreenId, opts?: NavOptions): WorkspaceSect
   ) {
     return 'taxation';
   }
-  if (screen === 'report_stock_summary' || screen === 'report_stock_ledger') return 'inventory';
+  if (
+    screen === 'report_stock_summary' ||
+    screen === 'report_stock_ledger' ||
+    screen === 'inventory_assets'
+  ) {
+    return 'inventory';
+  }
   if (
     screen === 'voucher_entry' &&
     (opts?.voucherType === 'Stock Journal' ||
@@ -338,6 +368,7 @@ function AccountingApp() {
   const [showPeriodModal, setShowPeriodModal] = useState(false);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [showControlMenu, setShowControlMenu] = useState(false);
+  const [showCalculator, setShowCalculator] = useState(false);
   const [showHelpModal, setShowHelpModal] = useState(false);
   const [showOtherVouchersModal, setShowOtherVouchersModal] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
@@ -868,6 +899,18 @@ function AccountingApp() {
         return;
       }
 
+      // TallyPrime-style Calculator toggle (Alt+N or Ctrl+N) works from any screen
+      if (
+        ((e.altKey && !e.ctrlKey && !e.metaKey) || ((e.ctrlKey || e.metaKey) && !e.altKey)) &&
+        matchesCharKey(e, 'n') &&
+        !e.shiftKey
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        setShowCalculator((v) => !v);
+        return;
+      }
+
       // Close open User dropdown on Escape
       if (showUserMenu && e.key === 'Escape') {
         e.preventDefault();
@@ -1175,19 +1218,19 @@ function AccountingApp() {
 
   const statusHints = useMemo(() => {
     if (activeTab?.screen === 'voucher_entry') {
-      return `Enter: Next Field · ${shortcuts.saveRecord}/Ctrl+S: Save · ${shortcuts.createMaster}: New Master · ${shortcuts.duplicateEntry}: Duplicate · ${shortcuts.otherVouchers}: Other Vch · ${shortcuts.helpGuide}: Help · Esc: Back`;
+      return `Enter: Next Field · ${shortcuts.saveRecord}/Ctrl+S: Save · F11: Features · F12: Configure · Alt+N: Calc · ${shortcuts.createMaster}: New Master · ${shortcuts.helpGuide}: Help`;
     }
     if (
       activeTab?.screen === 'masters_create' ||
       activeTab?.screen === 'masters_alter' ||
       activeTab?.screen === 'chart_of_accounts'
     ) {
-      return `↑/↓: Select · Enter/${shortcuts.openSelected}: Edit · ${shortcuts.createNew}/${shortcuts.createMaster}: New · ${shortcuts.focusSearch}: Search · Del: Delete · ${shortcuts.helpGuide}: Help · Esc: Back`;
+      return `↑/↓: Select · Enter/${shortcuts.openSelected}: Edit · F11: Features · F12: Configure · Alt+N: Calc · ${shortcuts.focusSearch}: Search · ${shortcuts.helpGuide}: Help`;
     }
     if (activeTab?.screen === 'day_book' || activeTab?.screen?.startsWith('report_')) {
-      return `↑/↓: Select · Enter/${shortcuts.openSelected}: Open · ${shortcuts.duplicateEntry}: Duplicate · ${shortcuts.focusSearch}: Search · ${shortcuts.printView}: Print · ${shortcuts.exportExcel}: Excel · ${shortcuts.helpGuide}: Help`;
+      return `↑/↓: Select · Enter/${shortcuts.openSelected}: Open · F11: Features · F12: Configure · Alt+N: Calc · ${shortcuts.printView}: Print · ${shortcuts.exportExcel}: Excel`;
     }
-    return `Alt+Q: Control Menu · ↑/↓ & Letter: Select · ${shortcuts.commandPalette}: Search · ${shortcuts.selectCompany}: Company · ${shortcuts.contraVoucher}-${shortcuts.purchaseVoucher}: Vouchers · ${shortcuts.otherVouchers}: Other · ${shortcuts.helpGuide}: Help`;
+    return `F11: Features (GST/Stock/Payroll) · F12: Configure (Settings) · Alt+N: Calculator · Alt+Q: Menu · ${shortcuts.commandPalette}: Search · ${shortcuts.helpGuide}: Help`;
   }, [activeTab?.screen, shortcuts]);
 
   if (showSuperAdmin) {
@@ -1615,6 +1658,20 @@ function AccountingApp() {
 
           <button
             type="button"
+            onClick={() => setShowCalculator((v) => !v)}
+            className={`h-7 px-2.5 rounded-[2px] border inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-white cursor-pointer whitespace-nowrap shrink-0 ${
+              showCalculator
+                ? 'bg-[var(--sa-accent)] border-white/25'
+                : 'bg-white/10 hover:bg-white/20 border-white/15'
+            }`}
+            title="Calculator (Alt+N / Ctrl+N)"
+          >
+            <Calculator className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Calc</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setShowControlMenu(true)}
             className="h-7 px-2.5 rounded-[2px] bg-white/10 hover:bg-white/20 border border-white/15 inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-white cursor-pointer whitespace-nowrap shrink-0"
             title="Open Unified Control Menu (Alt+Q)"
@@ -1885,6 +1942,7 @@ function AccountingApp() {
                       onOpenPeriodModal={openPeriodModalRestricted}
                       onOpenCommandPalette={() => setShowCommandPalette(true)}
                       onOpenHelp={() => setShowHelpModal(true)}
+                      onToggleCalculator={() => setShowCalculator((v) => !v)}
                     />
                   )}
 
@@ -2152,6 +2210,148 @@ function AccountingApp() {
                         });
                         await refreshDataset(activeCompany.id);
                       }}
+                      onBack={() => closeTab(tab.id)}
+                    />
+                  )}
+
+                  {tab.screen === 'einvoice_eway' && activeCompany && (
+                    <EInvoiceEWayScreen
+                      isActive={isTabActive}
+                      company={activeCompany}
+                      dataset={dataset}
+                      periodFrom={periodFrom}
+                      periodTo={periodTo}
+                      onSaveVoucher={async (v) => {
+                        if (licenseSession) {
+                          const res = await saveLicensedVoucher(licenseSession.token, activeCompany.id, v);
+                          setDataset(res.dataset);
+                          return;
+                        }
+                        if (isFreeWorkspace) {
+                          const res = saveFreeVoucher(activeCompany.id, v);
+                          setDataset(res.dataset);
+                          return;
+                        }
+                        await saveVoucherAtomic(activeCompany.id, v);
+                        await refreshDataset(activeCompany.id);
+                      }}
+                      onOpenVoucher={(v) =>
+                        navigate('voucher_entry', { voucherType: v.voucherType, voucher: v })
+                      }
+                      onNotify={showToast}
+                      onBack={() => closeTab(tab.id)}
+                    />
+                  )}
+
+                  {tab.screen === 'report_gstr2b' && activeCompany && (
+                    <Gstr2bReconciliationScreen
+                      company={activeCompany}
+                      dataset={dataset}
+                      periodFrom={periodFrom}
+                      periodTo={periodTo}
+                      onOpenVoucher={(v) =>
+                        navigate('voucher_entry', { voucherType: v.voucherType, voucher: v })
+                      }
+                      onNotify={showToast}
+                      onBack={() => closeTab(tab.id)}
+                    />
+                  )}
+
+                  {tab.screen === 'party_cashflow' && activeCompany && (
+                    <PartyCashflowScreen
+                      company={activeCompany}
+                      dataset={dataset}
+                      periodTo={periodTo}
+                      onOpenLedger={(ledgerId) => navigate('report_ledger', { ledgerId })}
+                      onNotify={showToast}
+                      onBack={() => closeTab(tab.id)}
+                    />
+                  )}
+
+                  {tab.screen === 'banking_cheques' && activeCompany && (
+                    <BankingToolsScreen
+                      company={activeCompany}
+                      dataset={dataset}
+                      onSaveVoucher={async (v) => {
+                        if (licenseSession) {
+                          const res = await saveLicensedVoucher(licenseSession.token, activeCompany.id, v);
+                          setDataset(res.dataset);
+                          return;
+                        }
+                        if (isFreeWorkspace) {
+                          const res = saveFreeVoucher(activeCompany.id, v);
+                          setDataset(res.dataset);
+                          return;
+                        }
+                        await saveVoucherAtomic(activeCompany.id, v);
+                        await refreshDataset(activeCompany.id);
+                      }}
+                      onOpenVoucher={(v) =>
+                        navigate('voucher_entry', { voucherType: v.voucherType, voucher: v })
+                      }
+                      onNotify={showToast}
+                      onBack={() => closeTab(tab.id)}
+                    />
+                  )}
+
+                  {tab.screen === 'inventory_assets' && activeCompany && (
+                    <InventoryAssetsScreen
+                      company={activeCompany}
+                      dataset={dataset}
+                      periodFrom={periodFrom}
+                      periodTo={periodTo}
+                      onSaveVoucher={async (v) => {
+                        if (licenseSession) {
+                          const res = await saveLicensedVoucher(licenseSession.token, activeCompany.id, v);
+                          setDataset(res.dataset);
+                          return;
+                        }
+                        if (isFreeWorkspace) {
+                          const res = saveFreeVoucher(activeCompany.id, v);
+                          setDataset(res.dataset);
+                          return;
+                        }
+                        await saveVoucherAtomic(activeCompany.id, v);
+                        await refreshDataset(activeCompany.id);
+                      }}
+                      onNotify={showToast}
+                      onBack={() => closeTab(tab.id)}
+                    />
+                  )}
+
+                  {tab.screen === 'automation_tools' && activeCompany && (
+                    <AutomationToolsScreen
+                      company={activeCompany}
+                      dataset={dataset}
+                      periodFrom={periodFrom}
+                      periodTo={periodTo}
+                      onSaveVoucher={async (v) => {
+                        if (licenseSession) {
+                          const res = await saveLicensedVoucher(licenseSession.token, activeCompany.id, v);
+                          setDataset(res.dataset);
+                          return;
+                        }
+                        if (isFreeWorkspace) {
+                          const res = saveFreeVoucher(activeCompany.id, v);
+                          setDataset(res.dataset);
+                          return;
+                        }
+                        await saveVoucherAtomic(activeCompany.id, v);
+                        await refreshDataset(activeCompany.id);
+                      }}
+                      onLogBackup={async (fileName) => {
+                        await handleSaveMaster(
+                          'backups',
+                          {
+                            fileName,
+                            timestampIso: new Date().toISOString(),
+                            ledgerCount: dataset.ledgers.length,
+                            voucherCount: dataset.vouchers.length,
+                          },
+                          fileName
+                        );
+                      }}
+                      onNotify={showToast}
                       onBack={() => closeTab(tab.id)}
                     />
                   )}
@@ -2465,6 +2665,11 @@ function AccountingApp() {
         periodFrom={periodFrom}
         periodTo={periodTo}
         sourceRef={activePrintRootRef}
+      />
+
+      <CalculatorPanel
+        open={showCalculator}
+        onClose={() => setShowCalculator(false)}
       />
     </div>
   );

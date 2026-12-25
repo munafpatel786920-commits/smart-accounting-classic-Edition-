@@ -108,9 +108,10 @@ const CONTROL_MENU_TREE: MenuNode[] = [
     label: 'Banking',
     hotkey: 'k',
     section: 'Transactions',
-    subtitle: 'Reconciliation, Bank Book & Cash Book',
+    subtitle: 'BRS, Cheque Printing, PDC, Bank & Cash Book',
     children: [
       { id: 'bk_brs', label: 'Bank Reconciliation', hotkey: 'r', shortcut: 'Ctrl+B', section: 'Reconciliation', keywords: 'brs reconcile', run: (cb) => cb.onNavigate('bank_reconciliation') },
+      { id: 'bk_chq', label: 'Cheque Print & PDC Register', hotkey: 'p', section: 'Cheques', keywords: 'cheque print pdc post dated hdfc sbi icici axis', run: (cb) => cb.onNavigate('banking_cheques') },
       { id: 'bk_bank', label: 'Bank Book', hotkey: 'b', section: 'Books & Registers', run: (cb) => cb.onNavigate('report_cash_bank', { reportTab: 'bank' }) },
       { id: 'bk_cash', label: 'Cash Book', hotkey: 'c', section: 'Books & Registers', run: (cb) => cb.onNavigate('report_cash_bank', { reportTab: 'cash' }) },
     ],
@@ -186,10 +187,11 @@ const CONTROL_MENU_TREE: MenuNode[] = [
     label: 'Outstandings',
     hotkey: 'o',
     section: 'Reports',
-    subtitle: 'Receivables & Payables Ageing',
+    subtitle: 'Receivables, Payables, Reminders & Interest',
     children: [
       { id: 'os_rec', label: 'Receivables & Ageing', hotkey: 'r', section: 'Pending Bills', keywords: 'debtors pending customer', run: (cb) => cb.onNavigate('report_outstanding', { reportTab: 'receivables' }) },
       { id: 'os_pay', label: 'Payables & Ageing', hotkey: 'p', section: 'Pending Bills', keywords: 'creditors pending supplier', run: (cb) => cb.onNavigate('report_outstanding', { reportTab: 'payables' }) },
+      { id: 'os_rem', label: 'Reminders, Interest & Credit', hotkey: 'm', section: 'Cashflow & Share', keywords: 'whatsapp email reminder interest credit limit overdue', run: (cb) => cb.onNavigate('party_cashflow') },
     ],
   },
   {
@@ -197,9 +199,11 @@ const CONTROL_MENU_TREE: MenuNode[] = [
     label: 'GST & Taxation',
     hotkey: 'g',
     section: 'Reports',
-    subtitle: 'GSTR-1/3B, TDS, VAT, Excise, Service Tax',
+    subtitle: 'GSTR-1/3B, 2A/2B Recon, E-Invoice, E-Way, TDS',
     children: [
       { id: 'tx_gst', label: 'GST Reports (GSTR-3B / GSTR-1)', hotkey: 'g', section: 'Statutory', keywords: 'cgst sgst igst hsn tax', run: (cb) => cb.onNavigate('report_gst') },
+      { id: 'tx_g2b', label: 'GSTR-2A / 2B Reconciliation', hotkey: '2', section: 'Statutory', keywords: 'gstr2b 2a reconcile match supplier itc', run: (cb) => cb.onNavigate('report_gstr2b') },
+      { id: 'tx_einv', label: 'E-Invoice, E-Way & UPI QR', hotkey: 'i', section: 'Statutory', keywords: 'einvoice irn eway e-way bill json upi qr thermal pos', run: (cb) => cb.onNavigate('einvoice_eway') },
       { id: 'tx_tds', label: 'TDS / TCS Summary', hotkey: 't', section: 'Statutory', run: (cb) => cb.onNavigate('report_tds') },
       { id: 'tx_vat', label: 'VAT Reports', hotkey: 'v', section: 'Other Taxes', run: (cb) => cb.onNavigate('report_vat') },
       { id: 'tx_exc', label: 'Excise Duty', hotkey: 'e', section: 'Other Taxes', run: (cb) => cb.onNavigate('report_excise') },
@@ -219,6 +223,7 @@ const CONTROL_MENU_TREE: MenuNode[] = [
       { id: 'mr_purc', label: 'Purchase Register', hotkey: 'p', section: 'Account Books', run: (cb) => cb.onNavigate('report_register', { registerType: 'Purchase' }) },
       { id: 'mr_iledger', label: 'Stock Item Ledger', hotkey: 'i', section: 'Inventory Books', run: (cb) => cb.onNavigate('report_stock_ledger') },
       { id: 'mr_ssum', label: 'Stock Summary', hotkey: 'k', section: 'Inventory Books', run: (cb) => cb.onNavigate('report_stock_summary') },
+      { id: 'mr_alerts', label: 'Alerts, Serial/IMEI & Assets', hotkey: 'x', section: 'Inventory Books', keywords: 'low stock reorder expiry serial imei warranty fixed assets depreciation wdv slm', run: (cb) => cb.onNavigate('inventory_assets') },
       { id: 'mr_so_reg', label: 'Sales Order Register', hotkey: '1', section: 'Inventory Books', run: (cb) => cb.onNavigate('report_register', { registerType: 'Sales Order' }) },
       { id: 'mr_po_reg', label: 'Purchase Order Register', hotkey: '2', section: 'Inventory Books', run: (cb) => cb.onNavigate('report_register', { registerType: 'Purchase Order' }) },
       { id: 'mr_sj_reg', label: 'Stock Journal Register', hotkey: '3', section: 'Inventory Books', run: (cb) => cb.onNavigate('report_register', { registerType: 'Stock Journal' }) },
@@ -259,6 +264,7 @@ const CONTROL_MENU_TREE: MenuNode[] = [
       { id: 'ut_cmd', label: 'Command Search', hotkey: 'c', shortcut: 'Ctrl+K', section: 'Quick Tools', keywords: 'find jump quick', run: (cb) => cb.onOpenCommandPalette() },
       { id: 'ut_imp', label: 'Import / Export Excel', hotkey: 'i', section: 'Data', keywords: 'csv xlsx migration', run: (cb) => cb.onNavigate('import_export') },
       { id: 'ut_bak', label: 'Backup & Restore', hotkey: 'b', section: 'Data', keywords: 'json snapshot safe', run: (cb) => cb.onNavigate('backup_restore') },
+      { id: 'ut_auto', label: 'Recurring, Forex & Year-End', hotkey: 'r', section: 'Automation', keywords: 'recurring multi currency forex split company year end closing auto backup', run: (cb) => cb.onNavigate('automation_tools') },
       { id: 'ut_aud', label: 'Audit Trail', hotkey: 'a', section: 'Data', keywords: 'history log changes', run: (cb) => cb.onNavigate('audit_logs') },
       { id: 'ut_set', label: 'Settings & Shortcuts', hotkey: 's', shortcut: 'F12', section: 'Preferences', keywords: 'theme dark light keys', run: (cb) => cb.onNavigate('settings') },
       { id: 'ut_hlp', label: 'Keyboard Help Guide', hotkey: 'h', shortcut: 'F1', section: 'Preferences', run: (cb) => cb.onOpenHelp() },
@@ -588,6 +594,15 @@ export function ClassicControlMenu({
         return;
       }
       if (e.key === 'ArrowRight' && !isSearching && !inOurFilter) {
+        if (variant === 'embedded') {
+          const node = currentNodes[selIdx];
+          if (node && isMenuGroup(node)) {
+            e.preventDefault();
+            e.stopPropagation();
+            activateNode(node, selIdx);
+          }
+          return;
+        }
         if (!activeGroup) {
           if (jumpColumn(1)) {
             e.preventDefault();
@@ -608,7 +623,7 @@ export function ClassicControlMenu({
           e.preventDefault();
           e.stopPropagation();
           stepBack();
-        } else if (jumpColumn(-1)) {
+        } else if (variant !== 'embedded' && jumpColumn(-1)) {
           e.preventDefault();
           e.stopPropagation();
         }
@@ -905,29 +920,42 @@ export function ClassicControlMenu({
     );
   }
 
-  // EMBEDDED VARIANT: Full-Width Open 4-Column Command Board (Zero narrow Tally floating box)
+  // EMBEDDED VARIANT: Full-Height Vertical Right-Side Command Board
   return (
-    <div className="w-full flex flex-col gap-1.5" role="menu" aria-label="Smart Desk Command Board">
-      {/* Inline Command Bar Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <div className="flex items-baseline gap-2.5 min-w-0">
-          <h2 className="font-display text-[14.5px] font-bold text-[var(--sa-text)] whitespace-nowrap">
-            {isSearching
-              ? `Matching commands (${searchHits.length})`
-              : activeGroup
-              ? activeGroup.label
-              : 'Command Board'}
-          </h2>
-          <span className="text-[11.5px] text-[var(--sa-muted)] hidden md:inline">
-            {isSearching
-              ? 'Press Enter to open highlighted result'
-              : activeGroup
-              ? 'Use letter key, arrows, or Esc to return'
-              : 'Press any underlined letter, use arrow keys across columns, or type / to search'}
+    <div
+      className="w-full h-full min-h-0 flex flex-col bg-[var(--sa-surface)] border border-[var(--sa-border-strong)] border-t-[3px] border-t-[var(--sa-navy)] rounded-[4px] shadow-[0_1px_4px_rgba(15,31,53,0.06)] overflow-hidden"
+      role="menu"
+      aria-label="Smart Desk Command Board"
+    >
+      {/* Navy-Accented Command Board Header + Filter */}
+      <div className="px-3 py-2 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border-strong)] space-y-1.5 shrink-0">
+        <div className="flex items-center justify-between gap-2 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            {activeGroup && !isSearching && (
+              <button
+                type="button"
+                onClick={stepBack}
+                className="inline-flex items-center justify-center h-6 w-6 rounded-[2px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface)] hover:bg-[var(--sa-surface-hover)] text-[var(--sa-text)] cursor-pointer shrink-0"
+                title="Back to Command Board (Esc)"
+                aria-label="Back to Command Board"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+            )}
+            <h2 className="font-display text-[13.5px] font-bold text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)] truncate">
+              {isSearching
+                ? `Matches (${searchHits.length})`
+                : activeGroup
+                ? activeGroup.label
+                : 'Command Board'}
+            </h2>
+          </div>
+          <span className="font-mono text-[10px] font-semibold text-[var(--sa-muted)] uppercase tracking-wider shrink-0">
+            {activeGroup && !isSearching ? 'Esc Back' : 'Alt+Q'}
           </span>
         </div>
 
-        <div className="w-full sm:w-[290px] flex items-center gap-2 px-2.5 py-1 rounded-[3px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface)] focus-within:border-[var(--sa-accent)] transition-colors">
+        <div className="w-full flex items-center gap-1.5 px-2 py-1 rounded-[3px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface)] focus-within:border-[var(--sa-accent)] transition-colors">
           <Search className="w-3.5 h-3.5 text-[var(--sa-muted)] shrink-0" />
           <input
             ref={filterRef}
@@ -939,7 +967,7 @@ export function ClassicControlMenu({
             }}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Find voucher, ledger, report… (/)"
-            className="w-full bg-transparent text-[12.5px] text-[var(--sa-text)] placeholder:text-[var(--sa-muted)] focus:outline-none"
+            className="w-full bg-transparent text-[12px] text-[var(--sa-text)] placeholder:text-[var(--sa-muted)] focus:outline-none"
           />
           {query && (
             <button
@@ -957,41 +985,33 @@ export function ClassicControlMenu({
         </div>
       </div>
 
-      {/* Main Horizontal Open Surface */}
-      <div className="w-full bg-[var(--sa-surface)] border border-[var(--sa-border-strong)] rounded-[4px] shadow-[0_1px_4px_rgba(15,31,53,0.05)] flex flex-col justify-between sa-desk-cmd-card">
-        <div>
-          {isSearching ? (
-            renderSearchGrid('grid-cols-1 sm:grid-cols-2 lg:grid-cols-3')
-          ) : activeGroup ? (
-            renderSubmenuPanel('grid-cols-1 sm:grid-cols-2 lg:grid-cols-3')
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 divide-y sm:divide-y-0 md:divide-x divide-[var(--sa-border)] gap-y-3 md:gap-y-0">
-              {orderedColumns.map((col, colIdx) => (
-                <div
-                  key={col.title}
-                  className={`min-w-0 ${colIdx === 0 ? 'md:pr-3' : colIdx === orderedColumns.length - 1 ? 'md:pl-3' : 'md:px-3'} ${
-                    colIdx % 2 === 1 ? 'sm:pl-3 md:pl-3' : 'sm:pr-3 md:pr-3'
-                  } ${colIdx > 0 ? 'pt-2.5 sm:pt-0' : ''}`}
-                >
-                  <div className="px-2.5 py-1 mb-1.5 rounded-[3px] bg-[var(--sa-surface-alt)] border border-[var(--sa-border)] flex items-baseline justify-between gap-2">
-                    <div className="font-display text-[12px] font-bold text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)] truncate">
-                      {col.title}
-                    </div>
-                    <div className="text-[10.5px] text-[var(--sa-muted)] truncate hidden xl:block">{col.subtitle}</div>
-                  </div>
-                  <div className="space-y-0.5">
-                    {col.items.map(({ node, flatIdx }) => renderCommandRow(node, flatIdx, true, true))}
+      {/* Vertical Menu Body (Stretches Full Height) */}
+      <div className="flex-1 min-h-0 overflow-y-auto px-2 py-1.5 flex flex-col">
+        {isSearching ? (
+          renderSearchGrid('grid-cols-1')
+        ) : activeGroup ? (
+          renderSubmenuPanel('grid-cols-1')
+        ) : (
+          <div className="flex-1 flex flex-col justify-between gap-1.5">
+            {orderedColumns.map((col) => (
+              <div key={col.title} className="min-w-0">
+                <div className="px-2 py-0.5 mb-0.5 rounded-[2px] bg-[var(--sa-surface-alt)] border-l-2 border-l-[var(--sa-accent)] flex items-baseline justify-between gap-2">
+                  <div className="font-display text-[11px] font-bold uppercase tracking-[0.04em] text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)] truncate">
+                    {col.title}
                   </div>
                 </div>
-              ))}
-            </div>
-          )}
-        </div>
+                <div className="space-y-px">
+                  {col.items.map(({ node, flatIdx }) => renderCommandRow(node, flatIdx, false, true))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
 
-        <div className="sa-desk-cmd-footer mt-2 pt-2 border-t border-[var(--sa-border)] flex items-center justify-between gap-3 text-[11px] font-mono text-[var(--sa-muted)] shrink-0">
-          <span>Underlined Letter: Instant Open · ↑↓←→: Navigate Columns · Enter: Execute</span>
-          <span>/: Quick Filter · F3: Switch Company · Alt+Q: Command Overlay · Esc: Back</span>
-        </div>
+      <div className="sa-desk-cmd-footer px-2.5 py-1.5 bg-[var(--sa-surface-alt)] border-t border-[var(--sa-border)] flex items-center justify-between gap-2 text-[10.5px] font-mono text-[var(--sa-muted)] shrink-0">
+        <span className="truncate">↑↓ Move · → Open · Letter Jump</span>
+        <span className="whitespace-nowrap">/ Search</span>
       </div>
     </div>
   );

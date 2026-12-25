@@ -2,6 +2,7 @@ import * as XLSX from 'xlsx';
 
 export interface PrintDocOptions {
   landscape?: boolean;
+  thermalWidth?: '58mm' | '80mm';
 }
 
 let printPreviewHandler: (() => void) | null = null;
@@ -76,28 +77,51 @@ export function buildPrintableHtmlDoc(
   opts?: PrintDocOptions
 ): string {
   const safeTitle = title.replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const pageSize = opts?.landscape ? 'A4 landscape' : 'A4 portrait';
-  const maxWidth = opts?.landscape ? '1060px' : '780px';
+  const isThermal = Boolean(opts?.thermalWidth);
+  const thermalW = opts?.thermalWidth || '80mm';
+  const pageSize = isThermal
+    ? `${thermalW} auto`
+    : opts?.landscape
+    ? 'A4 landscape'
+    : 'A4 portrait';
+  const maxWidth = isThermal
+    ? thermalW === '58mm'
+      ? '52mm'
+      : '74mm'
+    : opts?.landscape
+    ? '1060px'
+    : '780px';
+  const pageMargin = isThermal ? '2mm' : '10mm';
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <title>${safeTitle}</title>
   <style>
-    @page { size: ${pageSize}; margin: 10mm; }
+    @page { size: ${pageSize}; margin: ${pageMargin}; }
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      padding: 10px;
-      font-family: "DM Sans", "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif;
-      font-size: 11px;
-      line-height: 1.4;
+      padding: ${isThermal ? '2mm' : '10px'};
+      font-family: ${isThermal ? '"IBM Plex Mono", "Courier New", monospace' : '"DM Sans", "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif'};
+      font-size: ${isThermal ? (thermalW === '58mm' ? '9.5px' : '10.5px') : '11px'};
+      line-height: ${isThermal ? '1.3' : '1.4'};
       color: #0f172a;
       background: #fff;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }
-    .vch-sheet, .inv-sheet { width: 100%; max-width: ${maxWidth}; margin: 0 auto; color: #0f172a; background: #fff; font-size: 11px; line-height: 1.4; }
+    .vch-sheet, .inv-sheet { width: 100%; max-width: ${maxWidth}; margin: 0 auto; color: #0f172a; background: #fff; font-size: ${isThermal ? 'inherit' : '11px'}; line-height: ${isThermal ? '1.3' : '1.4'}; }
+    .inv-thermal { width: 100%; max-width: ${maxWidth}; margin: 0 auto; font-family: "IBM Plex Mono", "Courier New", monospace; color: #000; background: #fff; }
+    .inv-thermal-center { text-align: center; }
+    .inv-thermal-rule { border-top: 1px dashed #334155; margin: 5px 0; }
+    .inv-thermal-table { width: 100%; border-collapse: collapse; font-size: 9.5px; }
+    .inv-thermal-table th, .inv-thermal-table td { padding: 2px 1px; vertical-align: top; border: none; }
+    .inv-thermal-table thead th { border-bottom: 1px dashed #334155; border-top: 1px dashed #334155; font-weight: 700; }
+    .inv-thermal-kv { display: flex; justify-content: space-between; gap: 6px; font-size: 9.5px; margin: 1px 0; }
+    .inv-thermal-grand { display: flex; justify-content: space-between; font-weight: 700; font-size: 12px; border-top: 1px dashed #000; border-bottom: 1px dashed #000; padding: 3px 0; margin: 4px 0; }
+    .inv-qr-box { display: inline-flex; flex-direction: column; align-items: center; padding: 4px; border: 1px solid #cbd5e1; background: #fff; }
+    .inv-qr-box img { display: block; width: 76px; height: 76px; }
     .inv-mono, .font-mono { font-family: "IBM Plex Mono", "Consolas", monospace; font-variant-numeric: tabular-nums; }
     .tabular-nums { font-variant-numeric: tabular-nums; }
     .text-center, .inv-center { text-align: center; }

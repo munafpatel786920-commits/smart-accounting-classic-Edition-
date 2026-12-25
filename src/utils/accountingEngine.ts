@@ -603,7 +603,9 @@ export function computeOutstandings(
         // Settlement
         if (e.billRefType === 'Agst Ref' && e.billRefName) {
           const key = `${e.ledgerId}__${e.billRefName}`;
-          const target = billMap.get(key);
+          const target =
+            billMap.get(key) ||
+            (e.billRefName === 'Opening Balance' ? billMap.get(`${e.ledgerId}__OB`) : undefined);
           if (target) {
             target.settledPaise += e.amountPaise;
             target.pendingPaise = Math.max(0, target.totalPaise - target.settledPaise);

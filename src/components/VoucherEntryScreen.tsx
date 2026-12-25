@@ -10,12 +10,15 @@ import {
   ChevronRight,
   Copy,
   FilePlus2,
+  Mail,
+  MessageCircle,
   MoreHorizontal,
   PanelRightClose,
   PanelRightOpen,
   Pencil,
   Plus,
   Printer,
+  ReceiptText,
   Save,
   Search,
   SlidersHorizontal,
@@ -41,7 +44,13 @@ import type {
 } from '../types/accounting';
 import type { VoucherInspectorContext } from '../types/workspace';
 import { getNextVoucherPreview } from '../services/firestoreService';
-import { computeGodownStockMap, computeLedgerBalances, computeStockSummary } from '../utils/accountingEngine';
+import {
+  computeGodownStockMap,
+  computeLedgerBalances,
+  computeOutstandings,
+  computeStockSummary,
+  type OutstandingRow,
+} from '../utils/accountingEngine';
 import { DEFAULT_GST_RATES, isGroupDescendant, VOUCHER_TYPES_META } from '../utils/constants';
 import {
   calcDiscountedTaxableMinor,
@@ -55,6 +64,18 @@ import {
 import { focusNextFieldFrom, matchesCharKey, moveFocusNextOnEnter } from '../utils/keyboard';
 import { downloadPrintableHtml, printElementHtml } from '../utils/exportUtils';
 import {
+  buildUpiUri,
+  generateQrDataUrl,
+  loadCompliancePrefs,
+} from '../utils/gstCompliance';
+import {
+  buildInvoiceShareMessage,
+  buildMailtoUrl,
+  buildWhatsAppUrl,
+  checkPartyCreditLimit,
+  loadCashflowSettings,
+} from '../utils/partyCashflow';
+import {
   AutocompleteSelect,
   DesktopContextMenu,
   type AutocompleteOption,
@@ -62,6 +83,7 @@ import {
 } from './DesktopControls';
 import { BrandMark } from './BrandMark';
 import { LedgerPickerModal } from './LedgerPickerModal';
+import { PendingBillsModal, type SelectedBillAllocation } from './PendingBillsModal';
 import { SmartConfirmDialog } from './SmartDialogs';
 import { LedgerForm, StockItemForm } from './MastersManager';
 import { isSafeLogoDataUrl } from '../utils/companySecurity';
@@ -517,6 +539,11 @@ export function VoucherEntryScreen({
     target: 'party' | 'singleHeader' | 'singleRow' | 'doubleRow';
     rowIdx?: number;
   } | null>(null);
+  const [billPicker, setBillPicker] = useState<{
+    table: 'single' | 'double';
+    rowIdx: number;
+    ledgerId: string;
+  } | null>(null);
   const [quickStockItemModal, setQuickStockItemModal] = useState<{ item: Partial<StockItem>; rowIndex: number } | null>(
     null
   );
@@ -548,15 +575,16 @@ export function VoucherEntryScreen({
     });
   };
 
-  const [printFormat, setPrintFormat] = useState<'simple' | 'professional'>(() => {
+  const [printFormat, setPrintFormat] = useState<'simple' | 'professional' | 'thermal80' | 'thermal58'>(() => {
     try {
       const saved = localStorage.getItem('ca_print_format');
-      return saved === 'simple' ? 'simple' : 'professional';
+      if (saved === 'simple' || saved === 'thermal80' || saved === 'thermal58') return saved;
+      return 'professional';
     } catch {
       return 'professional';
     }
   });
-  const changePrintFormat = (fmt: 'simple' | 'professional') => {
+  const changePrintFormat = (fmt: 'simple' | 'professional' | 'thermal80' | 'thermal58') => {
     setPrintFormat(fmt);
     try {
       localStorage.setItem('ca_print_format', fmt);
@@ -564,6 +592,9 @@ export function VoucherEntryScreen({
       // ignore storage errors
     }
   };
+  const [upiQrUrl, setUpiQrUrl] = useState('');
+  const [irnQrUrl, setIrnQrUrl] = useState('');
+  const compliancePrefs = useMemo(() => loadCompliancePrefs(company), [company, showPrintModal]);
 
   const printSheetRef = useRef<HTMLDivElement>(null);
   const voucherRootRef = useRef<HTMLDivElement>(null);
@@ -702,7 +733,13 @@ export function VoucherEntryScreen({
   useEffect(() => {
     const sel = pendingFocusSelectorRef.current;
     if (!sel) return;
-    if (quickLedgerModal !== null || quickStockItemModal !== null || quickGodownModal || ledgerPicker !== null) {
+    if (
+      quickLedgerModal !== null ||
+      quickStockItemModal !== null ||
+      quickGodownModal ||
+      ledgerPicker !== null ||
+      billPicker !== null
+    ) {
       return;
     }
     const raf = window.requestAnimationFrame(() => {
@@ -731,7 +768,11 @@ export function VoucherEntryScreen({
 
   const handlePrintVoucher = () => {
     const docNo = voucherNo || preview.nextNo;
-    printElementHtml(printSheetRef.current, `${company.name} - ${voucherType} #${docNo}`);
+    const thermalWidth =
+      printFormat === 'thermal58' ? '58mm' : printFormat === 'thermal80' ? '80mm' : undefined;
+    printElementHtml(printSheetRef.current, `${company.name} - ${voucherType} #${docNo}`, {
+      thermalWidth,
+    });
   };
 
   const isPurchaseSide =
@@ -816,6 +857,77 @@ export function VoucherEntryScreen({
     () => computeGodownStockMap(dataset, date || company.fyEnd, editingVoucher?.id),
     [dataset, company.fyEnd, date, editingVoucher?.id]
   );
+
+  const pendingBillsByLedger = useMemo(() => {
+    const baseDataset: CompanyDataset = editingVoucher?.id
+      ? { ...dataset, vouchers: dataset.vouchers.filter((v) => v.id !== editingVoucher.id) }
+      : dataset;
+    const asOf = date || company.fyEnd;
+    const map = new Map<string, OutstandingRow[]>();
+    const all = [
+      ...computeOutstandings(baseDataset, 'receivables', asOf),
+      ...computeOutstandings(baseDataset, 'payables', asOf),
+    ];
+    for (const row of all) {
+      const list = map.get(row.partyLedgerId);
+      if (list) list.push(row);
+      else map.set(row.partyLedgerId, [row]);
+    }
+    return map;
+  }, [dataset, editingVoucher?.id, date, company.fyEnd]);
+
+  const activeBillPickerRow = billPicker
+    ? billPicker.table === 'single'
+      ? singleLines[billPicker.rowIdx]
+      : entries[billPicker.rowIdx]
+    : undefined;
+
+  const billPickerLedger = billPicker
+    ? dataset.ledgers.find((l) => l.id === billPicker.ledgerId)
+    : undefined;
+
+  const billPickerAlreadyAllocated = useMemo(() => {
+    if (!billPicker) return undefined;
+    const rows = billPicker.table === 'single' ? singleLines : entries;
+    const alloc: Record<string, number> = {};
+    rows.forEach((r, i) => {
+      if (i === billPicker.rowIdx) return;
+      if (r.ledgerId !== billPicker.ledgerId) return;
+      if (r.billRefType !== 'Agst Ref' || !r.billRefName) return;
+      const amt = toMinor(r.amount);
+      if (amt > 0) alloc[r.billRefName] = (alloc[r.billRefName] || 0) + amt;
+    });
+    return alloc;
+  }, [billPicker, singleLines, entries]);
+
+  const applySelectedBills = (selected: SelectedBillAllocation[]) => {
+    if (!billPicker || selected.length === 0) {
+      setBillPicker(null);
+      return;
+    }
+    const { table, rowIdx, ledgerId } = billPicker;
+    const dec = company.decimalPlaces ?? 2;
+    const updater = (prev: EntryDraft[]) => {
+      const baseRow = prev[rowIdx];
+      if (!baseRow) return prev;
+      const mappedRows: EntryDraft[] = selected.map((sel) => ({
+        ...baseRow,
+        ledgerId,
+        billRefType: 'Agst Ref',
+        billRefName: sel.billRef,
+        amount: fromMinor(sel.amountPaise).toFixed(dec),
+      }));
+      return [...prev.slice(0, rowIdx), ...mappedRows, ...prev.slice(rowIdx + 1)];
+    };
+    if (table === 'single') {
+      setSingleLines(updater);
+      scheduleVoucherFocus(`[data-se-end="${rowIdx}"]`);
+    } else {
+      setEntries(updater);
+      scheduleVoucherFocus(`[data-de-end="${rowIdx}"]`);
+    }
+    setBillPicker(null);
+  };
 
   const getGodownQty = (itemId: string, godownId: string): number => {
     if (!itemId) return 0;
@@ -1287,6 +1399,7 @@ export function VoucherEntryScreen({
       quickStockItemModal !== null ||
       quickGodownModal ||
       ledgerPicker !== null ||
+      billPicker !== null ||
       showPrintModal ||
       confirmDelete ||
       confirmDiscard ||
@@ -1963,6 +2076,32 @@ export function VoucherEntryScreen({
           finalEntries[0]?.ledgerId;
     const effectiveParty = dataset.ledgers.find((l) => l.id === effectivePartyId);
 
+    // Credit limit enforcement / alert
+    const cfSettings = loadCashflowSettings(company.id);
+    const creditRes = checkPartyCreditLimit({
+      dataset,
+      partyLedger: effectiveParty,
+      voucherType,
+      voucherDate: date,
+      newTotalPaise:
+        mode === 'inventory'
+          ? computedInv.grandTotal
+          : finalEntries.reduce((s, e) => (e.drCr === 'Dr' ? s + e.amountPaise : s), 0),
+      editingVoucher: asDuplicate ? null : editingVoucher,
+    });
+    if (creditRes?.exceeded && cfSettings.creditLimitMode === 'block') {
+      setError(
+        `Credit limit exceeded for ${effectiveParty?.name || 'Party'}! Limit: ${formatMoney(creditRes.limitPaise, {
+          symbol: company.currencySymbol,
+          showZero: true,
+        })}, Projected: ${formatMoney(creditRes.projectedExposurePaise, {
+          symbol: company.currencySymbol,
+          showZero: true,
+        })}. Increase limit or change mode in Party Reminders & Credit Limits.`
+      );
+      return;
+    }
+
     const trimmedNo = voucherNo.trim();
     if (!asDuplicate && trimmedNo) {
       const dupVch = dataset.vouchers.find(
@@ -2021,6 +2160,23 @@ export function VoucherEntryScreen({
           totalDebitPaise: finalEntries.filter((x) => x.drCr === 'Dr').reduce((s, x) => s + x.amountPaise, 0),
           totalCreditPaise: finalEntries.filter((x) => x.drCr === 'Cr').reduce((s, x) => s + x.amountPaise, 0),
           narration: narration.trim(),
+          ...(editingVoucher && !asDuplicate
+            ? {
+                ...(editingVoucher.irn ? { irn: editingVoucher.irn } : {}),
+                ...(editingVoucher.ackNo ? { ackNo: editingVoucher.ackNo } : {}),
+                ...(editingVoucher.ackDate ? { ackDate: editingVoucher.ackDate } : {}),
+                ...(editingVoucher.signedQrCode ? { signedQrCode: editingVoucher.signedQrCode } : {}),
+                ...(editingVoucher.ewbNo ? { ewbNo: editingVoucher.ewbNo } : {}),
+                ...(editingVoucher.ewbDate ? { ewbDate: editingVoucher.ewbDate } : {}),
+                ...(editingVoucher.ewbValidTill ? { ewbValidTill: editingVoucher.ewbValidTill } : {}),
+                ...(editingVoucher.transporterName ? { transporterName: editingVoucher.transporterName } : {}),
+                ...(editingVoucher.transporterId ? { transporterId: editingVoucher.transporterId } : {}),
+                ...(editingVoucher.vehicleNo ? { vehicleNo: editingVoucher.vehicleNo } : {}),
+                ...(editingVoucher.transportMode ? { transportMode: editingVoucher.transportMode } : {}),
+                ...(editingVoucher.distanceKm ? { distanceKm: editingVoucher.distanceKm } : {}),
+                ...(editingVoucher.placeOfSupply ? { placeOfSupply: editingVoucher.placeOfSupply } : {}),
+              }
+            : {}),
         },
         !preview.isManual && preview.configId
           ? { voucherTypeId: preview.configId, prefix: preview.prefix }
@@ -2617,6 +2773,94 @@ export function VoucherEntryScreen({
       : (entries[0]?.ledgerId ? dataset.ledgers.find((l) => l.id === entries[0]?.ledgerId)?.name : '') ||
         'Cash / Counter Party';
 
+  const isSalesUpiEligible =
+    (voucherType === 'Sales' || voucherType === 'Receipt' || voucherType === 'Sales Order') &&
+    totalAmountPaise > 0 &&
+    compliancePrefs.showUpiQrOnInvoice &&
+    Boolean(compliancePrefs.upiId.trim());
+
+  const cashflowSettings = useMemo(() => loadCashflowSettings(company.id), [company.id, showPrintModal]);
+
+  const liveCreditLimitCheck = useMemo(
+    () =>
+      checkPartyCreditLimit({
+        dataset,
+        partyLedger: selectedParty,
+        voucherType,
+        voucherDate: date,
+        newTotalPaise: totalAmountPaise,
+        editingVoucher,
+      }),
+    [dataset, selectedParty, voucherType, date, totalAmountPaise, editingVoucher]
+  );
+
+  const invoiceShareText = useMemo(
+    () =>
+      buildInvoiceShareMessage({
+        company,
+        voucherType,
+        voucherNo: activeDocNo,
+        date,
+        partyName: partyDisplayName,
+        amountPaise: totalAmountPaise,
+      }),
+    [company, voucherType, activeDocNo, date, partyDisplayName, totalAmountPaise]
+  );
+
+  useEffect(() => {
+    if (!showPrintModal) return;
+    let cancelled = false;
+    if (isSalesUpiEligible) {
+      const uri = buildUpiUri({
+        upiId: compliancePrefs.upiId,
+        payeeName: compliancePrefs.upiPayeeName || company.name,
+        amountRupees: totalAmountPaise / 100,
+        note: `${compliancePrefs.upiNotePrefix || 'Inv'}-${voucherNo || preview.nextNo}`,
+      });
+      generateQrDataUrl(uri, 140)
+        .then((u) => {
+          if (!cancelled) setUpiQrUrl(u);
+        })
+        .catch(() => {
+          if (!cancelled) setUpiQrUrl('');
+        });
+    } else {
+      setUpiQrUrl('');
+    }
+    const irnPayload =
+      editingVoucher?.signedQrCode ||
+      (editingVoucher?.irn
+        ? `IRN:${editingVoucher.irn}|Doc:${editingVoucher.voucherNo}|Amt:${(totalAmountPaise / 100).toFixed(2)}`
+        : '');
+    if (irnPayload) {
+      generateQrDataUrl(irnPayload, 140)
+        .then((u) => {
+          if (!cancelled) setIrnQrUrl(u);
+        })
+        .catch(() => {
+          if (!cancelled) setIrnQrUrl('');
+        });
+    } else {
+      setIrnQrUrl('');
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    showPrintModal,
+    isSalesUpiEligible,
+    compliancePrefs.upiId,
+    compliancePrefs.upiPayeeName,
+    compliancePrefs.upiNotePrefix,
+    company.name,
+    totalAmountPaise,
+    voucherNo,
+    preview.nextNo,
+    editingVoucher?.irn,
+    editingVoucher?.signedQrCode,
+    editingVoucher?.voucherNo,
+  ]);
+
   const simplePrintableContent = (
     <div className="inv-sheet inv-simple">
       <div className="inv-simple-head">
@@ -2863,6 +3107,41 @@ export function VoucherEntryScreen({
       {narration && (
         <div className="mt-1">
           <strong>Narration:</strong> {narration}
+        </div>
+      )}
+
+      {(editingVoucher?.irn || editingVoucher?.ewbNo) && (
+        <div className="mt-1 inv-muted" style={{ fontSize: '9.5px' }}>
+          {editingVoucher?.irn && (
+            <div className="inv-mono">
+              <strong>IRN:</strong> {editingVoucher.irn}
+              {editingVoucher.ackNo ? ` | Ack: ${editingVoucher.ackNo}` : ''}
+            </div>
+          )}
+          {editingVoucher?.ewbNo && (
+            <div className="inv-mono">
+              <strong>E-Way Bill:</strong> {editingVoucher.ewbNo}
+              {editingVoucher.vehicleNo ? ` | Veh: ${editingVoucher.vehicleNo}` : ''}
+            </div>
+          )}
+        </div>
+      )}
+
+      {(upiQrUrl || irnQrUrl) && (
+        <div style={{ display: 'flex', gap: '12px', marginTop: '8px', alignItems: 'flex-start' }}>
+          {upiQrUrl && (
+            <div className="inv-qr-box">
+              <img src={upiQrUrl} alt="UPI Payment QR" style={{ width: '74px', height: '74px' }} />
+              <div style={{ fontSize: '8px', fontWeight: 700, marginTop: '2px' }}>SCAN TO PAY (UPI)</div>
+              <div style={{ fontSize: '7.5px', color: '#475569' }}>{compliancePrefs.upiId}</div>
+            </div>
+          )}
+          {irnQrUrl && (
+            <div className="inv-qr-box">
+              <img src={irnQrUrl} alt="E-Invoice IRN QR" style={{ width: '74px', height: '74px' }} />
+              <div style={{ fontSize: '8px', fontWeight: 700, marginTop: '2px' }}>E-INVOICE QR</div>
+            </div>
+          )}
         </div>
       )}
 
@@ -3358,6 +3637,41 @@ export function VoucherEntryScreen({
                 </div>
               </div>
             )}
+            {(editingVoucher?.irn || editingVoucher?.ewbNo) && (
+              <div style={{ fontSize: '9px', borderBottom: '1px dashed #cbd5e1', paddingBottom: '4px' }}>
+                {editingVoucher?.irn && (
+                  <div className="inv-mono" style={{ wordBreak: 'break-all' }}>
+                    <strong>IRN:</strong> {editingVoucher.irn}
+                    {editingVoucher.ackNo ? ` · Ack: ${editingVoucher.ackNo}` : ''}
+                    {editingVoucher.ackDate ? ` (${editingVoucher.ackDate})` : ''}
+                  </div>
+                )}
+                {editingVoucher?.ewbNo && (
+                  <div className="inv-mono">
+                    <strong>E-Way Bill:</strong> {editingVoucher.ewbNo}
+                    {editingVoucher.ewbValidTill ? ` · Valid: ${editingVoucher.ewbValidTill}` : ''}
+                    {editingVoucher.vehicleNo ? ` · Veh: ${editingVoucher.vehicleNo}` : ''}
+                  </div>
+                )}
+              </div>
+            )}
+            {(upiQrUrl || irnQrUrl) && (
+              <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start', paddingTop: '2px' }}>
+                {upiQrUrl && (
+                  <div className="inv-qr-box">
+                    <img src={upiQrUrl} alt="UPI QR" style={{ width: '74px', height: '74px' }} />
+                    <div style={{ fontSize: '7.5px', fontWeight: 700, marginTop: '2px' }}>SCAN TO PAY (UPI)</div>
+                    <div style={{ fontSize: '7px', color: '#475569' }}>{compliancePrefs.upiId}</div>
+                  </div>
+                )}
+                {irnQrUrl && (
+                  <div className="inv-qr-box">
+                    <img src={irnQrUrl} alt="E-Invoice QR" style={{ width: '74px', height: '74px' }} />
+                    <div style={{ fontSize: '7.5px', fontWeight: 700, marginTop: '2px' }}>E-INVOICE QR</div>
+                  </div>
+                )}
+              </div>
+            )}
             {narration && (
               <div>
                 <div className="inv-pro-sec-label">Narration / Remarks</div>
@@ -3385,9 +3699,155 @@ export function VoucherEntryScreen({
     </div>
   );
 
+  const thermalPrintableContent = (
+    <div
+      className="inv-thermal"
+      style={{
+        maxWidth: printFormat === 'thermal58' ? '52mm' : '74mm',
+        margin: '0 auto',
+        padding: '6px 4px',
+        fontFamily: '"IBM Plex Mono", "Courier New", monospace',
+        fontSize: printFormat === 'thermal58' ? '9.5px' : '10.5px',
+        color: '#000',
+      }}
+    >
+      <div className="inv-thermal-center">
+        <div style={{ fontWeight: 700, fontSize: printFormat === 'thermal58' ? '12px' : '13px', textTransform: 'uppercase' }}>
+          {company.mailingName || company.name}
+        </div>
+        {(company.address || company.city) && (
+          <div style={{ fontSize: '9px' }}>
+            {[company.address, company.city].filter(Boolean).join(', ')}
+          </div>
+        )}
+        {company.gstin && <div style={{ fontSize: '9px' }}>GSTIN: {company.gstin}</div>}
+        {company.phone && <div style={{ fontSize: '9px' }}>Ph: {company.phone}</div>}
+        <div style={{ fontWeight: 700, marginTop: '3px', fontSize: '10.5px' }}>
+          {voucherType === 'Sales' ? 'TAX INVOICE / CASH MEMO' : docTitle}
+        </div>
+      </div>
+      <div className="inv-thermal-rule" />
+      <div className="inv-thermal-kv">
+        <span>Bill: <strong>{activeDocNo}</strong></span>
+        <span>{formatDateDisplay(date, company.dateFormat)}</span>
+      </div>
+      <div className="inv-thermal-kv">
+        <span>Party: {partyDisplayName}</span>
+      </div>
+      {selectedParty?.gstin && (
+        <div className="inv-thermal-kv">
+          <span>GSTIN: {selectedParty.gstin}</span>
+        </div>
+      )}
+      <div className="inv-thermal-rule" />
+      {mode === 'inventory' && computedInv.lines.length > 0 ? (
+        <table className="inv-thermal-table">
+          <thead>
+            <tr>
+              <th style={{ textAlign: 'left' }}>Item</th>
+              <th style={{ textAlign: 'right' }}>Qty</th>
+              <th style={{ textAlign: 'right' }}>Rate</th>
+              <th style={{ textAlign: 'right' }}>Amt</th>
+            </tr>
+          </thead>
+          <tbody>
+            {computedInv.lines.map((r, i) => (
+              <tr key={i}>
+                <td style={{ textAlign: 'left' }}>
+                  {r.stockItemName}
+                  {r.gstRate > 0 ? <div style={{ fontSize: '8px', color: '#475569' }}>GST {r.gstRate}%</div> : null}
+                </td>
+                <td style={{ textAlign: 'right' }}>{r.quantity}</td>
+                <td style={{ textAlign: 'right' }}>{(r.ratePaise / 100).toFixed(2)}</td>
+                <td style={{ textAlign: 'right' }}>{(r.totalPaise / 100).toFixed(2)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <table className="inv-thermal-table">
+          <thead>
+            <tr>
+              <th style={{ textAlign: 'left' }}>Particulars</th>
+              <th style={{ textAlign: 'right' }}>Amt</th>
+            </tr>
+          </thead>
+          <tbody>
+            {entries
+              .filter((e) => e.ledgerId && toMinor(e.amount) > 0)
+              .map((e, i) => (
+                <tr key={i}>
+                  <td style={{ textAlign: 'left' }}>
+                    {dataset.ledgers.find((l) => l.id === e.ledgerId)?.name || 'Entry'}
+                  </td>
+                  <td style={{ textAlign: 'right' }}>{(toMinor(e.amount) / 100).toFixed(2)}</td>
+                </tr>
+              ))}
+          </tbody>
+        </table>
+      )}
+      <div className="inv-thermal-rule" />
+      {mode === 'inventory' && (
+        <>
+          <div className="inv-thermal-kv">
+            <span>Taxable</span>
+            <span>{formatMoney(computedInv.taxableSum, { symbol: company.currencySymbol, decimals: 2, showZero: true })}</span>
+          </div>
+          {computedInv.cgstSum > 0 && (
+            <div className="inv-thermal-kv">
+              <span>CGST</span>
+              <span>{formatMoney(computedInv.cgstSum, { symbol: company.currencySymbol, decimals: 2, showZero: true })}</span>
+            </div>
+          )}
+          {computedInv.sgstSum > 0 && (
+            <div className="inv-thermal-kv">
+              <span>SGST</span>
+              <span>{formatMoney(computedInv.sgstSum, { symbol: company.currencySymbol, decimals: 2, showZero: true })}</span>
+            </div>
+          )}
+          {computedInv.igstSum > 0 && (
+            <div className="inv-thermal-kv">
+              <span>IGST</span>
+              <span>{formatMoney(computedInv.igstSum, { symbol: company.currencySymbol, decimals: 2, showZero: true })}</span>
+            </div>
+          )}
+          {computedInv.roundOff !== 0 && (
+            <div className="inv-thermal-kv">
+              <span>Round Off</span>
+              <span>{formatMoney(computedInv.roundOff, { symbol: company.currencySymbol, decimals: 2, showZero: true })}</span>
+            </div>
+          )}
+        </>
+      )}
+      <div className="inv-thermal-grand">
+        <span>TOTAL</span>
+        <span>{formatMoney(totalAmountPaise, { symbol: company.currencySymbol, decimals: 2, showZero: true })}</span>
+      </div>
+      {upiQrUrl && (
+        <div className="inv-thermal-center" style={{ marginTop: '6px' }}>
+          <img
+            src={upiQrUrl}
+            alt="UPI QR"
+            style={{ width: printFormat === 'thermal58' ? '92px' : '112px', height: printFormat === 'thermal58' ? '92px' : '112px', margin: '0 auto', display: 'block' }}
+          />
+          <div style={{ fontSize: '8.5px', fontWeight: 700, marginTop: '2px' }}>SCAN &amp; PAY VIA UPI</div>
+          <div style={{ fontSize: '8px' }}>{compliancePrefs.upiId}</div>
+        </div>
+      )}
+      <div className="inv-thermal-rule" />
+      <div className="inv-thermal-center" style={{ fontSize: '9px' }}>
+        {compliancePrefs.thermalFooterNote || 'Thank you! Visit again.'}
+      </div>
+    </div>
+  );
+
   const printableBody = (
     <div ref={printSheetRef} className="bg-white text-slate-900">
-      {printFormat === 'simple' ? simplePrintableContent : professionalPrintableContent}
+      {printFormat === 'simple'
+        ? simplePrintableContent
+        : printFormat === 'thermal58' || printFormat === 'thermal80'
+        ? thermalPrintableContent
+        : professionalPrintableContent}
     </div>
   );
 
@@ -3936,8 +4396,44 @@ export function VoucherEntryScreen({
       <div className="sa-vch-sheet flex-1 overflow-y-auto no-print flex flex-col bg-[var(--sa-surface)]">
         <div className="w-full min-h-full flex-1 flex flex-col bg-[var(--sa-surface)]">
           {/* Inline Notices */}
-          {(error || savedNotice || (mode === 'inventory' && computedInv.warnings.length > 0)) && (
+          {(error ||
+            savedNotice ||
+            (liveCreditLimitCheck && (liveCreditLimitCheck.exceeded || liveCreditLimitCheck.nearLimit)) ||
+            (mode === 'inventory' && computedInv.warnings.length > 0)) && (
             <div className="px-6 pt-4 space-y-2 shrink-0">
+              {liveCreditLimitCheck && (liveCreditLimitCheck.exceeded || liveCreditLimitCheck.nearLimit) && (
+                <div
+                  className={`rounded-[4px] border px-3 py-2 text-[12.5px] font-medium flex items-center gap-2 ${
+                    liveCreditLimitCheck.exceeded
+                      ? 'border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300'
+                      : 'border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300'
+                  }`}
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>
+                    {liveCreditLimitCheck.exceeded
+                      ? `Credit Limit EXCEEDED for ${selectedParty?.name}: `
+                      : `Credit Limit Alert (${liveCreditLimitCheck.utilizationPct}% used) for ${selectedParty?.name}: `}
+                    Projected{' '}
+                    <strong>
+                      {formatMoney(liveCreditLimitCheck.projectedExposurePaise, {
+                        symbol: company.currencySymbol,
+                        showZero: true,
+                      })}
+                    </strong>{' '}
+                    / Limit{' '}
+                    <strong>
+                      {formatMoney(liveCreditLimitCheck.limitPaise, {
+                        symbol: company.currencySymbol,
+                        showZero: true,
+                      })}
+                    </strong>
+                    {liveCreditLimitCheck.exceeded && cashflowSettings.creditLimitMode === 'block'
+                      ? ' (Save blocked by strict credit policy)'
+                      : ''}
+                  </span>
+                </div>
+              )}
               {error && (
                 <div className="rounded-[4px] border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 px-3 py-2 text-[13px] font-medium text-red-700 dark:text-red-300 flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0" />
@@ -5113,11 +5609,32 @@ export function VoucherEntryScreen({
                               }
                             }}
                           />
-                          {row.ledgerId && (
-                            <div className="px-2 pb-0.5 text-[11px] text-[var(--sa-muted)] font-mono tabular-nums">
-                              Bal: {formatSignedBalance(row.ledgerId)}
-                            </div>
-                          )}
+                          {row.ledgerId && (() => {
+                            const pBills = pendingBillsByLedger.get(row.ledgerId) || [];
+                            const hasAgst = row.billRefType === 'Agst Ref' && row.billRefName;
+                            return (
+                              <div className="px-2 pb-0.5 flex flex-wrap items-center gap-2 text-[11px] text-[var(--sa-muted)] font-mono tabular-nums">
+                                <span>Bal: {formatSignedBalance(row.ledgerId)}</span>
+                                {(pBills.length > 0 || hasAgst) && (
+                                  <button
+                                    type="button"
+                                    tabIndex={-1}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setBillPicker({ table: 'single', rowIdx: idx, ledgerId: row.ledgerId });
+                                    }}
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-[2px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface-alt)] text-[10.5px] font-sans font-semibold text-[var(--sa-navy)] dark:text-[var(--sa-primary)] hover:opacity-85 cursor-pointer"
+                                    title="Pick pending bills (Agst Ref)"
+                                  >
+                                    <ReceiptText className="w-3 h-3" />
+                                    {hasAgst
+                                      ? `Agst: ${row.billRefName}`
+                                      : `${pBills.length} bill${pBills.length === 1 ? '' : 's'} pending · Settle`}
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </td>
                         {showExtraCols && (
                           <>
@@ -5143,13 +5660,15 @@ export function VoucherEntryScreen({
                               <div className="flex items-center gap-1">
                                 <select
                                   value={row.billRefType}
-                                  onChange={(e) =>
+                                  onChange={(e) => {
+                                    const nextType = e.target.value as BillRefType;
                                     setSingleLines((prev) =>
-                                      prev.map((r, i) =>
-                                        i === idx ? { ...r, billRefType: e.target.value as BillRefType } : r
-                                      )
-                                    )
-                                  }
+                                      prev.map((r, i) => (i === idx ? { ...r, billRefType: nextType } : r))
+                                    );
+                                    if (nextType === 'Agst Ref' && row.ledgerId) {
+                                      setBillPicker({ table: 'single', rowIdx: idx, ledgerId: row.ledgerId });
+                                    }
+                                  }}
                                   className="text-[12px] w-16 shrink-0 px-1"
                                 >
                                   <option value="New Ref">New</option>
@@ -5164,9 +5683,28 @@ export function VoucherEntryScreen({
                                       prev.map((r, i) => (i === idx ? { ...r, billRefName: e.target.value } : r))
                                     )
                                   }
+                                  onKeyDown={(e) => {
+                                    if (row.billRefType === 'Agst Ref' && row.ledgerId && (e.key === 'F4' || e.key === 'ArrowDown')) {
+                                      e.preventDefault();
+                                      setBillPicker({ table: 'single', rowIdx: idx, ledgerId: row.ledgerId });
+                                    }
+                                  }}
                                   placeholder="Ref #"
                                   className="w-full px-1.5 text-[12.5px] font-mono"
                                 />
+                                {row.ledgerId && row.billRefType === 'Agst Ref' && (
+                                  <button
+                                    type="button"
+                                    tabIndex={-1}
+                                    onClick={() =>
+                                      setBillPicker({ table: 'single', rowIdx: idx, ledgerId: row.ledgerId })
+                                    }
+                                    className="p-1 shrink-0 rounded-[2px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface-alt)] text-[var(--sa-navy)] dark:text-[var(--sa-primary)] hover:opacity-80"
+                                    title="Select Pending Bills (F4 / ↓)"
+                                  >
+                                    <ReceiptText className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
                               </div>
                             </td>
                             <td>
@@ -5339,11 +5877,32 @@ export function VoucherEntryScreen({
                               }
                             }}
                           />
-                          {row.ledgerId && (
-                            <div className="px-2 pb-0.5 text-[11px] text-[var(--sa-muted)] font-mono tabular-nums">
-                              Bal: {formatSignedBalance(row.ledgerId)}
-                            </div>
-                          )}
+                          {row.ledgerId && (() => {
+                            const pBills = pendingBillsByLedger.get(row.ledgerId) || [];
+                            const hasAgst = row.billRefType === 'Agst Ref' && row.billRefName;
+                            return (
+                              <div className="px-2 pb-0.5 flex flex-wrap items-center gap-2 text-[11px] text-[var(--sa-muted)] font-mono tabular-nums">
+                                <span>Bal: {formatSignedBalance(row.ledgerId)}</span>
+                                {(pBills.length > 0 || hasAgst) && (
+                                  <button
+                                    type="button"
+                                    tabIndex={-1}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setBillPicker({ table: 'double', rowIdx: idx, ledgerId: row.ledgerId });
+                                    }}
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-[2px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface-alt)] text-[10.5px] font-sans font-semibold text-[var(--sa-navy)] dark:text-[var(--sa-primary)] hover:opacity-85 cursor-pointer"
+                                    title="Pick pending bills (Agst Ref)"
+                                  >
+                                    <ReceiptText className="w-3 h-3" />
+                                    {hasAgst
+                                      ? `Agst: ${row.billRefName}`
+                                      : `${pBills.length} bill${pBills.length === 1 ? '' : 's'} pending · Settle`}
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </td>
                         {showExtraCols && (
                           <>
@@ -5369,13 +5928,15 @@ export function VoucherEntryScreen({
                               <div className="flex items-center gap-1">
                                 <select
                                   value={row.billRefType}
-                                  onChange={(e) =>
+                                  onChange={(e) => {
+                                    const nextType = e.target.value as BillRefType;
                                     setEntries((prev) =>
-                                      prev.map((r, i) =>
-                                        i === idx ? { ...r, billRefType: e.target.value as BillRefType } : r
-                                      )
-                                    )
-                                  }
+                                      prev.map((r, i) => (i === idx ? { ...r, billRefType: nextType } : r))
+                                    );
+                                    if (nextType === 'Agst Ref' && row.ledgerId) {
+                                      setBillPicker({ table: 'double', rowIdx: idx, ledgerId: row.ledgerId });
+                                    }
+                                  }}
                                   className="text-[12px] w-16 shrink-0 px-1"
                                 >
                                   <option value="New Ref">New</option>
@@ -5390,9 +5951,28 @@ export function VoucherEntryScreen({
                                       prev.map((r, i) => (i === idx ? { ...r, billRefName: e.target.value } : r))
                                     )
                                   }
+                                  onKeyDown={(e) => {
+                                    if (row.billRefType === 'Agst Ref' && row.ledgerId && (e.key === 'F4' || e.key === 'ArrowDown')) {
+                                      e.preventDefault();
+                                      setBillPicker({ table: 'double', rowIdx: idx, ledgerId: row.ledgerId });
+                                    }
+                                  }}
                                   placeholder="Ref #"
                                   className="w-full px-1.5 text-[12.5px] font-mono"
                                 />
+                                {row.ledgerId && row.billRefType === 'Agst Ref' && (
+                                  <button
+                                    type="button"
+                                    tabIndex={-1}
+                                    onClick={() =>
+                                      setBillPicker({ table: 'double', rowIdx: idx, ledgerId: row.ledgerId })
+                                    }
+                                    className="p-1 shrink-0 rounded-[2px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface-alt)] text-[var(--sa-navy)] dark:text-[var(--sa-primary)] hover:opacity-80"
+                                    title="Select Pending Bills (F4 / ↓)"
+                                  >
+                                    <ReceiptText className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
                               </div>
                             </td>
                             <td>
@@ -6262,6 +6842,27 @@ export function VoucherEntryScreen({
         }}
       />
 
+      {/* TallyPrime-style Agst Ref Pending Bills Popup */}
+      <PendingBillsModal
+        open={billPicker !== null}
+        company={company}
+        ledger={billPickerLedger}
+        pendingBills={billPicker ? pendingBillsByLedger.get(billPicker.ledgerId) || [] : []}
+        alreadyAllocated={billPickerAlreadyAllocated}
+        currentBillRef={activeBillPickerRow?.billRefName || ''}
+        currentAmountPaise={activeBillPickerRow ? toMinor(activeBillPickerRow.amount) : 0}
+        onApply={applySelectedBills}
+        onClose={() => {
+          const prev = billPicker;
+          setBillPicker(null);
+          if (prev) {
+            scheduleVoucherFocus(
+              prev.table === 'single' ? `[data-se-end="${prev.rowIdx}"]` : `[data-de-end="${prev.rowIdx}"]`
+            );
+          }
+        }}
+      />
+
       {/* Quick Ledger Create/Alter Modal */}
       {quickLedgerModal !== null && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 no-print">
@@ -6449,9 +7050,67 @@ export function VoucherEntryScreen({
                   >
                     Professional
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => changePrintFormat('thermal80')}
+                    className={`px-3 py-1 text-sm font-medium border-l border-[var(--sa-border-strong)] cursor-pointer ${
+                      printFormat === 'thermal80'
+                        ? 'bg-[var(--sa-navy)] text-white'
+                        : 'bg-[var(--sa-surface-alt)] text-[var(--sa-text)]'
+                    }`}
+                  >
+                    POS 80mm
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => changePrintFormat('thermal58')}
+                    className={`px-3 py-1 text-sm font-medium border-l border-[var(--sa-border-strong)] cursor-pointer ${
+                      printFormat === 'thermal58'
+                        ? 'bg-[var(--sa-navy)] text-white'
+                        : 'bg-[var(--sa-surface-alt)] text-[var(--sa-text)]'
+                    }`}
+                  >
+                    POS 58mm
+                  </button>
                 </div>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-1.5">
+                <a
+                  href={buildWhatsAppUrl(
+                    selectedParty?.mobile,
+                    invoiceShareText,
+                    cashflowSettings.countryCode
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="sa-btn text-emerald-700 dark:text-emerald-400"
+                  title="Share on WhatsApp"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>WhatsApp</span>
+                </a>
+                <a
+                  href={buildMailtoUrl(
+                    selectedParty?.email,
+                    `${voucherType} #${activeDocNo} — ${company.name}`,
+                    invoiceShareText
+                  )}
+                  className="sa-btn"
+                  title="Share via Email"
+                >
+                  <Mail className="w-3.5 h-3.5" />
+                  <span>Email</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(invoiceShareText);
+                  }}
+                  className="sa-btn"
+                  title="Copy invoice message"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                </button>
                 <button type="button" onClick={handlePrintVoucher} className="sa-btn-primary">
                   Print / Save PDF
                 </button>
@@ -6461,7 +7120,15 @@ export function VoucherEntryScreen({
                     downloadPrintableHtml(
                       printSheetRef.current,
                       `${company.name} - ${voucherType} #${voucherNo || preview.nextNo}`,
-                      `${voucherType}_${printFormat}_${voucherNo || preview.nextNo}`
+                      `${voucherType}_${printFormat}_${voucherNo || preview.nextNo}`,
+                      {
+                        thermalWidth:
+                          printFormat === 'thermal58'
+                            ? '58mm'
+                            : printFormat === 'thermal80'
+                            ? '80mm'
+                            : undefined,
+                      }
                     )
                   }
                   className="sa-btn"

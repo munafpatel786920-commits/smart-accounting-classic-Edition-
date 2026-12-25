@@ -7,11 +7,14 @@ import {
   ChevronDown,
   ChevronRight,
   Columns3,
+  Copy,
   Download,
   FileSpreadsheet,
   GitCompareArrows,
   Landmark,
   Layers,
+  Mail,
+  MessageCircle,
   Printer,
   Receipt,
   Scale,
@@ -22,6 +25,12 @@ import {
 } from 'lucide-react';
 import type { Company, CompanyDataset, ScreenId, Voucher } from '../types/accounting';
 import type { NavOptions } from '../types/workspace';
+import {
+  buildLedgerShareMessage,
+  buildMailtoUrl,
+  buildWhatsAppUrl,
+  loadCashflowSettings,
+} from '../utils/partyCashflow';
 import {
   computeBalanceSheet,
   computeCashFlow,
@@ -1899,13 +1908,56 @@ export function FinancialReports({
                     </select>
                   </div>
 
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-2">
                     {activeLdg?.gstin && (
                       <span className="text-[13px] font-mono text-[var(--sa-accent-text)]">
                         GSTIN: {activeLdg.gstin}
                       </span>
                     )}
-                    <div className="relative w-56">
+                    {screen === 'report_ledger' && activeLdg && (() => {
+                      const cf = loadCashflowSettings(company.id);
+                      const msg = buildLedgerShareMessage({
+                        company,
+                        ledgerName: activeLdg.name,
+                        fromDate,
+                        toDate,
+                        openingText: fmt(Math.abs(stmt.openingSignedDr), true) + (stmt.openingSignedDr >= 0 ? ' Dr' : ' Cr'),
+                        debitText: fmt(stmt.totalDr, true),
+                        creditText: fmt(stmt.totalCr, true),
+                        closingText: fmt(Math.abs(stmt.closingSignedDr), true) + (stmt.closingSignedDr >= 0 ? ' Dr' : ' Cr'),
+                      });
+                      return (
+                        <div className="inline-flex items-center gap-1">
+                          <a
+                            href={buildWhatsAppUrl(activeLdg.mobile, msg, cf.countryCode)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="sa-btn py-1 px-2 text-[12px] text-emerald-700 dark:text-emerald-400"
+                            title="Share Statement on WhatsApp"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            <span>WhatsApp</span>
+                          </a>
+                          <a
+                            href={buildMailtoUrl(activeLdg.email, `Account Statement — ${company.name}`, msg)}
+                            className="sa-btn py-1 px-2 text-[12px]"
+                            title="Email Statement Summary"
+                          >
+                            <Mail className="w-3.5 h-3.5" />
+                            <span>Email</span>
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => void navigator.clipboard?.writeText(msg)}
+                            className="sa-btn py-1 px-2 text-[12px]"
+                            title="Copy Statement Summary"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })()}
+                    <div className="relative w-52">
                       <Search className="w-3.5 h-3.5 text-[var(--sa-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         data-sa-search="true"
@@ -2281,15 +2333,24 @@ export function FinancialReports({
                 </button>
               </div>
 
-              <div className="relative w-full sm:w-72">
-                <Search className="w-4 h-4 text-[var(--sa-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  data-sa-search="true"
-                  className="sa-input w-full pl-8"
-                  placeholder="Filter party or bill ref..."
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => onNavigateReport?.('party_cashflow')}
+                  className="sa-btn-primary text-[12.5px]"
+                >
+                  Reminders &amp; Interest
+                </button>
+                <div className="relative w-full sm:w-64">
+                  <Search className="w-4 h-4 text-[var(--sa-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    data-sa-search="true"
+                    className="sa-input w-full pl-8"
+                    placeholder="Filter party or bill ref..."
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
+                </div>
               </div>
             </div>
 
@@ -2379,28 +2440,46 @@ export function FinancialReports({
         {/* GST REPORTS */}
         {screen === 'report_gst' && (
           <div className="w-full space-y-3.5">
-            <div className="inline-flex flex-wrap items-center border border-[var(--sa-border-strong)] rounded-[3px] bg-[var(--sa-surface-alt)] p-0.5 no-print">
-              {(
-                [
-                  ['gstr3b', 'GSTR-3B Summary'],
-                  ['gstr1', 'GSTR-1 Sales Register'],
-                  ['hsn', 'HSN Summary'],
-                  ['itc', 'Input Tax Credit (ITC)'],
-                ] as const
-              ).map(([id, label]) => (
+            <div className="flex flex-wrap items-center justify-between gap-2 no-print">
+              <div className="inline-flex flex-wrap items-center border border-[var(--sa-border-strong)] rounded-[3px] bg-[var(--sa-surface-alt)] p-0.5">
+                {(
+                  [
+                    ['gstr3b', 'GSTR-3B Summary'],
+                    ['gstr1', 'GSTR-1 Sales Register'],
+                    ['hsn', 'HSN Summary'],
+                    ['itc', 'Input Tax Credit (ITC)'],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setGstTab(id)}
+                    className={`px-3.5 py-1.5 rounded-[2px] text-[13.5px] font-semibold cursor-pointer whitespace-nowrap ${
+                      gstTab === id
+                        ? 'bg-[var(--sa-navy)] text-white'
+                        : 'text-[var(--sa-muted)] hover:text-[var(--sa-text)]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
-                  key={id}
                   type="button"
-                  onClick={() => setGstTab(id)}
-                  className={`px-3.5 py-1.5 rounded-[2px] text-[13.5px] font-semibold cursor-pointer whitespace-nowrap ${
-                    gstTab === id
-                      ? 'bg-[var(--sa-navy)] text-white'
-                      : 'text-[var(--sa-muted)] hover:text-[var(--sa-text)]'
-                  }`}
+                  onClick={() => onNavigateReport?.('report_gstr2b')}
+                  className="sa-btn text-[12.5px]"
                 >
-                  {label}
+                  GSTR-2A/2B Recon
                 </button>
-              ))}
+                <button
+                  type="button"
+                  onClick={() => onNavigateReport?.('einvoice_eway')}
+                  className="sa-btn-primary text-[12.5px]"
+                >
+                  E-Invoice / E-Way / UPI QR
+                </button>
+              </div>
             </div>
 
             {gstTab === 'gstr3b' && (

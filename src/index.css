@@ -813,95 +813,50 @@ a:focus-visible,
   background: #475569;
 }
 
-/* Smart Desk Viewport-Height Adaptive Sizing (Guaranteed Zero-Scroll on Preview, Laptop & Full Screen) */
+/* Smart Desk Viewport-Height Adaptive Sizing (Left Workspace + Full-Height Right Command Board) */
 .sa-desk-wrap {
-  padding: 8px 14px;
-  gap: 6px;
-}
-
-.sa-desk-cmd-card {
-  padding: 9px 14px;
+  padding: 8px 12px;
+  gap: 8px;
 }
 
 .sa-desk-cmd-row {
-  padding: 4.5px 9px;
+  padding: 3.5px 9px;
 }
 
 .sa-desk-bottom-cell {
-  padding: 6px 12px;
+  padding: 8px 12px;
 }
 
 .sa-desk-recent-row {
-  padding: 5px 12px;
+  padding: 6px 14px;
 }
 
 .sa-desk-pulse-cell {
-  padding: 6px 12px;
+  padding: 8px 12px;
 }
 
-@media (max-height: 819px) {
+@media (max-height: 760px) {
   .sa-desk-pulse-extra {
     display: none !important;
   }
-}
 
-@media (max-height: 879px) {
   .sa-desk-cmd-footer {
     display: none !important;
   }
-}
 
-@media (max-height: 899px) {
-  .sa-desk-recent-extra {
-    display: none !important;
-  }
-}
-
-@media (max-height: 959px) {
-  .sa-desk-cmd-sub {
-    display: none !important;
+  .sa-desk-cmd-row {
+    padding: 2.5px 8px;
   }
 }
 
 @media (min-height: 820px) {
   .sa-desk-wrap {
-    padding: 10px 16px;
-    gap: 8px;
-  }
-
-  .sa-desk-cmd-card {
-    padding: 11px 16px;
-  }
-
-  .sa-desk-cmd-row {
-    padding: 5.5px 10px;
-  }
-
-  .sa-desk-bottom-cell {
-    padding: 8px 13px;
-  }
-
-  .sa-desk-recent-row {
-    padding: 6px 13px;
-  }
-
-  .sa-desk-pulse-cell {
-    padding: 7px 13px;
-  }
-}
-
-@media (min-height: 880px) {
-  .sa-desk-wrap {
-    padding: 12px 18px;
+    padding: 10px 14px;
     gap: 10px;
   }
 
-  .sa-desk-cmd-card {
-    padding: 12px 18px;
-  }
-
   .sa-desk-cmd-row {
-    padding: 6.5px 11px;
+    padding: 4.5px 10px;
   }
 
   .sa-desk-bottom-cell {
@@ -909,38 +864,34 @@ a:focus-visible,
   }
 
   .sa-desk-recent-row {
-    padding: 7px 14px;
+    padding: 7.5px 14px;
   }
 
   .sa-desk-pulse-cell {
-    padding: 8px 14px;
+    padding: 9px 14px;
   }
 }
 
-@media (min-height: 960px) {
+@media (min-height: 920px) {
   .sa-desk-wrap {
-    padding: 14px 22px;
+    padding: 12px 16px;
     gap: 12px;
   }
 
-  .sa-desk-cmd-card {
-    padding: 14px 20px;
-  }
-
   .sa-desk-cmd-row {
-    padding: 8px 12px;
+    padding: 6px 12px;
   }
 
   .sa-desk-bottom-cell {
-    padding: 12px 16px;
+    padding: 14px 16px;
   }
 
   .sa-desk-recent-row {
-    padding: 8px 16px;
+    padding: 9px 16px;
   }
 
   .sa-desk-pulse-cell {
-    padding: 10px 16px;
+    padding: 11px 16px;
   }
 }
 

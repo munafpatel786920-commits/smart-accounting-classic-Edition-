@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { LayoutDashboard, Menu } from 'lucide-react';
+import { Calculator, LayoutDashboard, Menu, Settings, SlidersHorizontal } from 'lucide-react';
 import type { Company, CompanyDataset, ScreenId, Voucher, VoucherKind } from '../types/accounting';
 import type { NavOptions } from '../types/workspace';
 import {
@@ -31,6 +31,7 @@ interface DashboardScreenProps {
   onOpenPeriodModal?: () => void;
   onOpenCommandPalette?: () => void;
   onOpenHelp?: () => void;
+  onToggleCalculator?: () => void;
   onBack?: () => void;
 }
 
@@ -86,6 +87,7 @@ export function DashboardScreen({
   onOpenPeriodModal,
   onOpenCommandPalette,
   onOpenHelp,
+  onToggleCalculator,
 }: DashboardScreenProps) {
   const sym = company.currencySymbol || '₹';
   const dec = company.decimalPlaces ?? 2;
@@ -282,16 +284,6 @@ export function DashboardScreen({
       ]
     : [];
 
-  const quickVoucherStrip: { k: string; label: string; primary?: boolean; action: () => void }[] = [
-    { k: 'F5', label: 'Payment', primary: true, action: () => menuCallbacks.onOpenVoucher('Payment') },
-    { k: 'F6', label: 'Receipt', action: () => menuCallbacks.onOpenVoucher('Receipt') },
-    { k: 'F4', label: 'Contra', action: () => menuCallbacks.onOpenVoucher('Contra') },
-    { k: 'F7', label: 'Journal', action: () => menuCallbacks.onOpenVoucher('Journal') },
-    { k: 'F8', label: 'Sales', action: () => menuCallbacks.onOpenVoucher('Sales') },
-    { k: 'F9', label: 'Purchase', action: () => menuCallbacks.onOpenVoucher('Purchase') },
-    { k: 'F10', label: 'Other', action: () => onOpenOtherVouchers?.() },
-  ];
-
   const snapshotRows = [
     {
       label: 'Total Sales',
@@ -387,297 +379,276 @@ export function DashboardScreen({
             </button>
           </div>
 
-          <span className="text-[11px] font-mono text-[var(--sa-muted)] hidden sm:inline whitespace-nowrap">
-            {homeView === 'desk'
-              ? '↑↓←→ Move · Letter Jump · Enter · / Search · H Dashboard · Alt+Q Menu'
-              : 'Esc Smart Desk · Click any metric or row to drill down'}
-          </span>
+          <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto no-scrollbar">
+            <button
+              type="button"
+              onClick={() => onNavigate('company_features')}
+              className="h-6 px-2 rounded-[2px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface)] hover:bg-[var(--sa-surface-hover)] text-[11px] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              title="F11 — Company Features: GST, Inventory, Payroll, Cost Centres, Multi-Currency"
+            >
+              <SlidersHorizontal className="w-3 h-3 text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)]" />
+              <span className="font-mono font-bold text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)]">F11</span>
+              <span className="font-semibold text-[var(--sa-text)]">Features</span>
+              <span className="hidden lg:inline text-[var(--sa-muted)]">· GST / Stock / Payroll</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('settings')}
+              className="h-6 px-2 rounded-[2px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface)] hover:bg-[var(--sa-surface-hover)] text-[11px] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              title="F12 — Configure: Settings, Theme, Display, Keyboard Shortcuts"
+            >
+              <Settings className="w-3 h-3 text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)]" />
+              <span className="font-mono font-bold text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)]">F12</span>
+              <span className="font-semibold text-[var(--sa-text)]">Configure</span>
+              <span className="hidden lg:inline text-[var(--sa-muted)]">· Settings / Theme</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onToggleCalculator?.()}
+              className="h-6 px-2 rounded-[2px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface)] hover:bg-[var(--sa-surface-hover)] text-[11px] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              title="Accounting Calculator with GST shortcuts (Alt+N / Ctrl+N)"
+            >
+              <Calculator className="w-3 h-3 text-[var(--sa-accent-text)]" />
+              <span className="font-mono font-bold text-[var(--sa-accent-text)]">Alt+N</span>
+              <span className="font-semibold text-[var(--sa-text)]">Calculator</span>
+            </button>
+          </div>
         </div>
 
         {homeView === 'desk' ? (
-          /* SMART DESK: Full-Width Zero-Scroll Executive Command Workspace */
+          /* SMART DESK: Left Workspace (Company + Pulse + Snapshot + Recent Entries) | Right Full-Height Command Board */
           <div className="flex-1 min-h-0 overflow-y-auto md:overflow-hidden bg-[var(--sa-bg)]">
-            <div className="w-full md:h-full min-h-full flex flex-col sa-desk-wrap">
-              {/* Top Company Ledger Ribbon */}
-              <section className="w-full bg-[var(--sa-surface)] border border-[var(--sa-border-strong)] border-t-[3px] border-t-[var(--sa-navy)] rounded-[4px] px-3.5 py-1.5 flex flex-col md:flex-row md:items-center justify-between gap-1.5 shadow-[0_1px_4px_rgba(15,31,53,0.06)] shrink-0">
-                <div className="min-w-0 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-                  <h1 className="font-display text-[16px] font-bold text-[var(--sa-text)] truncate">
-                    {company.name}
-                  </h1>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('companies')}
-                    className="text-[12px] font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    Switch (F3)
-                  </button>
-                  <div className="flex flex-wrap items-center gap-x-2 text-[11.5px] text-[var(--sa-muted)] font-mono tabular-nums">
-                    {company.gstin && (
-                      <>
-                        <span>GSTIN {company.gstin}</span>
-                        <span aria-hidden="true">·</span>
-                      </>
-                    )}
-                    <span>
-                      {dataset.vouchers.length} voucher{dataset.vouchers.length === 1 ? '' : 's'}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span>
-                      {dataset.ledgers.length} ledger{dataset.ledgers.length === 1 ? '' : 's'}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center divide-x divide-[var(--sa-border)] border-t md:border-t-0 pt-1.5 md:pt-0 border-[var(--sa-border)] shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => onOpenPeriodModal?.()}
-                    title="Change Accounting Period (Alt+F2)"
-                    className="pr-3 text-left hover:opacity-80 cursor-pointer"
-                  >
-                    <div className="text-[10.5px] text-[var(--sa-muted)] leading-tight">Financial Period</div>
-                    <div className="font-mono text-[12.5px] font-bold tabular-nums text-[var(--sa-text)] whitespace-nowrap">
-                      {formatDateDisplay(fromDate, company.dateFormat)} – {formatDateDisplay(toDate, company.dateFormat)}
+            <div className="w-full md:h-full min-h-full grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_350px] lg:grid-cols-[minmax(0,1fr)_410px] xl:grid-cols-[minmax(0,1fr)_460px] 2xl:grid-cols-[minmax(0,1fr)_500px] sa-desk-wrap items-stretch">
+              {/* LEFT SIDE: Company Name & Details + Financial Pulse + Business Snapshot + Recent Entries */}
+              <div className="min-w-0 min-h-0 md:h-full flex flex-col gap-2.5">
+                {/* Company Name & Details Card */}
+                <section className="w-full bg-[var(--sa-surface)] border border-[var(--sa-border-strong)] border-t-[3px] border-t-[var(--sa-navy)] rounded-[4px] px-4 py-2.5 flex flex-col xl:flex-row xl:items-center justify-between gap-2 shadow-[0_1px_4px_rgba(15,31,53,0.06)] shrink-0">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+                      <h1 className="font-display text-[18px] font-bold text-[var(--sa-text)] truncate">
+                        {company.name}
+                      </h1>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('companies')}
+                        className="text-[12px] font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        Switch (F3)
+                      </button>
                     </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => onOpenDateModal?.()}
-                    title="Change Active Voucher Date (F2)"
-                    className="px-3 text-left hover:opacity-80 cursor-pointer"
-                  >
-                    <div className="text-[10.5px] text-[var(--sa-muted)] leading-tight">Active Date (F2)</div>
-                    <div className="font-mono text-[12.5px] font-bold tabular-nums text-[var(--sa-text)] whitespace-nowrap">
-                      {formatWeekdayDate(currentDate || toDate, company.dateFormat)}
-                    </div>
-                  </button>
-
-                  <div className="pl-3 text-left">
-                    <div className="text-[10.5px] text-[var(--sa-muted)] leading-tight">Last Entry</div>
-                    <div className="font-mono text-[12.5px] font-bold tabular-nums text-[var(--sa-text)] whitespace-nowrap">
-                      {lastEntryDate ? formatDateDisplay(lastEntryDate, company.dateFormat) : 'No Entries'}
+                    <div className="flex flex-wrap items-center gap-x-2 text-[11.5px] text-[var(--sa-muted)] font-mono tabular-nums">
+                      {company.gstin && (
+                        <>
+                          <span>GSTIN {company.gstin}</span>
+                          <span aria-hidden="true">·</span>
+                        </>
+                      )}
+                      {company.city && (
+                        <>
+                          <span className="font-sans">{company.city}{company.state ? `, ${company.state}` : ''}</span>
+                          <span aria-hidden="true">·</span>
+                        </>
+                      )}
+                      <span>
+                        {dataset.vouchers.length} voucher{dataset.vouchers.length === 1 ? '' : 's'}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        {dataset.ledgers.length} ledger{dataset.ledgers.length === 1 ? '' : 's'}
+                      </span>
                     </div>
                   </div>
-                </div>
-              </section>
 
-              {/* Horizontal Quick Voucher Launch Strip */}
-              <div className="flex flex-wrap items-center justify-between gap-2 shrink-0 no-print">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[12px] font-bold text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)] mr-0.5 whitespace-nowrap">
-                    Quick Entry:
-                  </span>
-                  {quickVoucherStrip.map((item) => (
+                  <div className="flex flex-wrap items-center divide-x divide-[var(--sa-border)] border-t xl:border-t-0 pt-1.5 xl:pt-0 border-[var(--sa-border)] shrink-0">
                     <button
-                      key={item.k}
                       type="button"
-                      onClick={item.action}
-                      className={`px-2.5 py-0.5 rounded-[3px] text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors duration-150 whitespace-nowrap shrink-0 border ${
-                        item.primary
-                          ? 'bg-[var(--sa-accent)] border-[var(--sa-accent)] text-white hover:bg-[var(--sa-accent-hover)]'
-                          : 'bg-[var(--sa-surface)] border-[var(--sa-border-strong)] text-[var(--sa-text)] hover:border-[var(--sa-navy)] hover:bg-[var(--sa-select-bg)]'
-                      }`}
+                      onClick={() => onOpenPeriodModal?.()}
+                      title="Change Accounting Period (Alt+F2)"
+                      className="pr-3 text-left hover:opacity-80 cursor-pointer"
                     >
-                      <span>{item.label}</span>
-                      <span
-                        className={`font-mono text-[10.5px] font-bold ${
-                          item.primary ? 'text-teal-100' : 'text-[var(--sa-accent-text)]'
-                        }`}
-                      >
-                        {item.k}
-                      </span>
+                      <div className="text-[10.5px] text-[var(--sa-muted)] leading-tight">Financial Period</div>
+                      <div className="font-mono text-[12.5px] font-bold tabular-nums text-[var(--sa-text)] whitespace-nowrap">
+                        {formatDateDisplay(fromDate, company.dateFormat)} – {formatDateDisplay(toDate, company.dateFormat)}
+                      </div>
                     </button>
-                  ))}
-                </div>
 
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('company_features')}
-                    className="px-2.5 py-0.5 rounded-[3px] text-[12px] font-semibold border border-[var(--sa-border)] bg-[var(--sa-surface)] text-[var(--sa-text-secondary)] hover:text-[var(--sa-text)] hover:border-[var(--sa-border-strong)] cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    Features <span className="font-mono text-[10.5px] text-[var(--sa-muted)]">F11</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('settings')}
-                    className="px-2.5 py-0.5 rounded-[3px] text-[12px] font-semibold border border-[var(--sa-border)] bg-[var(--sa-surface)] text-[var(--sa-text-secondary)] hover:text-[var(--sa-text)] hover:border-[var(--sa-border-strong)] cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    Settings <span className="font-mono text-[10.5px] text-[var(--sa-muted)]">F12</span>
-                  </button>
-                </div>
-              </div>
+                    <button
+                      type="button"
+                      onClick={() => onOpenDateModal?.()}
+                      title="Change Active Voucher Date (F2)"
+                      className="px-3 text-left hover:opacity-80 cursor-pointer"
+                    >
+                      <div className="text-[10.5px] text-[var(--sa-muted)] leading-tight">Active Date (F2)</div>
+                      <div className="font-mono text-[12.5px] font-bold tabular-nums text-[var(--sa-text)] whitespace-nowrap">
+                        {formatWeekdayDate(currentDate || toDate, company.dateFormat)}
+                      </div>
+                    </button>
 
-              {/* Full-Width 4-Column Keyboard Command Board */}
-              <div className="shrink-0 no-print">
-                <ClassicControlMenu
-                  variant="embedded"
-                  companyName={company.name}
-                  activeCompanyId={company.id}
-                  isActive={isActive && homeView === 'desk'}
-                  callbacks={menuCallbacks}
-                />
-              </div>
-
-              {/* Middle Band: Live Financial Pulse & Direct Statements (Bridges Command Board & Bottom Deck) */}
-              <section className="w-full bg-[var(--sa-surface)] border border-[var(--sa-border-strong)] rounded-[4px] overflow-hidden shrink-0">
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 divide-y sm:divide-y-0 md:divide-x divide-[var(--sa-border)]">
-                  {/* Col 1: Liquidity Breakdown */}
-                  <div className="sa-desk-pulse-cell flex flex-col justify-between gap-1.5 min-w-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold uppercase tracking-[0.03em] text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)]">
-                        Liquidity Breakdown
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => onNavigate('report_cash_bank', { reportTab: 'bank' })}
-                        className="text-[11px] font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer shrink-0"
-                      >
-                        Cash/Bank ›
-                      </button>
-                    </div>
-                    <div className="space-y-1 text-[12px]">
-                      <button
-                        type="button"
-                        onClick={() => onNavigate('report_cash_bank', { reportTab: 'cash' })}
-                        className="w-full flex items-center justify-between gap-2 text-left hover:text-[var(--sa-accent-text)] cursor-pointer"
-                      >
-                        <span className="text-[var(--sa-muted)] truncate">Cash in Hand ({cashRows.length})</span>
-                        <span className="font-mono font-bold tabular-nums text-[var(--sa-text)] shrink-0">
-                          {formatDrCr(cashBalanceSigned, { symbol: sym, decimals: dec, showZero: true })}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onNavigate('report_cash_bank', { reportTab: 'bank' })}
-                        className="sa-desk-pulse-extra w-full flex items-center justify-between gap-2 text-left hover:text-[var(--sa-accent-text)] cursor-pointer"
-                      >
-                        <span className="text-[var(--sa-muted)] truncate">Bank Accounts ({bankRows.length})</span>
-                        <span className="font-mono font-bold tabular-nums text-[var(--sa-text)] shrink-0">
-                          {formatDrCr(bankBalanceSigned, { symbol: sym, decimals: dec, showZero: true })}
-                        </span>
-                      </button>
+                    <div className="pl-3 text-left">
+                      <div className="text-[10.5px] text-[var(--sa-muted)] leading-tight">Last Entry</div>
+                      <div className="font-mono text-[12.5px] font-bold tabular-nums text-[var(--sa-text)] whitespace-nowrap">
+                        {lastEntryDate ? formatDateDisplay(lastEntryDate, company.dateFormat) : 'No Entries'}
+                      </div>
                     </div>
                   </div>
+                </section>
 
-                  {/* Col 2: Tax & Stock Watch */}
-                  <div className="sa-desk-pulse-cell flex flex-col justify-between gap-1.5 min-w-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold uppercase tracking-[0.03em] text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)]">
-                        Tax &amp; Stock Watch
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => onNavigate('report_gst')}
-                        className="text-[11px] font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer shrink-0"
-                      >
-                        GST ›
-                      </button>
-                    </div>
-                    <div className="space-y-1 text-[12px]">
-                      <button
-                        type="button"
-                        onClick={() => onNavigate('report_gst')}
-                        className="w-full flex items-center justify-between gap-2 text-left hover:text-[var(--sa-accent-text)] cursor-pointer"
-                      >
-                        <span className="text-[var(--sa-muted)] truncate">
-                          {gst.netTotalPayable >= 0 ? 'Net GST Payable' : 'Excess GST ITC'}
+                {/* Live Financial Pulse & Direct Statements */}
+                <section className="w-full bg-[var(--sa-surface)] border border-[var(--sa-border-strong)] rounded-[4px] overflow-hidden shrink-0">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[var(--sa-border)]">
+                    {/* Col 1: Liquidity Breakdown */}
+                    <div className="sa-desk-pulse-cell flex flex-col justify-between gap-1.5 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold uppercase tracking-[0.03em] text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)]">
+                          Liquidity Breakdown
                         </span>
-                        <span className={`font-mono font-bold tabular-nums shrink-0 ${gst.netTotalPayable > 0 ? 'text-[var(--sa-warning)]' : 'text-[var(--sa-accent-text)]'}`}>
-                          {fmt(Math.abs(gst.netTotalPayable))}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onNavigate('report_stock_summary')}
-                        className="sa-desk-pulse-extra w-full flex items-center justify-between gap-2 text-left hover:text-[var(--sa-accent-text)] cursor-pointer"
-                      >
-                        <span className="text-[var(--sa-muted)] truncate">Inventory Watch</span>
-                        <span className={`font-mono font-bold tabular-nums shrink-0 ${lowStockAlerts.length > 0 ? 'text-[var(--sa-warning)]' : 'text-[var(--sa-success)]'}`}>
-                          {lowStockAlerts.length > 0 ? `${lowStockAlerts.length} Low Stock` : `${stockRows.length} Healthy`}
-                        </span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Col 3: Margins & Ratios */}
-                  <div className="sa-desk-pulse-cell flex flex-col justify-between gap-1.5 min-w-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold uppercase tracking-[0.03em] text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)]">
-                        Margins &amp; Ratios
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => onNavigate('report_ratio')}
-                        className="text-[11px] font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer shrink-0"
-                      >
-                        Ratios ›
-                      </button>
-                    </div>
-                    <div className="space-y-1 text-[12px]">
-                      <button
-                        type="button"
-                        onClick={() => onNavigate('report_pnl')}
-                        className="w-full flex items-center justify-between gap-2 text-left hover:text-[var(--sa-accent-text)] cursor-pointer"
-                      >
-                        <span className="text-[var(--sa-muted)] truncate">Gross / Net Margin</span>
-                        <span className="font-mono font-bold tabular-nums text-[var(--sa-text)] shrink-0">
-                          {ratios.grossProfitMargin.toFixed(1)}% / {ratios.netProfitMargin.toFixed(1)}%
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onNavigate('report_ratio')}
-                        className="sa-desk-pulse-extra w-full flex items-center justify-between gap-2 text-left hover:text-[var(--sa-accent-text)] cursor-pointer"
-                      >
-                        <span className="text-[var(--sa-muted)] truncate">Current / Quick Ratio</span>
-                        <span className="font-mono font-bold tabular-nums text-[var(--sa-text)] shrink-0">
-                          {ratios.currentRatio.toFixed(2)}:1 / {ratios.quickRatio.toFixed(2)}:1
-                        </span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Col 4: Direct Statements & Books */}
-                  <div className="sa-desk-pulse-cell flex flex-col justify-between gap-1.5 min-w-0 no-print">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold uppercase tracking-[0.03em] text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)]">
-                        Direct Statements
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => onNavigate('reports_hub')}
-                        className="text-[11px] font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer shrink-0"
-                      >
-                        All ›
-                      </button>
-                    </div>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {[
-                        { label: 'Trial Balance', screen: 'report_trial_balance' as ScreenId },
-                        { label: 'Profit & Loss', screen: 'report_pnl' as ScreenId },
-                        { label: 'Balance Sheet', screen: 'report_balance_sheet' as ScreenId },
-                        { label: 'Ledger Book', screen: 'report_ledger' as ScreenId },
-                      ].map((rep, rIdx) => (
                         <button
-                          key={rep.screen}
                           type="button"
-                          onClick={() => onNavigate(rep.screen)}
-                          className={`${rIdx >= 2 ? 'sa-desk-pulse-extra ' : ''}px-2 py-1 rounded-[2px] border border-[var(--sa-border)] bg-[var(--sa-surface-alt)]/70 hover:bg-[var(--sa-select-bg)] hover:border-[var(--sa-navy)] text-[11.5px] font-semibold text-[var(--sa-text)] text-left truncate cursor-pointer transition-colors`}
+                          onClick={() => onNavigate('report_cash_bank', { reportTab: 'bank' })}
+                          className="text-[11px] font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer shrink-0"
                         >
-                          {rep.label}
+                          Cash/Bank ›
                         </button>
-                      ))}
+                      </div>
+                      <div className="space-y-1 text-[12px]">
+                        <button
+                          type="button"
+                          onClick={() => onNavigate('report_cash_bank', { reportTab: 'cash' })}
+                          className="w-full flex items-center justify-between gap-2 text-left hover:text-[var(--sa-accent-text)] cursor-pointer"
+                        >
+                          <span className="text-[var(--sa-muted)] truncate">Cash in Hand ({cashRows.length})</span>
+                          <span className="font-mono font-bold tabular-nums text-[var(--sa-text)] shrink-0">
+                            {formatDrCr(cashBalanceSigned, { symbol: sym, decimals: dec, showZero: true })}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onNavigate('report_cash_bank', { reportTab: 'bank' })}
+                          className="sa-desk-pulse-extra w-full flex items-center justify-between gap-2 text-left hover:text-[var(--sa-accent-text)] cursor-pointer"
+                        >
+                          <span className="text-[var(--sa-muted)] truncate">Bank Accounts ({bankRows.length})</span>
+                          <span className="font-mono font-bold tabular-nums text-[var(--sa-text)] shrink-0">
+                            {formatDrCr(bankBalanceSigned, { symbol: sym, decimals: dec, showZero: true })}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Col 2: Tax & Stock Watch */}
+                    <div className="sa-desk-pulse-cell flex flex-col justify-between gap-1.5 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold uppercase tracking-[0.03em] text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)]">
+                          Tax &amp; Stock Watch
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onNavigate('report_gst')}
+                          className="text-[11px] font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer shrink-0"
+                        >
+                          GST ›
+                        </button>
+                      </div>
+                      <div className="space-y-1 text-[12px]">
+                        <button
+                          type="button"
+                          onClick={() => onNavigate('report_gst')}
+                          className="w-full flex items-center justify-between gap-2 text-left hover:text-[var(--sa-accent-text)] cursor-pointer"
+                        >
+                          <span className="text-[var(--sa-muted)] truncate">
+                            {gst.netTotalPayable >= 0 ? 'Net GST Payable' : 'Excess GST ITC'}
+                          </span>
+                          <span className={`font-mono font-bold tabular-nums shrink-0 ${gst.netTotalPayable > 0 ? 'text-[var(--sa-warning)]' : 'text-[var(--sa-accent-text)]'}`}>
+                            {fmt(Math.abs(gst.netTotalPayable))}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onNavigate('report_stock_summary')}
+                          className="sa-desk-pulse-extra w-full flex items-center justify-between gap-2 text-left hover:text-[var(--sa-accent-text)] cursor-pointer"
+                        >
+                          <span className="text-[var(--sa-muted)] truncate">Inventory Watch</span>
+                          <span className={`font-mono font-bold tabular-nums shrink-0 ${lowStockAlerts.length > 0 ? 'text-[var(--sa-warning)]' : 'text-[var(--sa-success)]'}`}>
+                            {lowStockAlerts.length > 0 ? `${lowStockAlerts.length} Low Stock` : `${stockRows.length} Healthy`}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Col 3: Margins & Ratios */}
+                    <div className="sa-desk-pulse-cell flex flex-col justify-between gap-1.5 min-w-0 sm:border-t xl:border-t-0 border-[var(--sa-border)]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold uppercase tracking-[0.03em] text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)]">
+                          Margins &amp; Ratios
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onNavigate('report_ratio')}
+                          className="text-[11px] font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer shrink-0"
+                        >
+                          Ratios ›
+                        </button>
+                      </div>
+                      <div className="space-y-1 text-[12px]">
+                        <button
+                          type="button"
+                          onClick={() => onNavigate('report_pnl')}
+                          className="w-full flex items-center justify-between gap-2 text-left hover:text-[var(--sa-accent-text)] cursor-pointer"
+                        >
+                          <span className="text-[var(--sa-muted)] truncate">Gross / Net Margin</span>
+                          <span className="font-mono font-bold tabular-nums text-[var(--sa-text)] shrink-0">
+                            {ratios.grossProfitMargin.toFixed(1)}% / {ratios.netProfitMargin.toFixed(1)}%
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onNavigate('report_ratio')}
+                          className="sa-desk-pulse-extra w-full flex items-center justify-between gap-2 text-left hover:text-[var(--sa-accent-text)] cursor-pointer"
+                        >
+                          <span className="text-[var(--sa-muted)] truncate">Current / Quick Ratio</span>
+                          <span className="font-mono font-bold tabular-nums text-[var(--sa-text)] shrink-0">
+                            {ratios.currentRatio.toFixed(2)}:1 / {ratios.quickRatio.toFixed(2)}:1
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Col 4: Direct Statements & Books */}
+                    <div className="sa-desk-pulse-cell flex flex-col justify-between gap-1.5 min-w-0 sm:border-t xl:border-t-0 border-[var(--sa-border)] no-print">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold uppercase tracking-[0.03em] text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)]">
+                          Direct Statements
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onNavigate('reports_hub')}
+                          className="text-[11px] font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer shrink-0"
+                        >
+                          All ›
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {[
+                          { label: 'Trial Balance', screen: 'report_trial_balance' as ScreenId },
+                          { label: 'Profit & Loss', screen: 'report_pnl' as ScreenId },
+                          { label: 'Balance Sheet', screen: 'report_balance_sheet' as ScreenId },
+                          { label: 'Ledger Book', screen: 'report_ledger' as ScreenId },
+                        ].map((rep, rIdx) => (
+                          <button
+                            key={rep.screen}
+                            type="button"
+                            onClick={() => onNavigate(rep.screen)}
+                            className={`${rIdx >= 2 ? 'sa-desk-pulse-extra ' : ''}px-2 py-1 rounded-[2px] border border-[var(--sa-border)] bg-[var(--sa-surface-alt)]/70 hover:bg-[var(--sa-select-bg)] hover:border-[var(--sa-navy)] text-[11.5px] font-semibold text-[var(--sa-text)] text-left truncate cursor-pointer transition-colors`}
+                          >
+                            {rep.label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
-                </div>
-              </section>
+                </section>
 
-              {/* Bottom Live Deck: Tightly Aligned Business Snapshot + Recent Entries */}
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 flex-1 min-h-0 items-stretch">
                 {/* Business Snapshot 4x2 Matrix */}
-                <section className="md:col-span-7 bg-[var(--sa-surface)] border border-[var(--sa-border-strong)] rounded-[4px] flex flex-col min-h-0 overflow-hidden">
+                <section className="bg-[var(--sa-surface)] border border-[var(--sa-border-strong)] rounded-[4px] flex flex-col flex-[1] min-h-0 overflow-hidden">
                   <div className="px-3.5 py-1.5 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border-strong)] flex items-center justify-between gap-2 shrink-0">
                     <h2 className="font-display text-[13px] font-bold text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)]">
                       Business Snapshot
@@ -707,15 +678,15 @@ export function DashboardScreen({
                         key={row.label}
                         type="button"
                         onClick={row.onClick}
-                        className="sa-desk-bottom-cell text-left hover:bg-[var(--sa-surface-alt)] cursor-pointer transition-colors duration-150 flex flex-col justify-between gap-0.5"
+                        className="sa-desk-bottom-cell text-left hover:bg-[var(--sa-surface-alt)] cursor-pointer transition-colors duration-150 flex flex-col justify-center gap-1"
                       >
-                        <div className="text-[11.5px] font-medium text-[var(--sa-muted)] truncate">
+                        <div className="text-[12px] font-medium text-[var(--sa-muted)] truncate">
                           {row.label}
                         </div>
-                        <div className={`font-mono text-[14.5px] font-bold tabular-nums truncate ${row.cls}`}>
+                        <div className={`font-mono text-[16px] xl:text-[18px] font-bold tabular-nums truncate ${row.cls}`}>
                           {row.value}
                         </div>
-                        <div className="text-[10.5px] font-mono text-[var(--sa-muted)] truncate">
+                        <div className="text-[11px] font-mono text-[var(--sa-muted)] truncate">
                           {row.sub}
                         </div>
                       </button>
@@ -723,8 +694,8 @@ export function DashboardScreen({
                   </div>
                 </section>
 
-                {/* Recent Entries Compact Ledger */}
-                <section className="md:col-span-5 bg-[var(--sa-surface)] border border-[var(--sa-border-strong)] rounded-[4px] flex flex-col min-h-0 overflow-hidden">
+                {/* Recent Entries Full-Width Left Ledger */}
+                <section className="bg-[var(--sa-surface)] border border-[var(--sa-border-strong)] rounded-[4px] flex flex-col flex-[1.25] min-h-0 overflow-hidden">
                   <div className="px-3.5 py-1.5 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border-strong)] flex items-center justify-between gap-2 shrink-0">
                     <h2 className="font-display text-[13px] font-bold text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)]">
                       Recent Entries
@@ -737,7 +708,7 @@ export function DashboardScreen({
                       Day Book ›
                     </button>
                   </div>
-                  <div className="flex-1 min-h-0 flex flex-col justify-between">
+                  <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
                     {recentVouchers.length === 0 ? (
                       <div className="flex-1 px-4 py-4 flex flex-col items-center justify-center text-center text-[12.5px] text-[var(--sa-muted)] gap-2">
                         <div>No vouchers entered yet for this period.</div>
@@ -750,8 +721,8 @@ export function DashboardScreen({
                         </button>
                       </div>
                     ) : (
-                      <div className="divide-y divide-[var(--sa-border)]">
-                        {recentVouchers.slice(0, 5).map((v, rIdx) => (
+                      <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[var(--sa-border)]">
+                        {recentVouchers.map((v) => (
                           <button
                             key={v.id}
                             type="button"
@@ -762,20 +733,20 @@ export function DashboardScreen({
                               e.preventDefault();
                               setCtxMenu({ x: e.clientX, y: e.clientY, v });
                             }}
-                            className={`${rIdx >= 3 ? 'sa-desk-recent-extra ' : ''}w-full sa-desk-recent-row flex items-center justify-between gap-3 text-left hover:bg-[var(--sa-surface-alt)] cursor-pointer transition-colors duration-150`}
+                            className="w-full sa-desk-recent-row flex items-center justify-between gap-3 text-left hover:bg-[var(--sa-surface-alt)] cursor-pointer transition-colors duration-150"
                           >
-                            <div className="min-w-0 flex items-center gap-2.5">
-                              <span className="font-mono text-[11px] text-[var(--sa-muted)] whitespace-nowrap shrink-0">
+                            <div className="min-w-0 flex items-center gap-3">
+                              <span className="font-mono text-[11.5px] text-[var(--sa-muted)] whitespace-nowrap shrink-0 w-20">
                                 {formatDateDisplay(v.date, company.dateFormat)}
+                              </span>
+                              <span className="px-1.5 py-0.5 rounded-[2px] bg-[var(--sa-surface-alt)] border border-[var(--sa-border)] font-mono text-[10.5px] font-semibold text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)] whitespace-nowrap shrink-0">
+                                {v.voucherType} #{v.voucherNo}
                               </span>
                               <span className="text-[12.5px] font-semibold text-[var(--sa-text)] truncate">
                                 {v.partyLedgerName || v.entries[0]?.ledgerName || v.narration || v.voucherType}
                               </span>
-                              <span className="text-[11px] font-mono text-[var(--sa-muted)] whitespace-nowrap shrink-0 hidden sm:inline">
-                                · {v.voucherType} #{v.voucherNo}
-                              </span>
                             </div>
-                            <span className="font-mono text-[12.5px] font-bold tabular-nums text-[var(--sa-text)] shrink-0">
+                            <span className="font-mono text-[13px] font-bold tabular-nums text-[var(--sa-text)] shrink-0">
                               {fmt(v.totalDebitPaise || v.totalCreditPaise)}
                             </span>
                           </button>
@@ -783,17 +754,13 @@ export function DashboardScreen({
                       </div>
                     )}
                     <div className="mt-auto px-3.5 py-1.5 border-t border-[var(--sa-border)] bg-[var(--sa-surface-alt)]/60 flex items-center justify-between gap-2 text-[11.5px] shrink-0 no-print">
-                      <button
-                        type="button"
-                        onClick={() => menuCallbacks.onOpenVoucher('Payment')}
-                        className="font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer"
-                      >
-                        + New Voucher (F5)
-                      </button>
+                      <span className="text-[var(--sa-muted)]">
+                        Click any entry to view or alter
+                      </span>
                       <button
                         type="button"
                         onClick={() => onNavigate('day_book')}
-                        className="font-mono text-[var(--sa-muted)] hover:text-[var(--sa-text)] cursor-pointer"
+                        className="font-mono text-[var(--sa-accent-text)] font-semibold hover:underline cursor-pointer"
                       >
                         {dataset.vouchers.length} total entr{dataset.vouchers.length === 1 ? 'y' : 'ies'} ›
                       </button>
@@ -801,12 +768,23 @@ export function DashboardScreen({
                   </div>
                 </section>
               </div>
+
+              {/* RIGHT SIDE: Full-Height Vertical Command Board */}
+              <aside className="min-w-0 min-h-0 md:h-full flex flex-col no-print">
+                <ClassicControlMenu
+                  variant="embedded"
+                  companyName={company.name}
+                  activeCompanyId={company.id}
+                  isActive={isActive && homeView === 'desk'}
+                  callbacks={menuCallbacks}
+                />
+              </aside>
             </div>
           </div>
         ) : (
           /* FULL VISUAL DASHBOARD: Zero-Scroll 3-Column Executive Cockpit */
-          <div className="flex-1 min-h-0 overflow-y-auto bg-[var(--sa-bg)]">
-            <div className="w-full min-h-full px-3 sm:px-4 py-2.5 flex flex-col gap-2.5">
+          <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden bg-[var(--sa-bg)]">
+            <div className="w-full lg:h-full min-h-full px-3 sm:px-4 py-2.5 flex flex-col gap-2.5">
               {/* Compact Company Header */}
               <section className="sa-card px-3.5 py-1.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
                 <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 min-w-0">

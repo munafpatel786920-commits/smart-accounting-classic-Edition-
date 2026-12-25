@@ -265,6 +265,20 @@ export interface Voucher extends BaseRecord {
   narration?: string;
   reconciledBankDate?: string;
   revision?: number;
+  // GST E-Invoice & E-Way Bill compliance metadata
+  irn?: string;
+  ackNo?: string;
+  ackDate?: string;
+  signedQrCode?: string;
+  ewbNo?: string;
+  ewbDate?: string;
+  ewbValidTill?: string;
+  transporterName?: string;
+  transporterId?: string;
+  vehicleNo?: string;
+  transportMode?: 'Road' | 'Rail' | 'Air' | 'Ship';
+  distanceKm?: number;
+  placeOfSupply?: string;
 }
 
 export interface StockGroup extends BaseRecord {
@@ -532,6 +546,12 @@ export type ScreenId =
   | 'report_cost_centre'
   | 'report_budget'
   | 'report_gst'
+  | 'report_gstr2b'
+  | 'einvoice_eway'
+  | 'party_cashflow'
+  | 'banking_cheques'
+  | 'inventory_assets'
+  | 'automation_tools'
   | 'report_tds'
   | 'report_vat'
   | 'report_excise'
