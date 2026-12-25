@@ -190,14 +190,17 @@ const NON_ACCOUNTING_VCH = new Set<VoucherKind>([
 const SINGLE_ENTRY_VCH = new Set<VoucherKind>(['Contra', 'Payment', 'Receipt']);
 
 function getSingleHeaderSide(vt: VoucherKind): DrCr {
-  return vt === 'Payment' ? 'Cr' : 'Dr';
+  return vt === 'Payment' || vt === 'Purchase' || vt === 'Credit Note' ? 'Cr' : 'Dr';
 }
 
 function makeDefaultDoubleEntries(vt: VoucherKind): EntryDraft[] {
+  const firstSide: DrCr =
+    vt === 'Receipt' || vt === 'Purchase' || vt === 'Credit Note' ? 'Cr' : 'Dr';
+  const secondSide: DrCr = firstSide === 'Dr' ? 'Cr' : 'Dr';
   return [
     {
       ledgerId: '',
-      drCr: vt === 'Receipt' ? 'Cr' : 'Dr',
+      drCr: firstSide,
       amount: '',
       costCentreId: '',
       billRefType: 'New Ref',
@@ -208,7 +211,7 @@ function makeDefaultDoubleEntries(vt: VoucherKind): EntryDraft[] {
     },
     {
       ledgerId: '',
-      drCr: vt === 'Receipt' ? 'Dr' : 'Cr',
+      drCr: secondSide,
       amount: '',
       costCentreId: '',
       billRefType: 'On Account',
@@ -369,6 +372,40 @@ export function VoucherEntryScreen({
       return {
         accId: headerEntry?.ledgerId || '',
         accRef: headerEntry?.chequeNo || headerEntry?.billRefName || '',
+        lines: detailRows.length > 0 ? detailRows : makeDefaultSingleLines(editingVoucher.voucherType),
+      };
+    }
+    if (
+      editingVoucher?.entries?.length &&
+      INVOICE_CAPABLE.has(editingVoucher.voucherType) &&
+      !NON_ACCOUNTING_VCH.has(editingVoucher.voucherType) &&
+      editingVoucher.mode === 'accounting' &&
+      editingVoucher.entryMode === 'single'
+    ) {
+      const partySide: DrCr =
+        editingVoucher.voucherType === 'Sales' || editingVoucher.voucherType === 'Debit Note' ? 'Dr' : 'Cr';
+      const lineSide: DrCr = partySide === 'Dr' ? 'Cr' : 'Dr';
+      const partyIdx = editingVoucher.partyLedgerId
+        ? editingVoucher.entries.findIndex(
+            (e) => e.ledgerId === editingVoucher.partyLedgerId && e.drCr === partySide
+          )
+        : editingVoucher.entries.findIndex((e) => e.drCr === partySide);
+      const detailRows = editingVoucher.entries
+        .filter((_, idx) => idx !== partyIdx)
+        .map((e) => ({
+          ledgerId: e.ledgerId,
+          drCr: e.drCr || lineSide,
+          amount: formatIndianAmountBlur(String(fromMinor(e.amountPaise)), company.decimalPlaces ?? 2),
+          costCentreId: e.costCentreId || '',
+          billRefType: e.billRefType || 'New Ref',
+          billRefName: e.billRefName || '',
+          chequeNo: e.chequeNo || '',
+          tdsSectionId: e.tdsSectionId || '',
+          narration: e.narration || '',
+        }));
+      return {
+        accId: '',
+        accRef: '',
         lines: detailRows.length > 0 ? detailRows : makeDefaultSingleLines(editingVoucher.voucherType),
       };
     }
@@ -1224,13 +1261,21 @@ export function VoucherEntryScreen({
     isOrderVoucher,
   ]);
 
-  const isSingleEntryActive = mode === 'accounting' && SINGLE_ENTRY_VCH.has(voucherType) && entryMode === 'single';
+  const isFinancialInvoiceVch =
+    INVOICE_CAPABLE.has(voucherType) && !NON_ACCOUNTING_VCH.has(voucherType);
+  const isSingleEntryActive =
+    mode === 'accounting' && SINGLE_ENTRY_VCH.has(voucherType) && entryMode === 'single';
+  const isAccountingInvoiceActive =
+    mode === 'accounting' && isFinancialInvoiceVch && entryMode === 'single';
+  const isFlatParticularsTable = isSingleEntryActive || isAccountingInvoiceActive;
+  const isAsVoucherActive =
+    mode === 'accounting' && INVOICE_CAPABLE.has(voucherType) && !isAccountingInvoiceActive;
 
   const getFirstVoucherFocusSelector = (): string => {
-    if (isSingleEntryActive) return '[data-vch-party="true"]';
-    if (isInternalStockVch) return '[data-inv-item="0"]';
+    if (isFlatParticularsTable) return '[data-vch-party="true"]';
+    if (mode === 'inventory' && isInternalStockVch) return '[data-inv-item="0"]';
     if (mode === 'inventory' && isPurchaseSide) return '#vch-ref-input';
-    if (INVOICE_CAPABLE.has(voucherType)) return '[data-vch-party="true"]';
+    if (mode === 'inventory') return '[data-vch-party="true"]';
     return '[data-de-ledger="0"]';
   };
 
@@ -1295,7 +1340,7 @@ export function VoucherEntryScreen({
   );
 
   const accTotals = useMemo(() => {
-    if (isSingleEntryActive) {
+    if (isFlatParticularsTable) {
       return { dr: singleTotalPaise, cr: singleTotalPaise, diff: 0 };
     }
     let dr = 0;
@@ -1306,7 +1351,7 @@ export function VoucherEntryScreen({
       else cr += m;
     }
     return { dr, cr, diff: dr - cr };
-  }, [entries, isSingleEntryActive, singleTotalPaise]);
+  }, [entries, isFlatParticularsTable, singleTotalPaise]);
 
   const totalTaxPaise =
     computedInv.cgstSum +
@@ -1332,7 +1377,9 @@ export function VoucherEntryScreen({
         ? partyLedgerId || undefined
         : isSingleEntryActive
         ? singleLines[activeSingleIdx]?.ledgerId || singleAccountId || undefined
-        : entries[activeEntryIdx]?.ledgerId || partyLedgerId || undefined;
+        : isAccountingInvoiceActive
+        ? singleLines[activeSingleIdx]?.ledgerId || partyLedgerId || undefined
+        : entries[activeEntryIdx]?.ledgerId || undefined;
 
     const payload: VoucherInspectorContext = {
       tabId,
@@ -1343,7 +1390,7 @@ export function VoucherEntryScreen({
       lineCount:
         mode === 'inventory'
           ? computedInv.lines.length
-          : isSingleEntryActive
+          : isFlatParticularsTable
           ? singleLines.filter((r) => r.ledgerId || toMinor(r.amount) > 0).length
           : entries.filter((r) => r.ledgerId || toMinor(r.amount) > 0).length,
       debitTotalPaise: mode === 'inventory' ? computedInv.grandTotal : accTotals.dr,
@@ -1373,6 +1420,8 @@ export function VoucherEntryScreen({
     entries,
     activeEntryIdx,
     isSingleEntryActive,
+    isAccountingInvoiceActive,
+    isFlatParticularsTable,
     computedInv.lines.length,
     computedInv.grandTotal,
     computedInv.taxableSum,
@@ -1463,15 +1512,7 @@ export function VoucherEntryScreen({
       else setShowPrintModal(true);
     };
     const onToggleMode = () => {
-      if (INVOICE_CAPABLE.has(voucherType)) {
-        setMode((m) => {
-          const next = m === 'inventory' ? 'accounting' : 'inventory';
-          setActiveSection(next === 'inventory' ? 'party' : 'accounting');
-          return next;
-        });
-      } else if (SINGLE_ENTRY_VCH.has(voucherType)) {
-        switchEntryMode(entryMode === 'single' ? 'double' : 'single');
-      }
+      toggleVoucherModeCycle();
     };
     const onMoreDetails = () => setShowMoreDetails((v) => !v);
     const onToggleOptional = () => setIsOptional((v) => !v);
@@ -1610,6 +1651,155 @@ export function VoucherEntryScreen({
     return out;
   };
 
+  const toEntryDraft = (line: VoucherEntryLine, fallbackRefType: BillRefType = 'On Account'): EntryDraft => ({
+    ledgerId: line.ledgerId,
+    drCr: line.drCr,
+    amount:
+      line.amountPaise > 0
+        ? formatIndianAmountBlur(String(fromMinor(line.amountPaise)), company.decimalPlaces ?? 2)
+        : '',
+    costCentreId: line.costCentreId || '',
+    billRefType: line.billRefType || fallbackRefType,
+    billRefName: line.billRefName || '',
+    chequeNo: line.chequeNo || '',
+    tdsSectionId: line.tdsSectionId || '',
+    narration: line.narration || '',
+  });
+
+  const switchInvoiceMode = (target: 'inventory' | 'accounting_invoice' | 'as_voucher') => {
+    if (!INVOICE_CAPABLE.has(voucherType)) return;
+    setError('');
+    const headerSide = getSingleHeaderSide(voucherType);
+    const lineSide: DrCr = headerSide === 'Dr' ? 'Cr' : 'Dr';
+
+    if (target === 'inventory') {
+      if (mode === 'inventory') return;
+      if (isAsVoucherActive && !partyLedgerId) {
+        const partyRow = entries.find((e) => e.ledgerId && e.drCr === headerSide) || entries.find((e) => e.ledgerId);
+        if (partyRow?.ledgerId) handlePartyChange(partyRow.ledgerId);
+      }
+      setMode('inventory');
+      setEntryMode('double');
+      setActiveSection('party');
+      return;
+    }
+
+    if (target === 'accounting_invoice') {
+      if (!isFinancialInvoiceVch || isAccountingInvoiceActive) return;
+      let nextPartyId = partyLedgerId;
+      if (mode === 'inventory') {
+        if (computedInv.lines.length > 0) {
+          const built = buildAccountingEntriesFromInvoice();
+          if (!nextPartyId) {
+            const pLine = built.find((b) => b.drCr === headerSide);
+            if (pLine?.ledgerId) {
+              nextPartyId = pLine.ledgerId;
+              handlePartyChange(pLine.ledgerId);
+            }
+          }
+          const detailDrafts = built
+            .filter((b) => b.drCr !== headerSide)
+            .map((b) => ({ ...toEntryDraft(b, 'New Ref'), drCr: lineSide }));
+          setSingleLines(detailDrafts.length > 0 ? detailDrafts : makeDefaultSingleLines(voucherType));
+        } else {
+          const hasSingleInput = singleLines.some((r) => r.ledgerId || toMinor(r.amount) > 0);
+          if (!hasSingleInput) setSingleLines(makeDefaultSingleLines(voucherType));
+        }
+      } else {
+        const validEntries = entries.filter((e) => e.ledgerId || toMinor(e.amount) > 0);
+        if (validEntries.length > 0) {
+          const pIdx = nextPartyId
+            ? validEntries.findIndex((e) => e.ledgerId === nextPartyId && e.drCr === headerSide)
+            : validEntries.findIndex((e) => e.drCr === headerSide);
+          const resolvedIdx = pIdx >= 0 ? pIdx : validEntries.findIndex((e) => e.drCr === headerSide);
+          const pRow = resolvedIdx >= 0 ? validEntries[resolvedIdx] : undefined;
+          if (pRow?.ledgerId && pRow.ledgerId !== nextPartyId) {
+            nextPartyId = pRow.ledgerId;
+            handlePartyChange(pRow.ledgerId);
+          }
+          const rest = validEntries
+            .filter((_, i) => i !== resolvedIdx)
+            .map((e) => ({ ...e, drCr: lineSide }));
+          setSingleLines(rest.length > 0 ? rest : makeDefaultSingleLines(voucherType));
+        } else {
+          setSingleLines(makeDefaultSingleLines(voucherType));
+        }
+      }
+      setMode('accounting');
+      setEntryMode('single');
+      setActiveSection(nextPartyId ? 'accounting' : 'party');
+      return;
+    }
+
+    // target === 'as_voucher'
+    if (isAsVoucherActive) return;
+    if (mode === 'inventory') {
+      if (computedInv.lines.length > 0) {
+        const built = buildAccountingEntriesFromInvoice();
+        if (built.length >= 2) {
+          setEntries(built.map((b, i) => toEntryDraft(b, i === 0 ? 'New Ref' : 'On Account')));
+        } else if (built.length === 1) {
+          const first = toEntryDraft(built[0], 'New Ref');
+          const secondSide: DrCr = first.drCr === 'Dr' ? 'Cr' : 'Dr';
+          setEntries([first, { ...makeDefaultDoubleEntries(voucherType)[1], drCr: secondSide }]);
+        } else {
+          setEntries(makeDefaultDoubleEntries(voucherType));
+        }
+      } else if (partyLedgerId) {
+        const defaults = makeDefaultDoubleEntries(voucherType);
+        setEntries([
+          { ...defaults[0], ledgerId: partyLedgerId, drCr: headerSide },
+          { ...defaults[1], drCr: lineSide },
+        ]);
+      } else {
+        const hasInput = entries.some((e) => e.ledgerId || toMinor(e.amount) > 0);
+        if (!hasInput) setEntries(makeDefaultDoubleEntries(voucherType));
+      }
+    } else if (isAccountingInvoiceActive) {
+      const validLines = singleLines.filter((r) => r.ledgerId || toMinor(r.amount) > 0);
+      if (partyLedgerId || validLines.length > 0) {
+        const total = validLines.reduce((s, r) => s + toMinor(r.amount), 0);
+        const partyRow: EntryDraft = {
+          ledgerId: partyLedgerId,
+          drCr: headerSide,
+          amount:
+            total > 0
+              ? formatIndianAmountBlur(String(fromMinor(total)), company.decimalPlaces ?? 2)
+              : '',
+          costCentreId: '',
+          billRefType: 'New Ref',
+          billRefName: referenceNo.trim() || voucherNo || preview.nextNo,
+          chequeNo: '',
+          tdsSectionId: '',
+          narration: '',
+        };
+        const mappedLines: EntryDraft[] = validLines.map((r) => ({ ...r, drCr: lineSide }));
+        setEntries(
+          mappedLines.length > 0
+            ? [partyRow, ...mappedLines]
+            : [partyRow, { ...makeDefaultDoubleEntries(voucherType)[1], drCr: lineSide }]
+        );
+      } else {
+        setEntries(makeDefaultDoubleEntries(voucherType));
+      }
+    }
+    setMode('accounting');
+    setEntryMode('double');
+    setActiveSection('accounting');
+  };
+
+  const toggleVoucherModeCycle = () => {
+    if (isFinancialInvoiceVch) {
+      if (mode === 'inventory') switchInvoiceMode('accounting_invoice');
+      else if (isAccountingInvoiceActive) switchInvoiceMode('as_voucher');
+      else switchInvoiceMode('inventory');
+    } else if (INVOICE_CAPABLE.has(voucherType)) {
+      switchInvoiceMode(mode === 'inventory' ? 'as_voucher' : 'inventory');
+    } else if (SINGLE_ENTRY_VCH.has(voucherType)) {
+      switchEntryMode(entryMode === 'single' ? 'double' : 'single');
+    }
+  };
+
   const handleSave = async (asDuplicate = false, startNewAfterSave = false) => {
     setError('');
     setSavedNotice('');
@@ -1677,6 +1867,51 @@ export function VoucherEntryScreen({
         chequeNo: singleAccountRef.trim() || undefined,
       };
       finalEntries = [...mappedDetails, accEntry];
+    } else if (isAccountingInvoiceActive) {
+      if (!partyLedgerId) {
+        setError('Select a Party Account (Customer / Supplier / Cash) for this voucher.');
+        return;
+      }
+      const headerSide = getSingleHeaderSide(voucherType);
+      const lineSide: DrCr = headerSide === 'Dr' ? 'Cr' : 'Dr';
+      const validRows = singleLines.filter((r) => r.ledgerId && toMinor(r.amount) > 0);
+      if (validRows.length === 0) {
+        setError('Enter at least one particulars ledger line with a valid amount.');
+        return;
+      }
+      let totalPaise = 0;
+      const mappedDetails: VoucherEntryLine[] = validRows.map((e) => {
+        const ldg = dataset.ledgers.find((l) => l.id === e.ledgerId);
+        const cc = dataset.costCentres.find((c) => c.id === e.costCentreId);
+        const tds = dataset.tdsSections.find((t) => t.id === e.tdsSectionId);
+        const amt = toMinor(e.amount);
+        totalPaise += amt;
+        return {
+          ledgerId: e.ledgerId,
+          ledgerName: ldg?.name || 'Unknown',
+          drCr: lineSide,
+          amountPaise: amt,
+          costCentreId: e.costCentreId || undefined,
+          costCentreName: cc?.name || undefined,
+          billRefType: e.billRefType,
+          billRefName: e.billRefName || voucherNo || undefined,
+          chequeNo: e.chequeNo || undefined,
+          tdsSectionId: tds?.id || undefined,
+          tdsRate: tds?.ratePercent || undefined,
+          tdsAmountPaise: tds ? Math.round((amt * tds.ratePercent) / 100) : undefined,
+          ...(e.narration?.trim() ? { narration: e.narration.trim() } : {}),
+        };
+      });
+      const partyLdg = dataset.ledgers.find((l) => l.id === partyLedgerId);
+      const partyEntry: VoucherEntryLine = {
+        ledgerId: partyLedgerId,
+        ledgerName: partyLdg?.name || 'Unknown',
+        drCr: headerSide,
+        amountPaise: totalPaise,
+        billRefType: 'New Ref',
+        billRefName: referenceNo.trim() || voucherNo || preview.nextNo,
+      };
+      finalEntries = [partyEntry, ...mappedDetails];
     } else {
       finalEntries = entries
         .filter((e) => e.ledgerId && toMinor(e.amount) > 0)
@@ -1721,7 +1956,11 @@ export function VoucherEntryScreen({
       }
     }
 
-    const effectivePartyId = mode === 'inventory' ? partyLedgerId : partyLedgerId || finalEntries[0]?.ledgerId;
+    const effectivePartyId =
+      mode === 'inventory' || isAccountingInvoiceActive
+        ? partyLedgerId
+        : finalEntries.find((e) => e.drCr === getSingleHeaderSide(voucherType))?.ledgerId ||
+          finalEntries[0]?.ledgerId;
     const effectiveParty = dataset.ledgers.find((l) => l.id === effectivePartyId);
 
     const trimmedNo = voucherNo.trim();
@@ -1749,7 +1988,12 @@ export function VoucherEntryScreen({
           referenceNo: referenceNo.trim(),
           orderReference: orderReference.trim(),
           mode,
-          entryMode: mode === 'accounting' ? (SINGLE_ENTRY_VCH.has(voucherType) ? entryMode : 'double') : undefined,
+          entryMode:
+            mode === 'accounting'
+              ? SINGLE_ENTRY_VCH.has(voucherType) || isFinancialInvoiceVch
+                ? entryMode
+                : 'double'
+              : undefined,
           partyLedgerId: effectivePartyId || undefined,
           partyLedgerName: effectiveParty?.name || undefined,
           partyGstin: effectiveParty?.gstin || undefined,
@@ -1813,9 +2057,9 @@ export function VoucherEntryScreen({
     window.dispatchEvent(new CustomEvent('sa-close-autocompletes'));
     if (target) {
       quickLedgerTargetRef.current = target;
-    } else if (activeSection === 'party') {
+    } else if (activeSection === 'party' && isFlatParticularsTable) {
       quickLedgerTargetRef.current = { kind: isSingleEntryActive ? 'singleHeader' : 'party' };
-    } else if (isSingleEntryActive) {
+    } else if (isFlatParticularsTable) {
       quickLedgerTargetRef.current = { kind: 'singleRow', rowIdx: activeSingleIdx };
     } else if (mode === 'inventory') {
       quickLedgerTargetRef.current = { kind: 'party' };
@@ -2028,15 +2272,7 @@ export function VoucherEntryScreen({
       } else if ((e.ctrlKey || e.metaKey) && !e.altKey && matchesCharKey(e, 'h')) {
         e.preventDefault();
         e.stopPropagation();
-        if (INVOICE_CAPABLE.has(voucherType)) {
-          setMode((m) => {
-            const next = m === 'inventory' ? 'accounting' : 'inventory';
-            setActiveSection(next === 'inventory' ? 'party' : 'accounting');
-            return next;
-          });
-        } else if (SINGLE_ENTRY_VCH.has(voucherType)) {
-          switchEntryMode(entryMode === 'single' ? 'double' : 'single');
-        }
+        toggleVoucherModeCycle();
       } else if (e.altKey && !e.ctrlKey && matchesCharKey(e, 'c')) {
         e.preventDefault();
         e.stopPropagation();
@@ -2056,9 +2292,9 @@ export function VoucherEntryScreen({
               ? isSingleEntryActive
                 ? singleAccountId
                 : partyLedgerId
-              : isSingleEntryActive
-              ? singleLines[activeSingleIdx]?.ledgerId || singleAccountId
-              : entries[activeEntryIdx]?.ledgerId || partyLedgerId;
+              : isFlatParticularsTable
+              ? singleLines[activeSingleIdx]?.ledgerId || (isSingleEntryActive ? singleAccountId : partyLedgerId)
+              : entries[activeEntryIdx]?.ledgerId;
           const ldg = dataset.ledgers.find((l) => l.id === ldgId);
           if (ldg) openQuickLedgerModal(ldg);
         }
@@ -2067,8 +2303,12 @@ export function VoucherEntryScreen({
         e.stopPropagation();
         if (mode === 'inventory') {
           setLedgerPicker({ target: 'party' });
-        } else if (isSingleEntryActive) {
-          setLedgerPicker(activeSection === 'party' ? { target: 'singleHeader' } : { target: 'singleRow', rowIdx: activeSingleIdx });
+        } else if (isFlatParticularsTable) {
+          setLedgerPicker(
+            activeSection === 'party'
+              ? { target: isSingleEntryActive ? 'singleHeader' : 'party' }
+              : { target: 'singleRow', rowIdx: activeSingleIdx }
+          );
         } else {
           setLedgerPicker({ target: 'doubleRow', rowIdx: activeEntryIdx });
         }
@@ -2368,13 +2608,14 @@ export function VoucherEntryScreen({
   const totalAmountPaise =
     mode === 'inventory'
       ? computedInv.grandTotal
-      : isSingleEntryActive
+      : isFlatParticularsTable
       ? singleTotalPaise
       : Math.max(accTotals.dr, accTotals.cr);
   const partyDisplayName =
-    selectedParty?.name ||
-    (entries[0]?.ledgerId ? dataset.ledgers.find((l) => l.id === entries[0]?.ledgerId)?.name : '') ||
-    'Cash / Counter Party';
+    mode === 'inventory' || isAccountingInvoiceActive
+      ? selectedParty?.name || 'Cash / Counter Party'
+      : (entries[0]?.ledgerId ? dataset.ledgers.find((l) => l.id === entries[0]?.ledgerId)?.name : '') ||
+        'Cash / Counter Party';
 
   const simplePrintableContent = (
     <div className="inv-sheet inv-simple">
@@ -2532,7 +2773,7 @@ export function VoucherEntryScreen({
             </tr>
           </tfoot>
         </table>
-      ) : isSingleEntryActive ? (
+      ) : isFlatParticularsTable ? (
         <table className="inv-simple-table">
           <thead>
             <tr>
@@ -2676,12 +2917,16 @@ export function VoucherEntryScreen({
           <div className="inv-pro-docbox">
             <div className="inv-pro-doctitle">{docTitle}</div>
             <div className="inv-pro-badge">
-              {voucherType === 'Sales'
+              {voucherType === 'Sales' && mode === 'inventory'
                 ? 'Original for Recipient'
                 : mode === 'inventory'
                 ? 'Commercial Document'
                 : isSingleEntryActive
                 ? 'Single Entry Voucher'
+                : isAccountingInvoiceActive
+                ? 'Accounting Invoice'
+                : isAsVoucherActive
+                ? 'As Voucher (Double Entry)'
                 : 'Accounting Voucher'}
             </div>
             <div className="inv-pro-docno inv-mono">No: {activeDocNo}</div>
@@ -2782,7 +3027,15 @@ export function VoucherEntryScreen({
                 ) : (
                   <tr>
                     <td>Entry Mode</td>
-                    <td>{isSingleEntryActive ? 'Single Entry' : 'Double Entry'}</td>
+                    <td>
+                      {isSingleEntryActive
+                        ? 'Single Entry'
+                        : isAccountingInvoiceActive
+                        ? 'Accounting Invoice'
+                        : isAsVoucherActive
+                        ? 'As Voucher'
+                        : 'Double Entry'}
+                    </td>
                   </tr>
                 )}
               </tbody>
@@ -2982,7 +3235,7 @@ export function VoucherEntryScreen({
               </div>
             </div>
           </>
-        ) : isSingleEntryActive ? (
+        ) : isFlatParticularsTable ? (
           <>
             <table className="inv-pro-table">
               <thead>
@@ -3533,21 +3786,50 @@ export function VoucherEntryScreen({
                 <div className="px-3 py-1 text-[10.5px] font-bold uppercase tracking-wider text-[var(--sa-muted)]">
                   Entry Mode &amp; Columns
                 </div>
-                {INVOICE_CAPABLE.has(voucherType) && (
+                {isFinancialInvoiceVch ? (
+                  <>
+                    {(['inventory', 'accounting_invoice', 'as_voucher'] as const).map((m) => {
+                      const active =
+                        (m === 'inventory' && mode === 'inventory') ||
+                        (m === 'accounting_invoice' && isAccountingInvoiceActive) ||
+                        (m === 'as_voucher' && isAsVoucherActive);
+                      const label =
+                        m === 'inventory'
+                          ? 'Item Invoice'
+                          : m === 'accounting_invoice'
+                            ? 'Accounting Inv'
+                            : 'As Voucher';
+                      return (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => {
+                            switchInvoiceMode(m);
+                            setShowMoreMenu(false);
+                          }}
+                          className="w-full px-3 py-1.5 text-left text-[13px] hover:bg-[var(--sa-select-bg)] flex items-center justify-between cursor-pointer"
+                        >
+                          <span className={active ? 'font-bold text-[var(--sa-accent-text)]' : ''}>
+                            {active ? `● ${label}` : label}
+                          </span>
+                          <span className="font-mono text-[11px] text-[var(--sa-muted)]">Ctrl+H</span>
+                        </button>
+                      );
+                    })}
+                  </>
+                ) : INVOICE_CAPABLE.has(voucherType) ? (
                   <button
                     type="button"
                     onClick={() => {
-                      const next = mode === 'inventory' ? 'accounting' : 'inventory';
-                      setMode(next);
-                      setActiveSection(next === 'inventory' ? 'party' : 'accounting');
+                      switchInvoiceMode(mode === 'inventory' ? 'as_voucher' : 'inventory');
                       setShowMoreMenu(false);
                     }}
                     className="w-full px-3 py-1.5 text-left text-[13px] hover:bg-[var(--sa-select-bg)] flex items-center justify-between cursor-pointer"
                   >
-                    <span>Switch to {mode === 'inventory' ? 'Accounting Grid' : 'Item Invoice'}</span>
+                    <span>Switch to {mode === 'inventory' ? 'As Voucher' : 'Item Invoice'}</span>
                     <span className="font-mono text-[11px] text-[var(--sa-muted)]">Ctrl+H</span>
                   </button>
-                )}
+                ) : null}
                 {mode === 'accounting' && SINGLE_ENTRY_VCH.has(voucherType) && (
                   <button
                     type="button"
@@ -3579,8 +3861,12 @@ export function VoucherEntryScreen({
                   onClick={() => {
                     setShowMoreMenu(false);
                     if (mode === 'inventory') setLedgerPicker({ target: 'party' });
-                    else if (isSingleEntryActive) {
-                      setLedgerPicker(activeSection === 'party' ? { target: 'singleHeader' } : { target: 'singleRow', rowIdx: activeSingleIdx });
+                    else if (isFlatParticularsTable) {
+                      setLedgerPicker(
+                        activeSection === 'party'
+                          ? { target: isSingleEntryActive ? 'singleHeader' : 'party' }
+                          : { target: 'singleRow', rowIdx: activeSingleIdx }
+                      );
                     } else {
                       setLedgerPicker({ target: 'doubleRow', rowIdx: activeEntryIdx });
                     }
@@ -3717,7 +4003,7 @@ export function VoucherEntryScreen({
                   <label className="text-[12.5px] font-semibold text-[var(--sa-muted)] whitespace-nowrap" htmlFor="vch-ref-input">
                     {isSingleEntryActive
                       ? 'Ref / Chq No. :'
-                      : mode === 'inventory' && isPurchaseSide
+                      : isPurchaseSide
                         ? 'Supplier Bill No. :'
                         : 'Ref No. :'}
                   </label>
@@ -3793,6 +4079,7 @@ export function VoucherEntryScreen({
             </div>
 
             {/* Row 2: Flat Inline Ledger Stack Left | Compact Config Controls Right */}
+            {(mode === 'inventory' || isFlatParticularsTable) && (
             <div className="pt-2.5 flex flex-col lg:flex-row lg:items-start justify-between gap-x-8 gap-y-2">
               <div className="flex-1 min-w-0 max-w-2xl space-y-1.5">
                 {/* Party / Cash-Bank Account Line */}
@@ -3850,7 +4137,13 @@ export function VoucherEntryScreen({
                         onKeyDownAfterSelect={() => {
                           const el = voucherRootRef.current?.querySelector<HTMLElement>('[data-vch-party="true"]');
                           if (!focusNextFieldFrom(el || null, voucherRootRef.current)) {
-                            scheduleVoucherFocus(mode === 'inventory' ? '[data-inv-item="0"]' : '[data-de-ledger="0"]');
+                            scheduleVoucherFocus(
+                              mode === 'inventory'
+                                ? '[data-inv-item="0"]'
+                                : isAccountingInvoiceActive
+                                  ? '[data-se-ledger="0"]'
+                                  : '[data-de-ledger="0"]'
+                            );
                           }
                         }}
                       />
@@ -4004,6 +4297,7 @@ export function VoucherEntryScreen({
                 </div>
               )}
             </div>
+            )}
           </section>
 
           {/* Clean Line-Items Entry Table */}
@@ -4750,7 +5044,7 @@ export function VoucherEntryScreen({
                   </div>
                 )}
               </>
-            ) : isSingleEntryActive ? (
+            ) : isFlatParticularsTable ? (
               <table className="sa-vch-table text-[13.5px]">
                 <thead>
                   <tr>
@@ -5219,7 +5513,7 @@ export function VoucherEntryScreen({
                 type="button"
                 onClick={() => {
                   if (mode === 'inventory' && INVOICE_CAPABLE.has(voucherType)) appendBlankInvRow();
-                  else if (isSingleEntryActive) appendBlankSingleRow();
+                  else if (isFlatParticularsTable) appendBlankSingleRow();
                   else appendBalancedDoubleRow();
                 }}
                 className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[var(--sa-primary)] hover:underline cursor-pointer"
@@ -5316,7 +5610,7 @@ export function VoucherEntryScreen({
                     </span>
                   </div>
                 </div>
-              ) : isSingleEntryActive ? (
+              ) : isFlatParticularsTable ? (
                 <div className="sa-voucher-total-rule py-2 flex justify-between items-baseline gap-8 font-bold">
                   <span className="text-[14px]">Total</span>
                   <span className="font-mono text-[20px] tabular-nums">
@@ -5559,28 +5853,27 @@ export function VoucherEntryScreen({
               </div>
             )}
 
-            {INVOICE_CAPABLE.has(voucherType) ? (
+            {isFinancialInvoiceVch ? (
               railCollapsed ? (
                 <button
                   type="button"
-                  onClick={() => {
-                    const next = mode === 'inventory' ? 'accounting' : 'inventory';
-                    setMode(next);
-                    setActiveSection(next === 'inventory' ? 'party' : 'accounting');
-                  }}
-                  title={`Voucher Mode: ${mode === 'inventory' ? 'Item Invoice' : 'Accounting'} (Ctrl+H)`}
+                  onClick={toggleVoucherModeCycle}
+                  title={`Voucher Mode: ${
+                    mode === 'inventory'
+                      ? 'Item Invoice'
+                      : isAccountingInvoiceActive
+                        ? 'Accounting Inv'
+                        : 'As Voucher'
+                  } (Ctrl+H)`}
                   className="w-full rounded-[2px] border border-[var(--sa-navy)] bg-[var(--sa-navy)] text-white py-1.5 px-0.5 flex items-center justify-center font-mono text-[10px] font-bold cursor-pointer"
                 >
-                  {mode === 'inventory' ? 'INV' : 'ACC'}
+                  {mode === 'inventory' ? 'INV' : isAccountingInvoiceActive ? 'A-INV' : 'VCH'}
                 </button>
               ) : (
                 <>
                   <button
                     type="button"
-                    onClick={() => {
-                      setMode('inventory');
-                      setActiveSection('party');
-                    }}
+                    onClick={() => switchInvoiceMode('inventory')}
                     title="Item Invoice Mode (Ctrl+H)"
                     className={`w-full rounded-[2px] border px-2 py-1 text-left text-[12px] cursor-pointer flex items-center justify-between gap-1 ${
                       mode === 'inventory'
@@ -5593,19 +5886,69 @@ export function VoucherEntryScreen({
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      setMode('accounting');
-                      setActiveSection('accounting');
-                    }}
-                    title="Accounting Voucher Mode (Ctrl+H)"
+                    onClick={() => switchInvoiceMode('accounting_invoice')}
+                    title="Accounting Invoice Mode (Party + Particulars) (Ctrl+H)"
                     className={`w-full rounded-[2px] border px-2 py-1 text-left text-[12px] cursor-pointer flex items-center justify-between gap-1 ${
-                      mode === 'accounting'
+                      isAccountingInvoiceActive
                         ? 'bg-[var(--sa-navy)] border-[var(--sa-navy)] text-white font-bold'
                         : 'bg-[var(--sa-surface)] border-[var(--sa-border)] text-[var(--sa-text)] hover:bg-[var(--sa-select-bg)]'
                     }`}
                   >
-                    <span className="truncate">Accounting</span>
-                    {mode === 'accounting' && <span className="text-[10px] text-teal-200 font-mono">●</span>}
+                    <span className="truncate">Accounting Inv</span>
+                    {isAccountingInvoiceActive && <span className="text-[10px] text-teal-200 font-mono">●</span>}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchInvoiceMode('as_voucher')}
+                    title="As Voucher Mode (Dr / Cr) (Ctrl+H)"
+                    className={`w-full rounded-[2px] border px-2 py-1 text-left text-[12px] cursor-pointer flex items-center justify-between gap-1 ${
+                      isAsVoucherActive
+                        ? 'bg-[var(--sa-navy)] border-[var(--sa-navy)] text-white font-bold'
+                        : 'bg-[var(--sa-surface)] border-[var(--sa-border)] text-[var(--sa-text)] hover:bg-[var(--sa-select-bg)]'
+                    }`}
+                  >
+                    <span className="truncate">As Voucher</span>
+                    {isAsVoucherActive && <span className="text-[10px] text-teal-200 font-mono">●</span>}
+                  </button>
+                </>
+              )
+            ) : INVOICE_CAPABLE.has(voucherType) ? (
+              railCollapsed ? (
+                <button
+                  type="button"
+                  onClick={toggleVoucherModeCycle}
+                  title={`Voucher Mode: ${mode === 'inventory' ? 'Item Invoice' : 'As Voucher'} (Ctrl+H)`}
+                  className="w-full rounded-[2px] border border-[var(--sa-navy)] bg-[var(--sa-navy)] text-white py-1.5 px-0.5 flex items-center justify-center font-mono text-[10px] font-bold cursor-pointer"
+                >
+                  {mode === 'inventory' ? 'INV' : 'VCH'}
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => switchInvoiceMode('inventory')}
+                    title="Item Invoice Mode (Ctrl+H)"
+                    className={`w-full rounded-[2px] border px-2 py-1 text-left text-[12px] cursor-pointer flex items-center justify-between gap-1 ${
+                      mode === 'inventory'
+                        ? 'bg-[var(--sa-navy)] border-[var(--sa-navy)] text-white font-bold'
+                        : 'bg-[var(--sa-surface)] border-[var(--sa-border)] text-[var(--sa-text)] hover:bg-[var(--sa-select-bg)]'
+                    }`}
+                  >
+                    <span className="truncate">Item Invoice</span>
+                    {mode === 'inventory' && <span className="text-[10px] text-teal-200 font-mono">●</span>}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchInvoiceMode('as_voucher')}
+                    title="As Voucher Mode (Dr / Cr) (Ctrl+H)"
+                    className={`w-full rounded-[2px] border px-2 py-1 text-left text-[12px] cursor-pointer flex items-center justify-between gap-1 ${
+                      isAsVoucherActive
+                        ? 'bg-[var(--sa-navy)] border-[var(--sa-navy)] text-white font-bold'
+                        : 'bg-[var(--sa-surface)] border-[var(--sa-border)] text-[var(--sa-text)] hover:bg-[var(--sa-select-bg)]'
+                    }`}
+                  >
+                    <span className="truncate">As Voucher</span>
+                    {isAsVoucherActive && <span className="text-[10px] text-teal-200 font-mono">●</span>}
                   </button>
                 </>
               )
@@ -5855,7 +6198,13 @@ export function VoucherEntryScreen({
           const t = ledgerPicker;
           if (t.target === 'party') {
             handlePartyChange(ledger.id);
-            scheduleVoucherFocus(mode === 'inventory' ? '[data-inv-item="0"]' : '[data-de-ledger="0"]');
+            scheduleVoucherFocus(
+              mode === 'inventory'
+                ? '[data-inv-item="0"]'
+                : isAccountingInvoiceActive
+                  ? '[data-se-ledger="0"]'
+                  : '[data-de-ledger="0"]'
+            );
           } else if (t.target === 'singleHeader') {
             setSingleAccountId(ledger.id);
             scheduleVoucherFocus('[data-se-ledger="0"]');
@@ -5906,7 +6255,9 @@ export function VoucherEntryScreen({
           } else if (t?.target === 'doubleRow') {
             scheduleVoucherFocus(`[data-de-ledger="${t.rowIdx ?? activeEntryIdx}"]`);
           } else {
-            scheduleVoucherFocus('[data-vch-party="true"]');
+            scheduleVoucherFocus(
+              mode === 'inventory' || isFlatParticularsTable ? '[data-vch-party="true"]' : '[data-de-ledger="0"]'
+            );
           }
         }}
       />
@@ -5924,16 +6275,21 @@ export function VoucherEntryScreen({
                 const newId = await onQuickSaveLedger(data, label);
                 const t = quickLedgerTargetRef.current;
                 if (t.kind === 'party' && mode === 'inventory') {
-                  setPartyLedgerId(newId);
+                  handlePartyChange(newId);
                   setActiveSection('inventory');
                   setActiveInvIdx(0);
                   scheduleVoucherFocus('[data-inv-item="0"]');
+                } else if (t.kind === 'party' && isAccountingInvoiceActive) {
+                  handlePartyChange(newId);
+                  setActiveSection('accounting');
+                  setActiveSingleIdx(0);
+                  scheduleVoucherFocus('[data-se-ledger="0"]');
                 } else if (t.kind === 'singleHeader' || (isSingleEntryActive && !singleAccountId)) {
                   setSingleAccountId(newId);
                   setActiveSection('accounting');
                   setActiveSingleIdx(0);
                   scheduleVoucherFocus('[data-se-ledger="0"]');
-                } else if (t.kind === 'singleRow' && isSingleEntryActive) {
+                } else if (t.kind === 'singleRow' && isFlatParticularsTable) {
                   const rIdx = t.rowIdx ?? activeSingleIdx;
                   setSingleLines((prev) =>
                     prev.map((r, i) => (i === rIdx ? { ...r, ledgerId: newId } : r))
@@ -5941,8 +6297,8 @@ export function VoucherEntryScreen({
                   setActiveSection('accounting');
                   setActiveSingleIdx(rIdx);
                   scheduleVoucherFocus(`[data-se-end="${rIdx}"]`);
-                } else if (t.kind === 'party' && !isSingleEntryActive) {
-                  setPartyLedgerId(newId);
+                } else if (t.kind === 'party' && !isFlatParticularsTable) {
+                  handlePartyChange(newId);
                   setActiveSection('accounting');
                   setActiveEntryIdx(0);
                   scheduleVoucherFocus('[data-de-ledger="0"]');
@@ -5955,7 +6311,7 @@ export function VoucherEntryScreen({
                   setActiveEntryIdx(rIdx);
                   scheduleVoucherFocus(`[data-de-end="${rIdx}"]`);
                 } else if (!partyLedgerId && mode === 'inventory') {
-                  setPartyLedgerId(newId);
+                  handlePartyChange(newId);
                   scheduleVoucherFocus('[data-inv-item="0"]');
                 }
                 setSavedNotice(`${quickLedgerModal.id ? 'Updated' : 'Created'} ledger "${label}".`);
@@ -5969,7 +6325,9 @@ export function VoucherEntryScreen({
                 } else if (t.kind === 'doubleRow') {
                   scheduleVoucherFocus(`[data-de-ledger="${t.rowIdx ?? activeEntryIdx}"]`);
                 } else {
-                  scheduleVoucherFocus('[data-vch-party="true"]');
+                  scheduleVoucherFocus(
+                    mode === 'inventory' || isFlatParticularsTable ? '[data-vch-party="true"]' : '[data-de-ledger="0"]'
+                  );
                 }
               }}
             />

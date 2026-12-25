@@ -1382,7 +1382,7 @@ export function LedgerForm({
             Cancel
           </button>
           <button type="button" disabled={saving} onClick={handleSubmit} className="sa-btn-primary">
-            {saving ? 'Saving...' : 'Save (Ctrl+S)'}
+            {saving ? 'Saving...' : 'Save (Ctrl+A)'}
           </button>
         </div>
       </div>
@@ -1673,7 +1673,7 @@ export function LedgerForm({
 
       <div className="sa-classic-footer">
         <span className="mr-auto text-[12px] text-[var(--sa-muted)] hidden sm:inline">
-          Enter: Next Field · Ctrl+S: Save · Esc: Cancel
+          Enter: Next Field · Ctrl+A: Save · Esc: Cancel
         </span>
         <button type="button" onClick={onCancel} className="sa-btn">
           Cancel
