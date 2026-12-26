@@ -644,6 +644,22 @@ export function DayBookScreen({
                     <td className="px-3 py-2">
                       <div className={`font-semibold ${v.isCancelled ? 'line-through' : 'text-[var(--sa-text)]'}`}>
                         {partyLabel}
+                        {v.currencyCode && v.exchangeRate && (
+                          <span className="ml-2 font-mono text-[11px] font-semibold text-[var(--sa-accent-text)]">
+                            {v.currencyCode}{' '}
+                            {(
+                              v.foreignAmount && v.foreignAmount > 0
+                                ? v.foreignAmount
+                                : (v.totalDebitPaise || v.totalCreditPaise || 0) / 100 / v.exchangeRate
+                            ).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{' '}
+                            @ {v.exchangeRate}
+                          </span>
+                        )}
+                        {v.isZeroValue && (
+                          <span className="ml-2 text-xs font-medium text-amber-700 dark:text-amber-400">
+                            (Zero-Value{v.zeroValueReason ? ` · ${v.zeroValueReason}` : ''})
+                          </span>
+                        )}
                         {v.isOptional && (
                           <span className="ml-2 text-xs font-medium text-[var(--sa-warning)]">
                             (Optional)

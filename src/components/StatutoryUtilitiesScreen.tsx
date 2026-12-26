@@ -16,8 +16,9 @@ import type { Company, CompanyDataset, Voucher } from '../types/accounting';
 import { computeGstSummary, isPostingVoucher } from '../utils/accountingEngine';
 import { exportJsonFile, exportRowsToExcel, printElementHtml } from '../utils/exportUtils';
 import { formatDateDisplay, formatMoney, numberToWordsINR } from '../utils/money';
+import { TdsCompliancePanel } from './TdsCompliancePanel';
 
-type StatTab = 'gst_annual' | 'payroll_statutory' | 'attachments';
+type StatTab = 'gst_annual' | 'tds_returns' | 'payroll_statutory' | 'attachments';
 
 interface VoucherAttachment {
   id: string;
@@ -371,7 +372,7 @@ export function StatutoryUtilitiesScreen({
               Statutory Returns &amp; Voucher Attachments
             </h1>
             <p className="text-[11px] text-[var(--sa-muted)] truncate">
-              {company.name} · GSTR-9 / CMP-08 / GSTR-4 · PF ECR / ESI / Form 16 · Bill Attachments
+              {company.name} · GSTR-9 / CMP-08 / GSTR-4 · TDS ITNS-281 / Form 26Q · PF ECR / ESI / Form 16 · Bill Attachments
             </p>
           </div>
         </div>
@@ -380,12 +381,23 @@ export function StatutoryUtilitiesScreen({
       {/* Tabs */}
       <div className="px-3 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border-strong)] flex items-center gap-1 overflow-x-auto shrink-0">
         {tabBtn('gst_annual', 'GSTR-9 / GSTR-4 / CMP-08', <Landmark className="w-3.5 h-3.5" />)}
+        {tabBtn('tds_returns', 'TDS (ITNS-281 / Form 26Q)', <FileText className="w-3.5 h-3.5" />)}
         {tabBtn('payroll_statutory', 'Payroll (PF ECR, ESI, Form 16)', <FileArchive className="w-3.5 h-3.5" />)}
         {tabBtn('attachments', `Bill Attachments (${attachments.length})`, <Paperclip className="w-3.5 h-3.5" />)}
       </div>
 
       {/* Content */}
       <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3.5">
+        {tab === 'tds_returns' && (
+          <TdsCompliancePanel
+            company={company}
+            dataset={dataset}
+            fromDate={pFrom}
+            toDate={pTo}
+            initialTab="challan"
+            onOpenVoucher={onOpenVoucher}
+          />
+        )}
         {/* TAB 1: GST ANNUAL & COMPOSITION */}
         {tab === 'gst_annual' && (
           <div className="space-y-3">

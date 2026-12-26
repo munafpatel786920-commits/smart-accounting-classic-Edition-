@@ -24,14 +24,14 @@ export function fromMinor(minor: number, decimals = 2): number {
 
 export function formatMoney(
   minor: number,
-  options?: { symbol?: string; decimals?: number; showZero?: boolean }
+  options?: { symbol?: string; decimals?: number; showZero?: boolean; locale?: string }
 ): string {
   const decimals = options?.decimals ?? 2;
   const symbol = options?.symbol ?? '';
   const showZero = options?.showZero ?? false;
   if (!showZero && minor === 0) return '';
   const abs = Math.abs(minor) / Math.pow(10, decimals);
-  const formatted = abs.toLocaleString('en-IN', {
+  const formatted = abs.toLocaleString(options?.locale ?? 'en-IN', {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   });
@@ -124,16 +124,83 @@ export function validatePAN(pan: string): boolean {
   return /^[A-Z]{5}[0-9]{4}[A-Z]{1}$/.test(pan.trim().toUpperCase());
 }
 
+const WORDS_ONES = [
+  '',
+  'One',
+  'Two',
+  'Three',
+  'Four',
+  'Five',
+  'Six',
+  'Seven',
+  'Eight',
+  'Nine',
+  'Ten',
+  'Eleven',
+  'Twelve',
+  'Thirteen',
+  'Fourteen',
+  'Fifteen',
+  'Sixteen',
+  'Seventeen',
+  'Eighteen',
+  'Nineteen',
+];
+const WORDS_TENS = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+
+function convertTwoDigits(n: number): string {
+  if (n < 20) return WORDS_ONES[n];
+  return `${WORDS_TENS[Math.floor(n / 10)]}${n % 10 ? ' ' + WORDS_ONES[n % 10] : ''}`;
+}
+
+function convertThreeDigits(n: number): string {
+  const hundred = Math.floor(n / 100);
+  const rem = n % 100;
+  const parts: string[] = [];
+  if (hundred) parts.push(`${WORDS_ONES[hundred]} Hundred`);
+  if (rem) parts.push(convertTwoDigits(rem));
+  return parts.join(' ');
+}
+
+function convertInternational(n: number): string {
+  if (n === 0) return 'Zero';
+  const scales = ['', 'Thousand', 'Million', 'Billion', 'Trillion'];
+  const parts: string[] = [];
+  let rem = n;
+  let scaleIdx = 0;
+  while (rem > 0 && scaleIdx < scales.length) {
+    const chunk = rem % 1000;
+    if (chunk > 0) {
+      const label = scales[scaleIdx];
+      parts.unshift(label ? `${convertThreeDigits(chunk)} ${label}` : convertThreeDigits(chunk));
+    }
+    rem = Math.floor(rem / 1000);
+    scaleIdx += 1;
+  }
+  return parts.join(' ');
+}
+
+const CURRENCY_WORD_LABELS: Record<string, { major: string; minor: string }> = {
+  USD: { major: 'US Dollars', minor: 'Cents' },
+  AED: { major: 'UAE Dirhams', minor: 'Fils' },
+  EUR: { major: 'Euros', minor: 'Cents' },
+  GBP: { major: 'Pounds Sterling', minor: 'Pence' },
+  SAR: { major: 'Saudi Riyals', minor: 'Halalas' },
+  SGD: { major: 'Singapore Dollars', minor: 'Cents' },
+  CAD: { major: 'Canadian Dollars', minor: 'Cents' },
+  AUD: { major: 'Australian Dollars', minor: 'Cents' },
+  QAR: { major: 'Qatari Riyals', minor: 'Dirhams' },
+  KWD: { major: 'Kuwaiti Dinars', minor: 'Fils' },
+  OMR: { major: 'Omani Rials', minor: 'Baisa' },
+  BHD: { major: 'Bahraini Dinars', minor: 'Fils' },
+  CHF: { major: 'Swiss Francs', minor: 'Rappen' },
+  JPY: { major: 'Japanese Yen', minor: 'Sen' },
+  CNY: { major: 'Chinese Yuan', minor: 'Fen' },
+};
+
 export function numberToWordsINR(amountMinor: number): string {
   const rupees = Math.floor(Math.abs(amountMinor) / 100);
   const paise = Math.abs(amountMinor) % 100;
-  const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
-  const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
-
-  const convertTwo = (n: number): string => {
-    if (n < 20) return ones[n];
-    return `${tens[Math.floor(n / 10)]}${n % 10 ? ' ' + ones[n % 10] : ''}`;
-  };
 
   const convert = (n: number): string => {
     if (n === 0) return 'Zero';
@@ -146,14 +213,24 @@ export function numberToWordsINR(amountMinor: number): string {
     const hundred = Math.floor(n / 100);
     n %= 100;
     const parts: string[] = [];
-    if (crore) parts.push(`${convertTwo(crore)} Crore`);
-    if (lakh) parts.push(`${convertTwo(lakh)} Lakh`);
-    if (thousand) parts.push(`${convertTwo(thousand)} Thousand`);
-    if (hundred) parts.push(`${ones[hundred]} Hundred`);
-    if (n) parts.push(convertTwo(n));
+    if (crore) parts.push(`${convertTwoDigits(crore)} Crore`);
+    if (lakh) parts.push(`${convertTwoDigits(lakh)} Lakh`);
+    if (thousand) parts.push(`${convertTwoDigits(thousand)} Thousand`);
+    if (hundred) parts.push(`${WORDS_ONES[hundred]} Hundred`);
+    if (n) parts.push(convertTwoDigits(n));
     return parts.join(' ');
   };
 
   const base = `${convert(rupees)} Rupees`;
-  return paise > 0 ? `${base} and ${convertTwo(paise)} Paise Only` : `${base} Only`;
+  return paise > 0 ? `${base} and ${convertTwoDigits(paise)} Paise Only` : `${base} Only`;
+}
+
+export function numberToWordsCurrency(amountMinor: number, currencyCode: string): string {
+  const code = (currencyCode || '').trim().toUpperCase();
+  if (!code || code === 'INR') return numberToWordsINR(amountMinor);
+  const whole = Math.floor(Math.abs(amountMinor) / 100);
+  const frac = Math.abs(amountMinor) % 100;
+  const labels = CURRENCY_WORD_LABELS[code] || { major: code, minor: 'Cents' };
+  const base = `${convertInternational(whole)} ${labels.major}`;
+  return frac > 0 ? `${base} and ${convertTwoDigits(frac)} ${labels.minor} Only` : `${base} Only`;
 }

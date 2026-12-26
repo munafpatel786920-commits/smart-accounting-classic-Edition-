@@ -298,6 +298,14 @@ export interface Voucher extends BaseRecord {
   transportMode?: 'Road' | 'Rail' | 'Air' | 'Ship';
   distanceKm?: number;
   placeOfSupply?: string;
+  // Multi-currency voucher billing metadata
+  currencyCode?: string;
+  currencySymbol?: string;
+  exchangeRate?: number;
+  foreignAmount?: number;
+  // Zero-value transaction metadata (free samples, warranty replacements, etc.)
+  isZeroValue?: boolean;
+  zeroValueReason?: string;
 }
 
 export interface StockGroup extends BaseRecord {
@@ -368,6 +376,15 @@ export interface StockItem extends BaseRecord {
   bomName?: string;
   bomOutputQty?: number;
   bomComponents?: BomComponent[];
+  // Standard Cost & Selling Price revision history (date-effective)
+  standardCostHistory?: StandardRateEntry[];
+  standardPriceHistory?: StandardRateEntry[];
+}
+
+export interface StandardRateEntry {
+  effectiveFrom: string; // YYYY-MM-DD
+  ratePaise: number;
+  note?: string;
 }
 
 export interface CostCategory extends BaseRecord {
@@ -466,9 +483,13 @@ export interface Employee extends BaseRecord {
   hraPaise: number;
   allowancesPaise: number;
   pfRate: number;
+  pfFixedPaise?: number;
   esiRate: number;
+  esiFixedPaise?: number;
   ptPaise: number;
+  ptRate?: number;
   tdsPaise: number;
+  tdsRate?: number;
   salaryStructure?: EmployeePayHeadLine[];
 }
 

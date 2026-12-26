@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
 import QRCode from 'qrcode';
 import type { Company, CompanyDataset, Ledger, Voucher } from '../types/accounting';
+import { isPostingVoucher } from './accountingEngine';
 
 export type ThermalWidth = '58mm' | '80mm';
 
@@ -733,3 +734,701 @@ export function buildSampleGstr2bJson(dataset: CompanyDataset, fromDate: string,
     },
   };
 }
+
+// ---------------------------------------------------------------------------
+// Official GST Portal GSTR-1 JSON Export (v3.0.4 Offline Tool / Direct Upload)
+// ---------------------------------------------------------------------------
+
+export interface Gstr1ValidationIssue {
+  severity: 'error' | 'warning';
+  section: string;
+  voucherNo?: string;
+  message: string;
+}
+
+export interface Gstr1TableStat {
+  key: string;
+  label: string;
+  count: number;
+  taxable: number;
+  tax: number;
+}
+
+export interface Gstr1RateBucket {
+  rt: number;
+  txval: number;
+  iamt: number;
+  camt: number;
+  samt: number;
+  csamt: number;
+}
+
+export interface Gstr1ExportResult {
+  payload: Record<string, unknown>;
+  fp: string;
+  companyGstin: string;
+  fileName: string;
+  summary: Gstr1TableStat[];
+  totalTaxable: number;
+  totalTax: number;
+  totalInvoices: number;
+  issues: Gstr1ValidationIssue[];
+  errorCount: number;
+  warningCount: number;
+}
+
+const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
+
+export function isValidGstin(gstin?: string): boolean {
+  const clean = normalizeGstin(gstin);
+  return GSTIN_REGEX.test(clean);
+}
+
+function toDashDate(iso?: string): string {
+  if (!iso || iso.length < 10) return '';
+  const [y, m, d] = iso.slice(0, 10).split('-');
+  if (!y || !m || !d) return iso;
+  return `${d}-${m}-${y}`;
+}
+
+export function toFilingPeriodMMYYYY(dateIso?: string): string {
+  if (!dateIso || dateIso.length < 7) {
+    const now = new Date();
+    return `${String(now.getMonth() + 1).padStart(2, '0')}${now.getFullYear()}`;
+  }
+  const [y, m] = dateIso.slice(0, 7).split('-');
+  return `${(m || '01').padStart(2, '0')}${y}`;
+}
+
+function round2(n: number): number {
+  return Number((Number.isFinite(n) ? n : 0).toFixed(2));
+}
+
+function normalizeGstUqc(unitSymbol?: string): string {
+  const u = (unitSymbol || '').trim().toUpperCase().replace(/[^A-Z]/g, '');
+  if (!u) return 'NOS-NUMBERS';
+  const map: Record<string, string> = {
+    NOS: 'NOS-NUMBERS',
+    NO: 'NOS-NUMBERS',
+    NUM: 'NOS-NUMBERS',
+    PCS: 'PCS-PIECES',
+    PC: 'PCS-PIECES',
+    KG: 'KGS-KILOGRAMS',
+    KGS: 'KGS-KILOGRAMS',
+    GM: 'GMS-GRAMMES',
+    GMS: 'GMS-GRAMMES',
+    LTR: 'LTR-LITRES',
+    L: 'LTR-LITRES',
+    ML: 'MLT-MILILITRE',
+    MLT: 'MLT-MILILITRE',
+    MTR: 'MTR-METERS',
+    M: 'MTR-METERS',
+    BOX: 'BOX-BOX',
+    BX: 'BOX-BOX',
+    SET: 'SET-SETS',
+    BAG: 'BAG-BAGS',
+    BTL: 'BTL-BOTTLES',
+    DOZ: 'DOZ-DOZENS',
+    DZ: 'DOZ-DOZENS',
+    PKT: 'PKT-PACKS',
+    PAC: 'PAC-PACKS',
+    UNT: 'UNT-UNITS',
+    UNIT: 'UNT-UNITS',
+    SQF: 'SQF-SQUARE FEET',
+    SQM: 'SQM-SQUARE METERS',
+    QTL: 'QTL-QUINTAL',
+    TON: 'TON-TONNES',
+    PRS: 'PRS-PAIRS',
+    PAIR: 'PRS-PAIRS',
+    ROL: 'ROL-ROLLS',
+    CAN: 'CAN-CANS',
+    CTN: 'CTN-CARTONS',
+    NA: 'NA',
+  };
+  return map[u] || 'OTH-OTHERS';
+}
+
+function extractVoucherRateBuckets(v: Voucher): Gstr1RateBucket[] {
+  const bucketMap = new Map<number, Gstr1RateBucket>();
+  const lines = v.inventoryLines || [];
+
+  if (lines.length > 0) {
+    for (const line of lines) {
+      const rt = round2(Number(line.gstRate || 0));
+      const cur = bucketMap.get(rt) || { rt, txval: 0, iamt: 0, camt: 0, samt: 0, csamt: 0 };
+      cur.txval += paiseToRupees(line.taxablePaise);
+      cur.iamt += paiseToRupees(line.igstPaise);
+      cur.camt += paiseToRupees(line.cgstPaise);
+      cur.samt += paiseToRupees(line.sgstPaise);
+      cur.csamt += paiseToRupees(line.cessPaise);
+      bucketMap.set(rt, cur);
+    }
+  } else {
+    const txval = paiseToRupees(v.taxableTotalPaise || getVoucherInvoiceTotalPaise(v));
+    const iamt = paiseToRupees(v.igstTotalPaise);
+    const camt = paiseToRupees(v.cgstTotalPaise);
+    const samt = paiseToRupees(v.sgstTotalPaise);
+    const csamt = paiseToRupees(v.cessTotalPaise);
+    const totalTax = iamt + camt + samt;
+    const inferredRt = txval > 0 && totalTax > 0 ? round2((totalTax / txval) * 100) : 0;
+    // Snap to closest standard Indian GST slab if within 0.25%
+    const stdSlabs = [0, 0.25, 3, 5, 12, 18, 28];
+    let rt = inferredRt;
+    for (const s of stdSlabs) {
+      if (Math.abs(inferredRt - s) <= 0.25) {
+        rt = s;
+        break;
+      }
+    }
+    bucketMap.set(rt, { rt, txval, iamt, camt, samt, csamt });
+  }
+
+  return Array.from(bucketMap.values())
+    .sort((a, b) => a.rt - b.rt)
+    .map((b) => ({
+      rt: b.rt,
+      txval: round2(b.txval),
+      iamt: round2(b.iamt),
+      camt: round2(b.camt),
+      samt: round2(b.samt),
+      csamt: round2(b.csamt),
+    }));
+}
+
+function toPortalItms(buckets: Gstr1RateBucket[], includeCgstSgst: boolean) {
+  return buckets.map((b, idx) => {
+    const num = Math.max(1, Math.round(b.rt * 100) + idx + 1);
+    const det: Record<string, number> = {
+      rt: b.rt,
+      txval: b.txval,
+      iamt: includeCgstSgst ? 0 : round2(b.iamt),
+      ...(includeCgstSgst ? { camt: round2(b.camt), samt: round2(b.samt) } : {}),
+      csamt: round2(b.csamt),
+    };
+    return { num, itm_det: det };
+  });
+}
+
+function getBucketTotals(buckets: Gstr1RateBucket[]) {
+  return buckets.reduce(
+    (acc, b) => ({
+      taxable: acc.taxable + b.txval,
+      tax: acc.tax + b.iamt + b.camt + b.samt + b.csamt,
+      iamt: acc.iamt + b.iamt,
+      camt: acc.camt + b.camt,
+      samt: acc.samt + b.samt,
+      csamt: acc.csamt + b.csamt,
+    }),
+    { taxable: 0, tax: 0, iamt: 0, camt: 0, samt: 0, csamt: 0 }
+  );
+}
+
+function buildDocIssueSeries(docNum: number, vouchers: Voucher[]) {
+  if (vouchers.length === 0) return null;
+  const sorted = [...vouchers].sort((a, b) => {
+    const d = a.date.localeCompare(b.date);
+    return d !== 0 ? d : a.voucherNo.localeCompare(b.voucherNo, undefined, { numeric: true });
+  });
+  const totnum = sorted.length;
+  const cancel = sorted.filter((v) => v.isCancelled).length;
+  return {
+    doc_num: docNum,
+    docs: [
+      {
+        num: 1,
+        from: (sorted[0].voucherNo || '').slice(0, 16),
+        to: (sorted[sorted.length - 1].voucherNo || '').slice(0, 16),
+        totnum,
+        cancel,
+        net_issue: Math.max(0, totnum - cancel),
+      },
+    ],
+  };
+}
+
+export function buildGstr1PortalJson(params: {
+  company: Company;
+  dataset: CompanyDataset;
+  fromDate: string;
+  toDate: string;
+  filingPeriodOverride?: string; // MMYYYY
+  b2clThresholdRupees?: number;
+  grossTurnoverRupees?: number;
+}): Gstr1ExportResult {
+  const {
+    company,
+    dataset,
+    fromDate,
+    toDate,
+    filingPeriodOverride,
+    b2clThresholdRupees = 100000,
+    grossTurnoverRupees = 0,
+  } = params;
+
+  const companyGstin = normalizeGstin(company.gstin);
+  const sellerStateCode = extractStateCode(companyGstin, company.state);
+  const fp =
+    filingPeriodOverride && /^\d{6}$/.test(filingPeriodOverride.trim())
+      ? filingPeriodOverride.trim()
+      : toFilingPeriodMMYYYY(toDate || fromDate);
+
+  const issues: Gstr1ValidationIssue[] = [];
+  if (!companyGstin) {
+    issues.push({
+      severity: 'error',
+      section: 'HEADER',
+      message: 'Company GSTIN is missing. Set a valid 15-character GSTIN in Company settings before uploading to GST Portal.',
+    });
+  } else if (!isValidGstin(companyGstin)) {
+    issues.push({
+      severity: 'error',
+      section: 'HEADER',
+      message: `Company GSTIN "${companyGstin}" does not match the official 15-character format.`,
+    });
+  }
+
+  // Filter period outward vouchers
+  const allPeriodDocs = dataset.vouchers.filter(
+    (v) =>
+      !v.isOptional &&
+      v.date >= fromDate &&
+      v.date <= toDate &&
+      (v.voucherType === 'Sales' || v.voucherType === 'Credit Note' || v.voucherType === 'Debit Note')
+  );
+  const postingDocs = allPeriodDocs.filter((v) => isPostingVoucher(v) && !v.isZeroValue);
+
+  if (postingDocs.length === 0) {
+    issues.push({
+      severity: 'warning',
+      section: 'SUMMARY',
+      message: 'No Sales, Credit Note, or Debit Note vouchers found in the selected period.',
+    });
+  }
+
+  // Check duplicate invoice numbers per voucher type
+  const seenDocNos = new Set<string>();
+
+  // Section accumulators
+  const b2bMap = new Map<string, Array<Record<string, unknown>>>();
+  const b2clMap = new Map<string, Array<Record<string, unknown>>>();
+  const b2csMap = new Map<
+    string,
+    { sply_ty: 'INTRA' | 'INTER'; pos: string; typ: 'OE'; rt: number; txval: number; iamt: number; camt: number; samt: number; csamt: number }
+  >();
+  const cdnrMap = new Map<string, Array<Record<string, unknown>>>();
+  const cdnurList: Array<Record<string, unknown>> = [];
+  const expMap = new Map<'WPAY' | 'WOPAY', Array<Record<string, unknown>>>();
+  const hsnMap = new Map<
+    string,
+    { hsn_sc: string; desc: string; uqc: string; qty: number; txval: number; rt: number; iamt: number; camt: number; samt: number; csamt: number }
+  >();
+
+  const stats = {
+    b2b: { count: 0, taxable: 0, tax: 0 },
+    b2cl: { count: 0, taxable: 0, tax: 0 },
+    b2cs: { count: 0, taxable: 0, tax: 0 },
+    cdnr: { count: 0, taxable: 0, tax: 0 },
+    cdnur: { count: 0, taxable: 0, tax: 0 },
+    exp: { count: 0, taxable: 0, tax: 0 },
+    hsn: { count: 0, taxable: 0, tax: 0 },
+  };
+
+  let curGt = 0;
+
+  for (const v of postingDocs) {
+    const invNoRaw = (v.voucherNo || '').trim();
+    const invNo = invNoRaw.slice(0, 16);
+    const dupKey = `${v.voucherType}__${invNoRaw.toUpperCase()}`;
+
+    if (!invNoRaw) {
+      issues.push({
+        severity: 'error',
+        section: v.voucherType.toUpperCase(),
+        voucherNo: '(Blank)',
+        message: 'Voucher number is blank — GST Portal requires a unique document number.',
+      });
+    } else if (invNoRaw.length > 16) {
+      issues.push({
+        severity: 'error',
+        section: v.voucherType.toUpperCase(),
+        voucherNo: invNoRaw,
+        message: `Document number exceeds GSTN 16-character limit (${invNoRaw.length} chars). Truncated to "${invNo}" in JSON.`,
+      });
+    }
+    if (invNoRaw && seenDocNos.has(dupKey)) {
+      issues.push({
+        severity: 'error',
+        section: v.voucherType.toUpperCase(),
+        voucherNo: invNoRaw,
+        message: `Duplicate ${v.voucherType} number "${invNoRaw}" detected in this filing period.`,
+      });
+    }
+    seenDocNos.add(dupKey);
+
+    const party = findPartyLedger(dataset, v);
+    const buyerGstin = normalizeGstin(v.partyGstin || party?.gstin);
+    const hasBuyerGstin = Boolean(buyerGstin);
+    const validBuyerGstin = hasBuyerGstin && isValidGstin(buyerGstin);
+    if (hasBuyerGstin && !validBuyerGstin) {
+      issues.push({
+        severity: 'error',
+        section: v.voucherType === 'Sales' ? 'B2B' : 'CDNR',
+        voucherNo: invNoRaw,
+        message: `Invalid buyer GSTIN "${buyerGstin}" for ${v.partyLedgerName || party?.name || 'Party'}.`,
+      });
+    }
+
+    const pos = extractStateCode(
+      hasBuyerGstin ? buyerGstin : '',
+      v.placeOfSupply || party?.state || company.state
+    );
+    const isExport = v.supplyType === 'Export';
+    const isInterstate =
+      isExport ||
+      v.supplyType === 'Interstate' ||
+      (v.igstTotalPaise || 0) > 0 ||
+      pos !== sellerStateCode;
+
+    const buckets = extractVoucherRateBuckets(v);
+    const bTotals = getBucketTotals(buckets);
+    const valPaise = getVoucherInvoiceTotalPaise(v);
+    const val = round2(valPaise > 0 ? paiseToRupees(valPaise) : bTotals.taxable + bTotals.tax);
+    const rchrg = v.reverseCharge ? 'Y' : 'N';
+    const dt = toDashDate(v.date);
+
+    if (val <= 0) {
+      issues.push({
+        severity: 'warning',
+        section: v.voucherType.toUpperCase(),
+        voucherNo: invNoRaw,
+        message: 'Voucher value is zero or negative — verify before GST Portal upload.',
+      });
+    }
+
+    if (v.voucherType === 'Sales') {
+      curGt += bTotals.taxable;
+    } else if (v.voucherType === 'Credit Note') {
+      curGt -= bTotals.taxable;
+    }
+
+    // HSN accumulation (Credit Note subtracts, Sales & Debit Note add)
+    const hsnSign = v.voucherType === 'Credit Note' ? -1 : 1;
+    const invLines = v.inventoryLines || [];
+    if (invLines.length > 0) {
+      for (const line of invLines) {
+        const rawHsn = (line.hsnSac || '').replace(/[^0-9]/g, '');
+        if (!rawHsn) {
+          issues.push({
+            severity: 'warning',
+            section: 'HSN',
+            voucherNo: invNoRaw,
+            message: `Missing HSN/SAC on item "${line.stockItemName}". Exported under fallback "9999".`,
+          });
+        }
+        const hsn_sc = rawHsn || '9999';
+        const uqc = normalizeGstUqc(line.unitSymbol);
+        const rt = round2(Number(line.gstRate || 0));
+        const key = `${hsn_sc}__${uqc}__${rt}`;
+        const cur = hsnMap.get(key) || {
+          hsn_sc,
+          desc: (line.stockItemName || hsn_sc).slice(0, 30),
+          uqc,
+          qty: 0,
+          txval: 0,
+          rt,
+          iamt: 0,
+          camt: 0,
+          samt: 0,
+          csamt: 0,
+        };
+        cur.qty += hsnSign * Number(line.quantity || 0);
+        cur.txval += hsnSign * paiseToRupees(line.taxablePaise);
+        cur.iamt += hsnSign * paiseToRupees(line.igstPaise);
+        cur.camt += hsnSign * paiseToRupees(line.cgstPaise);
+        cur.samt += hsnSign * paiseToRupees(line.sgstPaise);
+        cur.csamt += hsnSign * paiseToRupees(line.cessPaise);
+        hsnMap.set(key, cur);
+      }
+    } else {
+      issues.push({
+        severity: 'warning',
+        section: 'HSN',
+        voucherNo: invNoRaw,
+        message: 'Accounting-mode voucher has no inventory lines — HSN summary uses SAC "9983" / "OTH-OTHERS".',
+      });
+      for (const b of buckets) {
+        const key = `9983__OTH-OTHERS__${b.rt}`;
+        const cur = hsnMap.get(key) || {
+          hsn_sc: '9983',
+          desc: 'Services / Accounting Entry',
+          uqc: 'OTH-OTHERS',
+          qty: 0,
+          txval: 0,
+          rt: b.rt,
+          iamt: 0,
+          camt: 0,
+          samt: 0,
+          csamt: 0,
+        };
+        cur.qty += hsnSign * 1;
+        cur.txval += hsnSign * b.txval;
+        cur.iamt += hsnSign * b.iamt;
+        cur.camt += hsnSign * b.camt;
+        cur.samt += hsnSign * b.samt;
+        cur.csamt += hsnSign * b.csamt;
+        hsnMap.set(key, cur);
+      }
+    }
+
+    // Route into official GSTR-1 table
+    if (v.voucherType === 'Sales') {
+      if (isExport) {
+        const expTyp: 'WPAY' | 'WOPAY' = bTotals.iamt > 0 ? 'WPAY' : 'WOPAY';
+        const arr = expMap.get(expTyp) || [];
+        arr.push({
+          inum: invNo,
+          idt: dt,
+          val,
+          itms: buckets.map((b) => ({
+            txval: b.txval,
+            rt: b.rt,
+            iamt: round2(b.iamt),
+            csamt: round2(b.csamt),
+          })),
+        });
+        expMap.set(expTyp, arr);
+        stats.exp.count += 1;
+        stats.exp.taxable += bTotals.taxable;
+        stats.exp.tax += bTotals.tax;
+      } else if (hasBuyerGstin) {
+        const arr = b2bMap.get(buyerGstin) || [];
+        arr.push({
+          inum: invNo,
+          idt: dt,
+          val,
+          pos,
+          rchrg,
+          inv_typ: 'R',
+          itms: toPortalItms(buckets, !isInterstate),
+        });
+        b2bMap.set(buyerGstin, arr);
+        stats.b2b.count += 1;
+        stats.b2b.taxable += bTotals.taxable;
+        stats.b2b.tax += bTotals.tax;
+      } else if (isInterstate && val > b2clThresholdRupees) {
+        const arr = b2clMap.get(pos) || [];
+        arr.push({
+          inum: invNo,
+          idt: dt,
+          val,
+          itms: toPortalItms(buckets, false),
+        });
+        b2clMap.set(pos, arr);
+        stats.b2cl.count += 1;
+        stats.b2cl.taxable += bTotals.taxable;
+        stats.b2cl.tax += bTotals.tax;
+      } else {
+        const splyTy: 'INTRA' | 'INTER' = isInterstate ? 'INTER' : 'INTRA';
+        for (const b of buckets) {
+          const key = `${splyTy}__${pos}__${b.rt}`;
+          const cur = b2csMap.get(key) || {
+            sply_ty: splyTy,
+            pos,
+            typ: 'OE' as const,
+            rt: b.rt,
+            txval: 0,
+            iamt: 0,
+            camt: 0,
+            samt: 0,
+            csamt: 0,
+          };
+          cur.txval += b.txval;
+          cur.iamt += isInterstate ? b.iamt : 0;
+          cur.camt += isInterstate ? 0 : b.camt;
+          cur.samt += isInterstate ? 0 : b.samt;
+          cur.csamt += b.csamt;
+          b2csMap.set(key, cur);
+        }
+        stats.b2cs.count += 1;
+        stats.b2cs.taxable += bTotals.taxable;
+        stats.b2cs.tax += bTotals.tax;
+      }
+    } else {
+      // Credit Note / Debit Note
+      const ntty = v.voucherType === 'Credit Note' ? 'C' : 'D';
+      const noteSign = ntty === 'C' ? -1 : 1;
+      if (hasBuyerGstin) {
+        const arr = cdnrMap.get(buyerGstin) || [];
+        arr.push({
+          ntty,
+          nt_num: invNo,
+          nt_dt: dt,
+          p_gst: 'N',
+          pos,
+          rchrg,
+          inv_typ: 'R',
+          val,
+          itms: toPortalItms(buckets, !isInterstate),
+        });
+        cdnrMap.set(buyerGstin, arr);
+        stats.cdnr.count += 1;
+        stats.cdnr.taxable += noteSign * bTotals.taxable;
+        stats.cdnr.tax += noteSign * bTotals.tax;
+      } else if (isExport || (isInterstate && val > b2clThresholdRupees)) {
+        const typ = isExport ? (bTotals.iamt > 0 ? 'EXPWP' : 'EXPWOP') : 'B2CL';
+        cdnurList.push({
+          typ,
+          ntty,
+          nt_num: invNo,
+          nt_dt: dt,
+          p_gst: 'N',
+          pos,
+          val,
+          itms: toPortalItms(buckets, false),
+        });
+        stats.cdnur.count += 1;
+        stats.cdnur.taxable += noteSign * bTotals.taxable;
+        stats.cdnur.tax += noteSign * bTotals.tax;
+      } else {
+        // GSTN rule: Unregistered intra-state / small inter-state CN/DN are netted inside B2CS
+        const splyTy: 'INTRA' | 'INTER' = isInterstate ? 'INTER' : 'INTRA';
+        for (const b of buckets) {
+          const key = `${splyTy}__${pos}__${b.rt}`;
+          const cur = b2csMap.get(key) || {
+            sply_ty: splyTy,
+            pos,
+            typ: 'OE' as const,
+            rt: b.rt,
+            txval: 0,
+            iamt: 0,
+            camt: 0,
+            samt: 0,
+            csamt: 0,
+          };
+          cur.txval += noteSign * b.txval;
+          cur.iamt += isInterstate ? noteSign * b.iamt : 0;
+          cur.camt += isInterstate ? 0 : noteSign * b.camt;
+          cur.samt += isInterstate ? 0 : noteSign * b.samt;
+          cur.csamt += noteSign * b.csamt;
+          b2csMap.set(key, cur);
+        }
+        stats.b2cs.taxable += noteSign * bTotals.taxable;
+        stats.b2cs.tax += noteSign * bTotals.tax;
+      }
+    }
+  }
+
+  const b2b = Array.from(b2bMap.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([ctin, inv]) => ({ ctin, inv }));
+
+  const b2cl = Array.from(b2clMap.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([pos, inv]) => ({ pos, inv }));
+
+  const b2cs = Array.from(b2csMap.values())
+    .map((r) => ({
+      sply_ty: r.sply_ty,
+      pos: r.pos,
+      typ: r.typ,
+      rt: r.rt,
+      txval: round2(r.txval),
+      ...(r.sply_ty === 'INTER'
+        ? { iamt: round2(r.iamt) }
+        : { camt: round2(r.camt), samt: round2(r.samt) }),
+      csamt: round2(r.csamt),
+    }))
+    .sort((a, b) => a.pos.localeCompare(b.pos) || a.rt - b.rt);
+
+  const cdnr = Array.from(cdnrMap.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([ctin, nt]) => ({ ctin, nt }));
+
+  const exp = Array.from(expMap.entries()).map(([exp_typ, inv]) => ({ exp_typ, inv }));
+
+  const hsnData = Array.from(hsnMap.values())
+    .sort((a, b) => a.hsn_sc.localeCompare(b.hsn_sc) || a.rt - b.rt)
+    .map((h, idx) => {
+      const txval = round2(h.txval);
+      const iamt = round2(h.iamt);
+      const camt = round2(h.camt);
+      const samt = round2(h.samt);
+      const csamt = round2(h.csamt);
+      stats.hsn.count += 1;
+      stats.hsn.taxable += txval;
+      stats.hsn.tax += iamt + camt + samt + csamt;
+      return {
+        num: idx + 1,
+        hsn_sc: h.hsn_sc,
+        desc: h.desc,
+        uqc: h.uqc,
+        qty: round2(h.qty),
+        rt: h.rt,
+        txval,
+        iamt,
+        camt,
+        samt,
+        csamt,
+      };
+    });
+
+  // Document Issue (Table 13)
+  const docDet = [
+    buildDocIssueSeries(1, allPeriodDocs.filter((v) => v.voucherType === 'Sales')),
+    buildDocIssueSeries(4, allPeriodDocs.filter((v) => v.voucherType === 'Debit Note')),
+    buildDocIssueSeries(5, allPeriodDocs.filter((v) => v.voucherType === 'Credit Note')),
+  ].filter(Boolean);
+
+  const payload: Record<string, unknown> = {
+    gstin: companyGstin || 'UNREGISTERED',
+    fp,
+    gt: round2(grossTurnoverRupees),
+    cur_gt: round2(curGt),
+    version: 'GST3.0.4',
+    hash: 'hash',
+    ...(b2b.length > 0 ? { b2b } : {}),
+    ...(b2cl.length > 0 ? { b2cl } : {}),
+    ...(b2cs.length > 0 ? { b2cs } : {}),
+    ...(cdnr.length > 0 ? { cdnr } : {}),
+    ...(cdnurList.length > 0 ? { cdnur: cdnurList } : {}),
+    ...(exp.length > 0 ? { exp } : {}),
+    ...(hsnData.length > 0 ? { hsn: { data: hsnData } } : {}),
+    ...(docDet.length > 0 ? { doc_issue: { doc_det: docDet } } : {}),
+  };
+
+  const summary: Gstr1TableStat[] = [
+    { key: 'b2b', label: 'B2B Invoices (4A,4B,6B,6C)', count: stats.b2b.count, taxable: round2(stats.b2b.taxable), tax: round2(stats.b2b.tax) },
+    { key: 'b2cl', label: `B2CL Large (>₹${(b2clThresholdRupees / 100000).toFixed(b2clThresholdRupees % 100000 === 0 ? 0 : 1)}L)`, count: stats.b2cl.count, taxable: round2(stats.b2cl.taxable), tax: round2(stats.b2cl.tax) },
+    { key: 'b2cs', label: 'B2CS Small (7)', count: stats.b2cs.count, taxable: round2(stats.b2cs.taxable), tax: round2(stats.b2cs.tax) },
+    { key: 'cdnr', label: 'CDNR Notes Reg. (9B)', count: stats.cdnr.count, taxable: round2(stats.cdnr.taxable), tax: round2(stats.cdnr.tax) },
+    { key: 'cdnur', label: 'CDNUR Notes Unreg. (9B)', count: stats.cdnur.count, taxable: round2(stats.cdnur.taxable), tax: round2(stats.cdnur.tax) },
+    { key: 'exp', label: 'Exports (6A)', count: stats.exp.count, taxable: round2(stats.exp.taxable), tax: round2(stats.exp.tax) },
+    { key: 'hsn', label: 'HSN Summary (12)', count: stats.hsn.count, taxable: round2(stats.hsn.taxable), tax: round2(stats.hsn.tax) },
+    { key: 'doc_issue', label: 'Doc. Issued Series (13)', count: docDet.length, taxable: 0, tax: 0 },
+  ];
+
+  const totalTaxable = round2(
+    stats.b2b.taxable + stats.b2cl.taxable + stats.b2cs.taxable + stats.cdnr.taxable + stats.cdnur.taxable + stats.exp.taxable
+  );
+  const totalTax = round2(
+    stats.b2b.tax + stats.b2cl.tax + stats.b2cs.tax + stats.cdnr.tax + stats.cdnur.tax + stats.exp.tax
+  );
+  const errorCount = issues.filter((i) => i.severity === 'error').length;
+  const warningCount = issues.filter((i) => i.severity === 'warning').length;
+  const fileName = `GSTR1_${companyGstin || 'COMPANY'}_${fp}.json`;
+
+  return {
+    payload,
+    fp,
+    companyGstin,
+    fileName,
+    summary,
+    totalTaxable,
+    totalTax,
+    totalInvoices: postingDocs.length,
+    issues,
+    errorCount,
+    warningCount,
+  };
+}
+

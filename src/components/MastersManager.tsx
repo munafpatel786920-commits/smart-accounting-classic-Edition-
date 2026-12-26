@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Download,
   FileSpreadsheet,
+  History,
   Pencil,
   Plus,
   Search,
@@ -22,6 +23,7 @@ import type {
   NatureOfGroup,
   PriceList,
   PriceListSlab,
+  StandardRateEntry,
   StockCategory,
   StockGroup,
   StockItem,
@@ -34,6 +36,7 @@ import { DEFAULT_GST_RATES, INDIAN_STATES, isGroupDescendant, VOUCHER_TYPES_META
 import { exportRowsToCSV, exportRowsToExcel } from '../utils/exportUtils';
 import { matchesCharKey, moveFocusNextOnEnter } from '../utils/keyboard';
 import { formatMoney, fromMinor, makeSafeId, toMinor, validateGSTIN, validatePAN } from '../utils/money';
+import { sanitizeRateHistory, sortRateHistory } from '../utils/stockPriceHistory';
 import { DesktopContextMenu, SortableTh, type ContextMenuItem } from './DesktopControls';
 import { SmartConfirmDialog } from './SmartDialogs';
 
@@ -2472,6 +2475,27 @@ export function StockItemForm({
         }))
       : [{ stockItemId: '', qty: '1', godownId: '' }]
   );
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const [stdCostHistory, setStdCostHistory] = useState<StandardRateEntry[]>(() =>
+    sortRateHistory(initial.standardCostHistory, 'desc')
+  );
+  const [stdPriceHistory, setStdPriceHistory] = useState<StandardRateEntry[]>(() =>
+    sortRateHistory(initial.standardPriceHistory, 'desc')
+  );
+  const [showRateHistory, setShowRateHistory] = useState<boolean>(
+    () =>
+      Boolean(
+        (initial.standardCostHistory && initial.standardCostHistory.length > 0) ||
+          (initial.standardPriceHistory && initial.standardPriceHistory.length > 0)
+      )
+  );
+  const [newCostDate, setNewCostDate] = useState(todayIso);
+  const [newCostRate, setNewCostRate] = useState('');
+  const [newCostNote, setNewCostNote] = useState('');
+  const [newPriceDate, setNewPriceDate] = useState(todayIso);
+  const [newPriceRate, setNewPriceRate] = useState('');
+  const [newPriceNote, setNewPriceNote] = useState('');
+  const [autoLogRateChange, setAutoLogRateChange] = useState(true);
   const [err, setErr] = useState('');
   const [quickNotice, setQuickNotice] = useState('');
   const [saving, setSaving] = useState(false);
@@ -2538,6 +2562,51 @@ export function StockItemForm({
       return;
     }
 
+    const nextPurchasePaise = toMinor(purchaseRate);
+    const nextSalesPaise = toMinor(salesRate);
+    let nextCostHist = [...stdCostHistory];
+    let nextPriceHist = [...stdPriceHistory];
+    if (autoLogRateChange && initial.id) {
+      if (
+        typeof initial.purchaseRatePaise === 'number' &&
+        initial.purchaseRatePaise > 0 &&
+        nextPurchasePaise !== initial.purchaseRatePaise
+      ) {
+        if (!nextCostHist.some((h) => h.ratePaise === initial.purchaseRatePaise)) {
+          nextCostHist.push({
+            effectiveFrom: company.fyStart || todayIso,
+            ratePaise: initial.purchaseRatePaise,
+            note: 'Previous rate',
+          });
+        }
+        nextCostHist.push({
+          effectiveFrom: todayIso,
+          ratePaise: nextPurchasePaise,
+          note: 'Updated master rate',
+        });
+      }
+      if (
+        typeof initial.salesRatePaise === 'number' &&
+        initial.salesRatePaise > 0 &&
+        nextSalesPaise !== initial.salesRatePaise
+      ) {
+        if (!nextPriceHist.some((h) => h.ratePaise === initial.salesRatePaise)) {
+          nextPriceHist.push({
+            effectiveFrom: company.fyStart || todayIso,
+            ratePaise: initial.salesRatePaise,
+            note: 'Previous rate',
+          });
+        }
+        nextPriceHist.push({
+          effectiveFrom: todayIso,
+          ratePaise: nextSalesPaise,
+          note: 'Updated master rate',
+        });
+      }
+    }
+    const cleanedCostHistory = sanitizeRateHistory(nextCostHist);
+    const cleanedPriceHistory = sanitizeRateHistory(nextPriceHist);
+
     setSaving(true);
     try {
       await onSave(
@@ -2556,8 +2625,8 @@ export function StockItemForm({
           godownName: gdw?.name || 'Main Location',
           gstRate: Number(gstRate) || 0,
           cessRate: Number(cessRate) || 0,
-          purchaseRatePaise: toMinor(purchaseRate),
-          salesRatePaise: toMinor(salesRate),
+          purchaseRatePaise: nextPurchasePaise,
+          salesRatePaise: nextSalesPaise,
           mrpPaise: toMinor(mrp),
           openingQty: oq,
           openingRatePaise: or,
@@ -2573,6 +2642,8 @@ export function StockItemForm({
           bomName: bomEnabled ? bomName.trim() || 'Standard BOM' : '',
           bomOutputQty: bomEnabled ? outQty : 1,
           bomComponents: bomEnabled ? cleanedBomComponents : [],
+          standardCostHistory: cleanedCostHistory,
+          standardPriceHistory: cleanedPriceHistory,
         },
         name.trim()
       );
@@ -2911,6 +2982,291 @@ export function StockItemForm({
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Standard Cost & Selling Price History (Date-Effective) */}
+      <div className="border-t border-[var(--sa-border)] p-4 space-y-3 bg-[var(--sa-surface-alt)]/50">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setShowRateHistory((v) => !v)}
+            className="inline-flex items-center gap-2 cursor-pointer text-left"
+          >
+            {showRateHistory ? (
+              <ChevronDown className="w-4 h-4 text-[var(--sa-accent-text)]" />
+            ) : (
+              <ChevronRight className="w-4 h-4 text-[var(--sa-accent-text)]" />
+            )}
+            <History className="w-4 h-4 text-[var(--sa-accent-text)]" />
+            <span className="text-[13px] font-bold text-[var(--sa-text)] uppercase tracking-wide">
+              Standard Cost &amp; Selling Price History
+            </span>
+            <span className="text-[11.5px] font-mono text-[var(--sa-muted)]">
+              ({stdCostHistory.length} cost · {stdPriceHistory.length} price)
+            </span>
+          </button>
+          {initial.id && (
+            <label className="inline-flex items-center gap-1.5 text-[12px] text-[var(--sa-text-secondary)] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={autoLogRateChange}
+                onChange={(e) => setAutoLogRateChange(e.target.checked)}
+                className="w-3.5 h-3.5 accent-[var(--sa-accent)]"
+              />
+              <span>Auto-archive old rate on change</span>
+            </label>
+          )}
+        </div>
+
+        {showRateHistory && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* Standard Cost (Purchase) History */}
+            <div className="border border-[var(--sa-border)] rounded-[3px] bg-[var(--sa-surface)] overflow-hidden">
+              <div className="px-3 py-1.5 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border)] text-[12px] font-bold text-[var(--sa-text)] flex items-center justify-between">
+                <span>Standard Cost History (Purchase)</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const ratePaise = toMinor(purchaseRate);
+                    if (!newCostDate) return;
+                    setStdCostHistory((prev) =>
+                      sortRateHistory(
+                        sanitizeRateHistory([
+                          ...prev,
+                          { effectiveFrom: newCostDate, ratePaise, note: 'Snapshot from master' },
+                        ]),
+                        'desc'
+                      )
+                    );
+                  }}
+                  className="text-[11px] font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer"
+                >
+                  + Snapshot Current ({purchaseRate || '0'})
+                </button>
+              </div>
+              <div className="p-2.5 space-y-2">
+                <div className="grid grid-cols-[120px_90px_1fr_auto] gap-1.5 items-center">
+                  <input
+                    type="date"
+                    value={newCostDate}
+                    onChange={(e) => setNewCostDate(e.target.value)}
+                    className="sa-input px-1.5 py-1 text-[12px] font-mono"
+                    title="Effective From Date"
+                  />
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="Cost"
+                    value={newCostRate}
+                    onChange={(e) => setNewCostRate(e.target.value)}
+                    className="sa-input px-1.5 py-1 text-[12px] font-mono text-right"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Reason / Note"
+                    value={newCostNote}
+                    onChange={(e) => setNewCostNote(e.target.value)}
+                    className="sa-input px-1.5 py-1 text-[12px]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const trimmed = newCostRate.trim();
+                      if (!newCostDate || trimmed === '') return;
+                      const ratePaise = toMinor(trimmed);
+                      setStdCostHistory((prev) =>
+                        sortRateHistory(
+                          sanitizeRateHistory([
+                            ...prev,
+                            { effectiveFrom: newCostDate, ratePaise, note: newCostNote.trim() },
+                          ]),
+                          'desc'
+                        )
+                      );
+                      setNewCostRate('');
+                      setNewCostNote('');
+                    }}
+                    className="sa-btn px-2 py-1 text-[12px] inline-flex items-center gap-1"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Add
+                  </button>
+                </div>
+
+                {stdCostHistory.length === 0 ? (
+                  <div className="text-[12px] text-[var(--sa-muted)] py-2 text-center">
+                    No historical cost entries yet.
+                  </div>
+                ) : (
+                  <table className="w-full text-[12px] border-collapse">
+                    <thead>
+                      <tr className="border-b border-[var(--sa-border)] text-[var(--sa-muted)]">
+                        <th className="py-1 text-left font-semibold">Effective From</th>
+                        <th className="py-1 text-right font-semibold">Std. Cost</th>
+                        <th className="py-1 pl-2 text-left font-semibold">Note</th>
+                        <th className="py-1 w-7" />
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--sa-border)]/60">
+                      {stdCostHistory.map((row) => (
+                        <tr key={row.effectiveFrom}>
+                          <td className="py-1 font-mono">{row.effectiveFrom}</td>
+                          <td className="py-1 text-right font-mono font-semibold tabular-nums">
+                            {formatMoney(row.ratePaise, {
+                              symbol: company.currencySymbol,
+                              decimals: company.decimalPlaces,
+                              showZero: true,
+                            })}
+                          </td>
+                          <td className="py-1 pl-2 text-[var(--sa-muted)] truncate max-w-[140px]">
+                            {row.note || '—'}
+                          </td>
+                          <td className="py-1 text-right">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setStdCostHistory((prev) =>
+                                  prev.filter((x) => x.effectiveFrom !== row.effectiveFrom)
+                                )
+                              }
+                              className="text-[var(--sa-danger)] hover:opacity-80 cursor-pointer p-0.5"
+                              title="Remove entry"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </div>
+
+            {/* Standard Selling Price History */}
+            <div className="border border-[var(--sa-border)] rounded-[3px] bg-[var(--sa-surface)] overflow-hidden">
+              <div className="px-3 py-1.5 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border)] text-[12px] font-bold text-[var(--sa-text)] flex items-center justify-between">
+                <span>Standard Selling Price History (Sales)</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const ratePaise = toMinor(salesRate);
+                    if (!newPriceDate) return;
+                    setStdPriceHistory((prev) =>
+                      sortRateHistory(
+                        sanitizeRateHistory([
+                          ...prev,
+                          { effectiveFrom: newPriceDate, ratePaise, note: 'Snapshot from master' },
+                        ]),
+                        'desc'
+                      )
+                    );
+                  }}
+                  className="text-[11px] font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer"
+                >
+                  + Snapshot Current ({salesRate || '0'})
+                </button>
+              </div>
+              <div className="p-2.5 space-y-2">
+                <div className="grid grid-cols-[120px_90px_1fr_auto] gap-1.5 items-center">
+                  <input
+                    type="date"
+                    value={newPriceDate}
+                    onChange={(e) => setNewPriceDate(e.target.value)}
+                    className="sa-input px-1.5 py-1 text-[12px] font-mono"
+                    title="Effective From Date"
+                  />
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="Price"
+                    value={newPriceRate}
+                    onChange={(e) => setNewPriceRate(e.target.value)}
+                    className="sa-input px-1.5 py-1 text-[12px] font-mono text-right"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Reason / Note"
+                    value={newPriceNote}
+                    onChange={(e) => setNewPriceNote(e.target.value)}
+                    className="sa-input px-1.5 py-1 text-[12px]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const trimmed = newPriceRate.trim();
+                      if (!newPriceDate || trimmed === '') return;
+                      const ratePaise = toMinor(trimmed);
+                      setStdPriceHistory((prev) =>
+                        sortRateHistory(
+                          sanitizeRateHistory([
+                            ...prev,
+                            { effectiveFrom: newPriceDate, ratePaise, note: newPriceNote.trim() },
+                          ]),
+                          'desc'
+                        )
+                      );
+                      setNewPriceRate('');
+                      setNewPriceNote('');
+                    }}
+                    className="sa-btn px-2 py-1 text-[12px] inline-flex items-center gap-1"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Add
+                  </button>
+                </div>
+
+                {stdPriceHistory.length === 0 ? (
+                  <div className="text-[12px] text-[var(--sa-muted)] py-2 text-center">
+                    No historical selling price entries yet.
+                  </div>
+                ) : (
+                  <table className="w-full text-[12px] border-collapse">
+                    <thead>
+                      <tr className="border-b border-[var(--sa-border)] text-[var(--sa-muted)]">
+                        <th className="py-1 text-left font-semibold">Effective From</th>
+                        <th className="py-1 text-right font-semibold">Std. Price</th>
+                        <th className="py-1 pl-2 text-left font-semibold">Note</th>
+                        <th className="py-1 w-7" />
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--sa-border)]/60">
+                      {stdPriceHistory.map((row) => (
+                        <tr key={row.effectiveFrom}>
+                          <td className="py-1 font-mono">{row.effectiveFrom}</td>
+                          <td className="py-1 text-right font-mono font-semibold tabular-nums">
+                            {formatMoney(row.ratePaise, {
+                              symbol: company.currencySymbol,
+                              decimals: company.decimalPlaces,
+                              showZero: true,
+                            })}
+                          </td>
+                          <td className="py-1 pl-2 text-[var(--sa-muted)] truncate max-w-[140px]">
+                            {row.note || '—'}
+                          </td>
+                          <td className="py-1 text-right">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setStdPriceHistory((prev) =>
+                                  prev.filter((x) => x.effectiveFrom !== row.effectiveFrom)
+                                )
+                              }
+                              className="text-[var(--sa-danger)] hover:opacity-80 cursor-pointer p-0.5"
+                              title="Remove entry"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Bill of Materials (BOM) Section */}

@@ -9,6 +9,7 @@ import {
   Columns3,
   Copy,
   Download,
+  FileJson,
   FileSpreadsheet,
   GitCompareArrows,
   Landmark,
@@ -55,6 +56,8 @@ import {
   trackRecentReport,
   type ContextMenuItem,
 } from './DesktopControls';
+import { TdsCompliancePanel } from './TdsCompliancePanel';
+import { Gstr1PortalExportPanel } from './Gstr1PortalExportPanel';
 
 interface FinancialReportsProps {
   screen: ScreenId;
@@ -128,6 +131,7 @@ export function FinancialReports({
   );
   const [selectedGodownId, setSelectedGodownId] = useState<string>('ALL');
   const [gstTab, setGstTab] = useState<'gstr3b' | 'gstr1' | 'hsn' | 'itc'>('gstr3b');
+  const [showGstr1JsonPanel, setShowGstr1JsonPanel] = useState(false);
   const [osTab, setOsTab] = useState<'receivables' | 'payables'>(
     initialTab === 'payables' ? 'payables' : 'receivables'
   );
@@ -2467,6 +2471,23 @@ export function FinancialReports({
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
+                  onClick={() => {
+                    if (gstTab !== 'gstr1') {
+                      setGstTab('gstr1');
+                      setShowGstr1JsonPanel(true);
+                    } else {
+                      setShowGstr1JsonPanel((v) => !v);
+                    }
+                  }}
+                  className={`${
+                    showGstr1JsonPanel && gstTab === 'gstr1' ? 'sa-btn-primary' : 'sa-btn'
+                  } text-[12.5px] inline-flex items-center gap-1.5`}
+                >
+                  <FileJson className="w-3.5 h-3.5" />
+                  Export GSTR-1 JSON
+                </button>
+                <button
+                  type="button"
                   onClick={() => onNavigateReport?.('report_gstr2b')}
                   className="sa-btn text-[12.5px]"
                 >
@@ -2534,9 +2555,32 @@ export function FinancialReports({
             )}
 
             {gstTab === 'gstr1' && (
-              <div className="space-y-2.5">
-                <div className="text-[13.5px] font-semibold text-[var(--sa-text-secondary)]">
-                  B2B Invoices: {gst.b2bCount} · B2C Invoices: {gst.b2cCount}
+              <div className="space-y-3">
+                {showGstr1JsonPanel && (
+                  <div className="no-print">
+                    <Gstr1PortalExportPanel
+                      company={company}
+                      dataset={dataset}
+                      fromDate={fromDate}
+                      toDate={toDate}
+                      onClose={() => setShowGstr1JsonPanel(false)}
+                    />
+                  </div>
+                )}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-[13.5px] font-semibold text-[var(--sa-text-secondary)]">
+                    B2B Invoices: {gst.b2bCount} · B2C Invoices: {gst.b2cCount}
+                  </div>
+                  {!showGstr1JsonPanel && (
+                    <button
+                      type="button"
+                      onClick={() => setShowGstr1JsonPanel(true)}
+                      className="no-print sa-btn text-[12.5px] inline-flex items-center gap-1.5"
+                    >
+                      <FileJson className="w-3.5 h-3.5" />
+                      Generate Official GST Portal JSON (v3.0.4)
+                    </button>
+                  )}
                 </div>
                 <div className="sa-card overflow-x-auto">
                   <table className="w-full border-collapse text-[14px]">
@@ -2925,59 +2969,15 @@ export function FinancialReports({
           </div>
         )}
 
-        {/* TDS / TCS REPORT */}
+        {/* TDS / TCS REPORT + CHALLAN ITNS-281 + FORM 26Q */}
         {screen === 'report_tds' && (
-          <div className="w-full space-y-3">
-            <div className="flex items-center gap-2 text-[14px] font-bold text-[var(--sa-text-secondary)]">
-              <Landmark className="w-4 h-4 text-[var(--sa-accent-text)]" />
-              <span>Configured TDS / TCS Sections &amp; Computed Deductions</span>
-            </div>
-            <div className="sa-card overflow-x-auto">
-              <table className="w-full border-collapse text-[14px]">
-                <thead>
-                  <tr className="bg-[var(--sa-surface-alt)] border-b-2 border-[var(--sa-border-strong)] text-[var(--sa-text-secondary)]">
-                    <th className="px-3 py-2 text-left font-bold">Code</th>
-                    <th className="px-3 py-2 text-left font-bold">Section Name</th>
-                    <th className="px-3 py-2 text-center font-bold">Nature</th>
-                    <th className="px-3 py-2 text-right font-bold">Rate %</th>
-                    <th className="px-3 py-2 text-right font-bold">Threshold</th>
-                    <th className="px-3 py-2 text-right font-bold">Total Deducted</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--sa-border)]">
-                  {dataset.tdsSections.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="p-10 text-center text-[var(--sa-muted)]">
-                        No TDS / TCS sections configured yet.
-                      </td>
-                    </tr>
-                  ) : (
-                    dataset.tdsSections.map((t) => {
-                      const deducted = dataset.vouchers
-                        .filter((v) => !v.isCancelled && v.date >= fromDate && v.date <= toDate)
-                        .flatMap((v) => v.entries)
-                        .filter((e) => e.tdsSectionId === t.id)
-                        .reduce((s, e) => s + (e.tdsAmountPaise || 0), 0);
-                      return (
-                        <tr key={t.id} className="hover:bg-[var(--sa-surface-hover)]">
-                          <td className="px-3 py-2 font-mono font-semibold">{t.code}</td>
-                          <td className="px-3 py-2">{t.name}</td>
-                          <td className="px-3 py-2 text-center">{t.nature}</td>
-                          <td className="px-3 py-2 text-right font-mono">{t.ratePercent}%</td>
-                          <td className="px-3 py-2 text-right font-mono tabular-nums">
-                            {fmt(t.thresholdPaise, true)}
-                          </td>
-                          <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums">
-                            {fmt(deducted, true)}
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <TdsCompliancePanel
+            company={company}
+            dataset={dataset}
+            fromDate={fromDate}
+            toDate={toDate}
+            onOpenVoucher={onOpenVoucher}
+          />
         )}
 
         {/* VAT / EXCISE DUTY / SERVICE TAX REPORTS (Auto-calculated just like GST) */}

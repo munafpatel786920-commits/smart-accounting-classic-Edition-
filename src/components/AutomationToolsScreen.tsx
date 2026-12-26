@@ -9,6 +9,7 @@ import {
   GitBranchPlus,
   Play,
   Plus,
+  RefreshCw,
   Repeat,
   Trash2,
   X,
@@ -22,6 +23,7 @@ import {
 import { isGroupDescendant } from '../utils/constants';
 import { exportJsonFile, exportRowsToExcel } from '../utils/exportUtils';
 import { formatDateDisplay, formatMoney, toMinor } from '../utils/money';
+import { fetchLiveForexRates, inferBaseCurrencyCode } from '../utils/forex';
 
 type Frequency = 'weekly' | 'monthly' | 'quarterly' | 'yearly';
 
@@ -157,6 +159,7 @@ export function AutomationToolsScreen({
   const [fxBookRate, setFxBookRate] = useState(String(DEFAULT_FX_RATES.USD));
   const [fxPartyId, setFxPartyId] = useState('');
   const [fxGainLossId, setFxGainLossId] = useState('');
+  const [fxFetchingLive, setFxFetchingLive] = useState(false);
 
   // 3. Year-End Closing / Split Company
   const nextFyStartDefault = useMemo(() => {
@@ -304,6 +307,29 @@ export function AutomationToolsScreen({
     );
     setFxEntries(nextEntries);
     saveJson(FX_KEY(company.id), nextEntries);
+  };
+
+  const handleFetchAllLiveRates = async () => {
+    if (fxFetchingLive) return;
+    setFxFetchingLive(true);
+    try {
+      const baseCode = inferBaseCurrencyCode(company.currencySymbol);
+      const codes = Object.keys(fxRates);
+      const { rates } = await fetchLiveForexRates(baseCode, codes);
+      const nextRates = { ...fxRates, ...rates };
+      setFxRates(nextRates);
+      saveJson(FX_RATES_KEY(company.id), nextRates);
+      const nextEntries = fxEntries.map((e) =>
+        rates[e.currencyCode] ? { ...e, currentRate: rates[e.currencyCode] } : e
+      );
+      setFxEntries(nextEntries);
+      saveJson(FX_KEY(company.id), nextEntries);
+      onNotify(`Updated live exchange rates for ${Object.keys(rates).join(', ')}.`);
+    } catch {
+      onNotify('Unable to fetch live rates right now — existing saved rates kept.');
+    } finally {
+      setFxFetchingLive(false);
+    }
   };
 
   const computeFxGainLossPaise = (e: ForexEntry) => {
@@ -676,9 +702,21 @@ export function AutomationToolsScreen({
                 </label>
               ))}
             </div>
-            <button type="button" onClick={() => setShowAddFx(true)} className="sa-btn-primary">
-              <Plus className="w-3.5 h-3.5" /> Add Forex Entry
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={fxFetchingLive}
+                onClick={() => void handleFetchAllLiveRates()}
+                className="sa-btn"
+                title="Fetch live exchange rates for USD, EUR, GBP, AED, SAR, SGD"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${fxFetchingLive ? 'animate-spin' : ''}`} />
+                {fxFetchingLive ? 'Fetching…' : 'Live Rates'}
+              </button>
+              <button type="button" onClick={() => setShowAddFx(true)} className="sa-btn-primary">
+                <Plus className="w-3.5 h-3.5" /> Add Forex Entry
+              </button>
+            </div>
           </div>
 
           <div className="sa-card overflow-x-auto">

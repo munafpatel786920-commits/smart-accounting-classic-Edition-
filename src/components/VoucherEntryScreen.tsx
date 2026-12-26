@@ -19,6 +19,7 @@ import {
   Plus,
   Printer,
   ReceiptText,
+  RefreshCw,
   Save,
   Search,
   SlidersHorizontal,
@@ -58,10 +59,26 @@ import {
   formatMoney,
   fromMinor,
   makeSafeId,
+  numberToWordsCurrency,
   numberToWordsINR,
   toMinor,
 } from '../utils/money';
 import { focusNextFieldFrom, matchesCharKey, moveFocusNextOnEnter } from '../utils/keyboard';
+import {
+  fetchLiveForexRates,
+  getCurrencyOptions,
+  getCurrencySymbol,
+  inferBaseCurrencyCode,
+  loadForexRates,
+  saveForexRates,
+  upsertVoucherForexEntry,
+} from '../utils/forex';
+import { evaluateBillTds } from '../utils/tdsEngine';
+import {
+  getEffectiveItemCost,
+  getEffectiveItemSellingPrice,
+  ZERO_VALUE_REASONS,
+} from '../utils/stockPriceHistory';
 import { downloadPrintableHtml, printElementHtml } from '../utils/exportUtils';
 import { getChequeNoStatus, getNextAvailableChequeNo } from '../utils/chequeLayouts';
 import {
@@ -344,6 +361,10 @@ export function VoucherEntryScreen({
   const [supplyType, setSupplyType] = useState<SupplyType>(editingVoucher?.supplyType || 'Local');
   const [reverseCharge, setReverseCharge] = useState(editingVoucher?.reverseCharge ?? false);
   const [isOptional, setIsOptional] = useState(editingVoucher?.isOptional ?? voucherType === 'Optional');
+  const [isZeroValue, setIsZeroValue] = useState(editingVoucher?.isZeroValue ?? false);
+  const [zeroValueReason, setZeroValueReason] = useState(
+    editingVoucher?.zeroValueReason || 'Free Sample'
+  );
   const [narration, setNarration] = useState(editingVoucher?.narration || '');
   const [additionalCharges, setAdditionalCharges] = useState(
     editingVoucher?.additionalChargesPaise ? String(fromMinor(editingVoucher.additionalChargesPaise)) : '0'
@@ -426,7 +447,7 @@ export function VoucherEntryScreen({
           )
         : editingVoucher.entries.findIndex((e) => e.drCr === partySide);
       const detailRows = editingVoucher.entries
-        .filter((_, idx) => idx !== partyIdx)
+        .filter((e, idx) => idx !== partyIdx && !(e.ledgerId === 'ldg_tds_payable' && e.tdsSectionId && (e.tdsAmountPaise || 0) > 0))
         .map((e) => ({
           ledgerId: e.ledgerId,
           drCr: e.drCr || lineSide,
@@ -472,6 +493,52 @@ export function VoucherEntryScreen({
   const [voucherClass, setVoucherClass] = useState<
     '' | 'auto_gst_round' | 'cash_pos' | 'interstate_igst' | 'exempt'
   >('');
+  // Live Multi-Currency billing state (synced with Automation Tools Forex Tracker)
+  const fxCurrencyOptions = useMemo(
+    () => getCurrencyOptions(dataset.currencies, company.currencySymbol),
+    [dataset.currencies, company.currencySymbol]
+  );
+  const [fxRatesMap, setFxRatesMap] = useState<Record<string, number>>(() =>
+    loadForexRates(company.id, dataset.currencies)
+  );
+  const [fxCode, setFxCode] = useState<string>(() => editingVoucher?.currencyCode || '');
+  const [fxRateInput, setFxRateInput] = useState<string>(() =>
+    editingVoucher?.exchangeRate ? String(editingVoucher.exchangeRate) : ''
+  );
+  const [fxAmountInput, setFxAmountInput] = useState<string>(() =>
+    editingVoucher?.foreignAmount ? String(editingVoucher.foreignAmount) : ''
+  );
+  const [fxFetching, setFxFetching] = useState(false);
+  const [fxStatusMsg, setFxStatusMsg] = useState('');
+  const existingAutoTdsLine = editingVoucher?.entries?.find(
+    (e) => e.ledgerId === 'ldg_tds_payable' && e.tdsSectionId && (e.tdsAmountPaise || 0) > 0
+  );
+  const [autoTdsEnabled, setAutoTdsEnabled] = useState<boolean>(() => Boolean(existingAutoTdsLine));
+  const [autoTdsSectionId, setAutoTdsSectionId] = useState<string>(
+    () => existingAutoTdsLine?.tdsSectionId || ''
+  );
+  const [autoTdsRateOverride, setAutoTdsRateOverride] = useState<string>(() =>
+    existingAutoTdsLine?.tdsRate ? String(existingAutoTdsLine.tdsRate) : ''
+  );
+  const [autoTdsForceDeduct, setAutoTdsForceDeduct] = useState<boolean>(false);
+  const fxSymbol = fxCode ? getCurrencySymbol(fxCode, dataset.currencies) : company.currencySymbol;
+  const fxRateNum = Number(fxRateInput) || 0;
+  const fxEligibleVch =
+    voucherType === 'Sales' ||
+    voucherType === 'Purchase' ||
+    voucherType === 'Payment' ||
+    voucherType === 'Receipt' ||
+    voucherType === 'Journal' ||
+    voucherType === 'Contra' ||
+    voucherType === 'Credit Note' ||
+    voucherType === 'Debit Note' ||
+    voucherType === 'Sales Order' ||
+    voucherType === 'Purchase Order';
+  const isFxActive = fxEligibleVch && Boolean(fxCode && fxRateNum > 0);
+  const displayCurrencySymbol = isFxActive ? fxSymbol : company.currencySymbol;
+  const fxScale = isFxActive ? fxRateNum : 1;
+  const baseMinorToDraftRate = (baseMinor: number) =>
+    isFxActive ? (baseMinor / 100 / fxScale).toFixed(2) : String(fromMinor(baseMinor));
   const availablePriceLevels = useMemo(() => {
     const seen = new Map<string, string>();
     for (const p of dataset.priceLists || []) {
@@ -505,6 +572,10 @@ export function VoucherEntryScreen({
 
   const [invLines, setInvLines] = useState<InvDraft[]>(() => {
     if (editingVoucher?.inventoryLines?.length) {
+      const editRate =
+        editingVoucher.currencyCode && editingVoucher.exchangeRate && editingVoucher.exchangeRate > 0
+          ? editingVoucher.exchangeRate
+          : 1;
       return editingVoucher.inventoryLines.map((l) => ({
         stockItemId: l.stockItemId,
         godownId: l.godownId || '',
@@ -514,7 +585,7 @@ export function VoucherEntryScreen({
             ? l.physicalQty
             : l.quantity
         ),
-        rate: String(fromMinor(l.ratePaise)),
+        rate: editRate !== 1 ? (l.ratePaise / 100 / editRate).toFixed(2) : String(fromMinor(l.ratePaise)),
         discount: String(l.discountPercent || 0),
         gstRate: String(l.gstRate || 0),
         gstInclusive: Boolean(l.gstInclusive),
@@ -1162,14 +1233,15 @@ export function VoucherEntryScreen({
           if (matched) {
             return {
               ...r,
-              rate: String(fromMinor(matched.ratePaise)),
+              rate: baseMinorToDraftRate(matched.ratePaise),
               discount: String(matched.discountPercent),
             };
           }
         }
+        const effPrice = getEffectiveItemSellingPrice(item, date).ratePaise;
         return {
           ...r,
-          rate: item.salesRatePaise ? String(fromMinor(item.salesRatePaise)) : '',
+          rate: isZeroValue ? '0' : effPrice ? baseMinorToDraftRate(effPrice) : '',
           discount: '0',
         };
       })
@@ -1210,6 +1282,14 @@ export function VoucherEntryScreen({
           setSupplyType('Interstate');
         } else {
           setSupplyType('Local');
+        }
+      }
+      if (voucherType === 'Purchase') {
+        if (l.tdsApplicable && l.tdsSectionId) {
+          setAutoTdsEnabled(true);
+          setAutoTdsSectionId(l.tdsSectionId);
+          setAutoTdsRateOverride('');
+          setAutoTdsForceDeduct(false);
         }
       }
     }
@@ -1293,18 +1373,28 @@ export function VoucherEntryScreen({
       const item = dataset.stockItems.find((i) => i.id === d.stockItemId);
       if (!item) continue;
       const enteredQty = Number(d.qty) || 0;
-      const fallbackRate = isInternalStockVch
-        ? (item.purchaseRatePaise || item.openingRatePaise || item.salesRatePaise || 0) / 100
-        : item.salesRatePaise / 100;
-      const rateMinor = toMinor(d.rate || fallbackRate);
-      const disc = isInternalStockVch ? 0 : Number(d.discount) || 0;
+      const fallbackRate = isZeroValue
+        ? 0
+        : isInternalStockVch ||
+            voucherType === 'Purchase' ||
+            voucherType === 'Purchase Order' ||
+            voucherType === 'Debit Note'
+          ? getEffectiveItemCost(item, date).ratePaise / 100
+          : getEffectiveItemSellingPrice(item, date).ratePaise / 100;
+      const enteredRateNum = d.rate.trim() !== '' ? Number(d.rate) : NaN;
+      const rateMinor = isZeroValue
+        ? 0
+        : Number.isFinite(enteredRateNum)
+          ? Math.round(enteredRateNum * fxScale * 100)
+          : toMinor(fallbackRate);
+      const disc = isInternalStockVch || isZeroValue ? 0 : Number(d.discount) || 0;
       const taxExemptSupply =
         supplyType === 'Exempt' || supplyType === 'Nil Rated' || supplyType === 'Zero Rated';
       const gstRate =
-        isInternalStockVch || taxExemptSupply || (!isLegacyTax && !company.gstEnabled)
+        isInternalStockVch || isZeroValue || taxExemptSupply || (!isLegacyTax && !company.gstEnabled)
           ? 0
           : Number(d.gstRate) || 0;
-      const cessRate = isInternalStockVch || isLegacyTax ? 0 : Number(d.cessRate) || 0;
+      const cessRate = isInternalStockVch || isZeroValue || isLegacyTax ? 0 : Number(d.cessRate) || 0;
 
       const stockInfo = stockSummary.find((s) => s.item.id === item.id);
       const bookQty = stockInfo ? stockInfo.closingQty : 0;
@@ -1403,9 +1493,9 @@ export function VoucherEntryScreen({
       serviceTaxSum += serviceTaxPaise;
     }
 
-    const addCharges = isInternalStockVch ? 0 : toMinor(additionalCharges);
+    const addCharges = isInternalStockVch || isZeroValue ? 0 : toMinor(additionalCharges);
     const subTotal = taxableSum + cgstSum + sgstSum + igstSum + cessSum + vatSum + exciseSum + serviceTaxSum + addCharges;
-    const rounded = !isInternalStockVch && autoRoundOff ? Math.round(subTotal / 100) * 100 : subTotal;
+    const rounded = !isInternalStockVch && !isZeroValue && autoRoundOff ? Math.round(subTotal / 100) * 100 : subTotal;
     const roundOff = rounded - subTotal;
 
     return {
@@ -1443,6 +1533,9 @@ export function VoucherEntryScreen({
     isPhysicalStock,
     isInternalStockVch,
     isOrderVoucher,
+    fxScale,
+    isZeroValue,
+    date,
   ]);
 
   const isFinancialInvoiceVch =
@@ -1454,6 +1547,74 @@ export function VoucherEntryScreen({
   const isFlatParticularsTable = isSingleEntryActive || isAccountingInvoiceActive;
   const isAsVoucherActive =
     mode === 'accounting' && INVOICE_CAPABLE.has(voucherType) && !isAccountingInvoiceActive;
+
+  const isPurchaseAutoTdsActive =
+    voucherType === 'Purchase' && (mode === 'inventory' || isAccountingInvoiceActive);
+
+  const suggestedExpenseTdsSectionId = useMemo(() => {
+    if (!isAccountingInvoiceActive) return '';
+    for (const row of singleLines) {
+      if (!row.ledgerId) continue;
+      if (row.tdsSectionId) return row.tdsSectionId;
+      const l = dataset.ledgers.find((x) => x.id === row.ledgerId);
+      if (l?.tdsApplicable && l.tdsSectionId) return l.tdsSectionId;
+    }
+    return '';
+  }, [isAccountingInvoiceActive, singleLines, dataset.ledgers]);
+
+  const effectiveAutoTdsSectionId =
+    autoTdsSectionId ||
+    (selectedParty?.tdsApplicable ? selectedParty.tdsSectionId || '' : '') ||
+    suggestedExpenseTdsSectionId;
+
+  const autoTdsBillBasePaise = useMemo(() => {
+    if (!isPurchaseAutoTdsActive) return 0;
+    if (mode === 'inventory') {
+      return Math.max(0, computedInv.taxableSum + computedInv.addCharges);
+    }
+    // Accounting Invoice: exclude Duties & Taxes (GST) lines from TDS base per CBDT Circular 23/2017
+    return singleLines.reduce((sum, row) => {
+      if (!row.ledgerId) return sum;
+      const amt = toMinor(row.amount);
+      if (amt <= 0) return sum;
+      const ldg = dataset.ledgers.find((l) => l.id === row.ledgerId);
+      if (ldg && isGroupDescendant(ldg.underGroupId, 'grp_duties', dataset.groups)) return sum;
+      return sum + amt;
+    }, 0);
+  }, [isPurchaseAutoTdsActive, mode, computedInv.taxableSum, computedInv.addCharges, singleLines, dataset.ledgers, dataset.groups]);
+
+  const autoTdsEval = useMemo(() => {
+    if (!isPurchaseAutoTdsActive || !autoTdsEnabled || !effectiveAutoTdsSectionId) return null;
+    const section = dataset.tdsSections.find((t) => t.id === effectiveAutoTdsSectionId);
+    if (!section) return null;
+    const parsedOverride =
+      autoTdsRateOverride.trim() !== '' && Number.isFinite(Number(autoTdsRateOverride))
+        ? Number(autoTdsRateOverride)
+        : null;
+    return evaluateBillTds({
+      dataset,
+      party: selectedParty,
+      section,
+      billBasePaise: autoTdsBillBasePaise,
+      date,
+      excludeVoucherId: editingVoucher?.id,
+      overrideRate: parsedOverride,
+      forceDeduct: autoTdsForceDeduct,
+    });
+  }, [
+    isPurchaseAutoTdsActive,
+    autoTdsEnabled,
+    effectiveAutoTdsSectionId,
+    dataset,
+    selectedParty,
+    autoTdsBillBasePaise,
+    date,
+    editingVoucher?.id,
+    autoTdsRateOverride,
+    autoTdsForceDeduct,
+  ]);
+
+  const appliedAutoTdsPaise = autoTdsEval ? autoTdsEval.tdsAmountPaise : 0;
 
   const singleBankLedger = useMemo(
     () =>
@@ -1745,6 +1906,16 @@ export function VoucherEntryScreen({
     setAdditionalCharges('0');
     setPriceLevel('');
     setVoucherClass('');
+    setFxCode('');
+    setFxRateInput('');
+    setFxAmountInput('');
+    setFxStatusMsg('');
+    setAutoTdsEnabled(false);
+    setAutoTdsSectionId('');
+    setAutoTdsRateOverride('');
+    setAutoTdsForceDeduct(false);
+    setIsZeroValue(false);
+    setZeroValueReason('Free Sample');
     lastAutoSingleChequeRef.current = null;
     setEntries(makeDefaultDoubleEntries(voucherType));
     setSingleAccountRef('');
@@ -1753,6 +1924,91 @@ export function VoucherEntryScreen({
     setVoucherNo('');
     setError('');
     resetBaselineNextRenderRef.current = true;
+  };
+
+  const handleSelectFxCurrency = (nextCode: string) => {
+    setFxStatusMsg('');
+    const prevScale = isFxActive ? fxRateNum : 1;
+    const latestRates = loadForexRates(company.id, dataset.currencies);
+    setFxRatesMap(latestRates);
+    const nextScale = nextCode ? latestRates[nextCode.toUpperCase()] || 1 : 1;
+
+    if (mode === 'inventory' && prevScale !== nextScale) {
+      setInvLines((prev) =>
+        prev.map((row) => {
+          const raw = Number(row.rate);
+          if (!row.rate.trim() || !Number.isFinite(raw) || raw <= 0) return row;
+          const baseAmount = raw * prevScale;
+          const converted = baseAmount / nextScale;
+          return { ...row, rate: converted.toFixed(2) };
+        })
+      );
+    }
+
+    setFxCode(nextCode);
+    if (!nextCode) {
+      setFxRateInput('');
+      setFxAmountInput('');
+      return;
+    }
+    setFxRateInput(String(nextScale));
+  };
+
+  const handleFxRateChange = (rawVal: string) => {
+    setFxRateInput(rawVal);
+    const num = Number(rawVal);
+    if (fxCode && Number.isFinite(num) && num > 0) {
+      const next = { ...fxRatesMap, [fxCode.toUpperCase()]: num };
+      setFxRatesMap(next);
+      saveForexRates(company.id, next);
+    }
+  };
+
+  const handleFetchLiveRate = async () => {
+    if (!fxCode || fxFetching) return;
+    setFxFetching(true);
+    setFxStatusMsg('');
+    try {
+      const baseCode = inferBaseCurrencyCode(company.currencySymbol);
+      const allCodes = fxCurrencyOptions.map((c) => c.code);
+      const { rates } = await fetchLiveForexRates(baseCode, allCodes);
+      const nextMap = { ...fxRatesMap, ...rates };
+      setFxRatesMap(nextMap);
+      saveForexRates(company.id, nextMap);
+      const matched = nextMap[fxCode.toUpperCase()];
+      if (matched) {
+        setFxRateInput(String(matched));
+        setFxStatusMsg(`Live rate: 1 ${fxCode} = ${matched} ${company.currencySymbol}`);
+      }
+    } catch {
+      setFxStatusMsg('Offline — using saved rate (editable)');
+    } finally {
+      setFxFetching(false);
+    }
+  };
+
+  const applyForeignAmountToVoucher = () => {
+    const fAmt = Number(fxAmountInput) || 0;
+    const rate = Number(fxRateInput) || 0;
+    if (!fxCode || fAmt <= 0 || rate <= 0) return;
+    const baseStr = (fAmt * rate).toFixed(company.decimalPlaces ?? 2);
+    if (isFlatParticularsTable) {
+      setSingleLines((prev) => {
+        const next = prev.length ? [...prev] : makeDefaultSingleLines(voucherType);
+        const targetIdx = Math.max(0, Math.min(activeSingleIdx, next.length - 1));
+        next[targetIdx] = { ...next[targetIdx], amount: baseStr };
+        return next;
+      });
+      setFxStatusMsg(`Applied ${fxCode} ${fAmt.toLocaleString('en-IN', { minimumFractionDigits: 2 })} = ${company.currencySymbol}${baseStr}`);
+    } else if (mode === 'accounting') {
+      setEntries((prev) => {
+        const next = prev.length >= 2 ? [...prev] : makeDefaultDoubleEntries(voucherType);
+        next[0] = { ...next[0], amount: baseStr };
+        next[1] = { ...next[1], amount: baseStr };
+        return next;
+      });
+      setFxStatusMsg(`Applied ${fxCode} ${fAmt.toLocaleString('en-IN', { minimumFractionDigits: 2 })} = ${company.currencySymbol}${baseStr}`);
+    }
   };
 
   useEffect(() => {
@@ -1832,14 +2088,36 @@ export function VoucherEntryScreen({
     const partySide: DrCr = isSalesLike ? 'Dr' : isCreditNote ? 'Cr' : isPurchaseLike ? 'Cr' : 'Dr';
     const oppSide: DrCr = partySide === 'Dr' ? 'Cr' : 'Dr';
 
+    const tdsPayableLdg = dataset.ledgers.find((l) => l.id === 'ldg_tds_payable');
+    const deductTdsAmt =
+      isPurchaseLike && appliedAutoTdsPaise > 0 && autoTdsEval && computedInv.grandTotal > appliedAutoTdsPaise
+        ? appliedAutoTdsPaise
+        : 0;
+
     if (party && computedInv.grandTotal > 0) {
       out.push({
         ledgerId: party.id,
         ledgerName: party.name,
         drCr: partySide,
-        amountPaise: computedInv.grandTotal,
+        amountPaise: computedInv.grandTotal - deductTdsAmt,
         billRefType: 'New Ref',
         billRefName: voucherNo || referenceNo || preview.nextNo,
+      });
+    }
+    if (deductTdsAmt > 0 && autoTdsEval) {
+      out.push({
+        ledgerId: tdsPayableLdg?.id || 'ldg_tds_payable',
+        ledgerName: tdsPayableLdg?.name || 'TDS Payable',
+        drCr: partySide,
+        amountPaise: deductTdsAmt,
+        tdsSectionId: autoTdsEval.section.id,
+        tdsRate: autoTdsEval.effectiveRate,
+        tdsAmountPaise: deductTdsAmt,
+        billRefType: 'New Ref',
+        billRefName: voucherNo || referenceNo || preview.nextNo,
+        narration: `TDS u/s ${autoTdsEval.section.code} @ ${autoTdsEval.effectiveRate}% on ${party?.name || 'Party'}${
+          party?.pan ? ` (PAN: ${party.pan})` : ' (No PAN - 206AA)'
+        }`,
       });
     }
 
@@ -2064,22 +2342,27 @@ export function VoucherEntryScreen({
         return;
       }
       finalInvLines = computedInv.lines;
-      if (!isNonAcc) {
+      if (!isNonAcc && !isZeroValue) {
         if (!partyLedgerId) {
           setError('Select a Party Ledger (Customer / Supplier / Cash) for the invoice.');
           return;
         }
         finalEntries = buildAccountingEntriesFromInvoice();
+      } else if (!isNonAcc && isZeroValue && partyLedgerId) {
+        // Keep financial entries empty on zero-value transactions so ledgers aren't polluted
+        finalEntries = [];
       }
     } else if (isSingleEntryActive) {
-      if (!singleAccountId) {
+      if (!singleAccountId && !isZeroValue) {
         setError('Select a Cash or Bank Account for this voucher.');
         return;
       }
       const headerSide = getSingleHeaderSide(voucherType);
       const lineSide: DrCr = headerSide === 'Dr' ? 'Cr' : 'Dr';
-      const validRows = singleLines.filter((r) => r.ledgerId && toMinor(r.amount) > 0);
-      if (validRows.length === 0) {
+      const validRows = singleLines.filter((r) =>
+        isZeroValue ? Boolean(r.ledgerId) : r.ledgerId && toMinor(r.amount) > 0
+      );
+      if (validRows.length === 0 && !isZeroValue) {
         setError('Enter at least one ledger line with a valid amount.');
         return;
       }
@@ -2088,7 +2371,7 @@ export function VoucherEntryScreen({
         const ldg = dataset.ledgers.find((l) => l.id === e.ledgerId);
         const cc = dataset.costCentres.find((c) => c.id === e.costCentreId);
         const tds = dataset.tdsSections.find((t) => t.id === e.tdsSectionId);
-        const amt = toMinor(e.amount);
+        const amt = isZeroValue ? 0 : toMinor(e.amount);
         totalPaise += amt;
         return {
           ledgerId: e.ledgerId,
@@ -2102,21 +2385,25 @@ export function VoucherEntryScreen({
           chequeNo: e.chequeNo || undefined,
           tdsSectionId: tds?.id || undefined,
           tdsRate: tds?.ratePercent || undefined,
-          tdsAmountPaise: tds ? Math.round((amt * tds.ratePercent) / 100) : undefined,
+          tdsAmountPaise: tds && amt > 0 ? Math.round((amt * tds.ratePercent) / 100) : undefined,
           ...(e.narration?.trim() ? { narration: e.narration.trim() } : {}),
         };
       });
-      const accLedger = dataset.ledgers.find((l) => l.id === singleAccountId);
-      const accEntry: VoucherEntryLine = {
-        ledgerId: singleAccountId,
-        ledgerName: accLedger?.name || 'Unknown',
-        drCr: headerSide,
-        amountPaise: totalPaise,
-        billRefType: 'On Account',
-        billRefName: singleAccountRef.trim() || voucherNo || undefined,
-        chequeNo: singleAccountRef.trim() || undefined,
-      };
-      finalEntries = [...mappedDetails, accEntry];
+      const accLedger = singleAccountId ? dataset.ledgers.find((l) => l.id === singleAccountId) : undefined;
+      finalEntries = singleAccountId
+        ? [
+            ...mappedDetails,
+            {
+              ledgerId: singleAccountId,
+              ledgerName: accLedger?.name || 'Unknown',
+              drCr: headerSide,
+              amountPaise: totalPaise,
+              billRefType: 'On Account',
+              billRefName: singleAccountRef.trim() || voucherNo || undefined,
+              chequeNo: singleAccountRef.trim() || undefined,
+            },
+          ]
+        : mappedDetails;
     } else if (isAccountingInvoiceActive) {
       if (!partyLedgerId) {
         setError('Select a Party Account (Customer / Supplier / Cash) for this voucher.');
@@ -2124,8 +2411,10 @@ export function VoucherEntryScreen({
       }
       const headerSide = getSingleHeaderSide(voucherType);
       const lineSide: DrCr = headerSide === 'Dr' ? 'Cr' : 'Dr';
-      const validRows = singleLines.filter((r) => r.ledgerId && toMinor(r.amount) > 0);
-      if (validRows.length === 0) {
+      const validRows = singleLines.filter((r) =>
+        isZeroValue ? Boolean(r.ledgerId) : r.ledgerId && toMinor(r.amount) > 0
+      );
+      if (validRows.length === 0 && !isZeroValue) {
         setError('Enter at least one particulars ledger line with a valid amount.');
         return;
       }
@@ -2134,7 +2423,7 @@ export function VoucherEntryScreen({
         const ldg = dataset.ledgers.find((l) => l.id === e.ledgerId);
         const cc = dataset.costCentres.find((c) => c.id === e.costCentreId);
         const tds = dataset.tdsSections.find((t) => t.id === e.tdsSectionId);
-        const amt = toMinor(e.amount);
+        const amt = isZeroValue ? 0 : toMinor(e.amount);
         totalPaise += amt;
         return {
           ledgerId: e.ledgerId,
@@ -2148,28 +2437,59 @@ export function VoucherEntryScreen({
           chequeNo: e.chequeNo || undefined,
           tdsSectionId: tds?.id || undefined,
           tdsRate: tds?.ratePercent || undefined,
-          tdsAmountPaise: tds ? Math.round((amt * tds.ratePercent) / 100) : undefined,
+          tdsAmountPaise: tds && amt > 0 ? Math.round((amt * tds.ratePercent) / 100) : undefined,
           ...(e.narration?.trim() ? { narration: e.narration.trim() } : {}),
         };
       });
+      const applyAccInvTds =
+        !isZeroValue &&
+        voucherType === 'Purchase' &&
+        appliedAutoTdsPaise > 0 &&
+        autoTdsEval &&
+        totalPaise > appliedAutoTdsPaise;
+      const cleanMappedDetails: VoucherEntryLine[] = applyAccInvTds
+        ? mappedDetails.map((m) => ({
+            ...m,
+            tdsSectionId: undefined,
+            tdsRate: undefined,
+            tdsAmountPaise: undefined,
+          }))
+        : mappedDetails;
       const partyLdg = dataset.ledgers.find((l) => l.id === partyLedgerId);
+      const tdsPayableLdg = dataset.ledgers.find((l) => l.id === 'ldg_tds_payable');
       const partyEntry: VoucherEntryLine = {
         ledgerId: partyLedgerId,
         ledgerName: partyLdg?.name || 'Unknown',
         drCr: headerSide,
-        amountPaise: totalPaise,
+        amountPaise: applyAccInvTds ? totalPaise - appliedAutoTdsPaise : totalPaise,
         billRefType: 'New Ref',
         billRefName: referenceNo.trim() || voucherNo || preview.nextNo,
       };
-      finalEntries = [partyEntry, ...mappedDetails];
+      finalEntries = [partyEntry, ...cleanMappedDetails];
+      if (applyAccInvTds && autoTdsEval) {
+        finalEntries.push({
+          ledgerId: tdsPayableLdg?.id || 'ldg_tds_payable',
+          ledgerName: tdsPayableLdg?.name || 'TDS Payable',
+          drCr: headerSide,
+          amountPaise: appliedAutoTdsPaise,
+          tdsSectionId: autoTdsEval.section.id,
+          tdsRate: autoTdsEval.effectiveRate,
+          tdsAmountPaise: appliedAutoTdsPaise,
+          billRefType: 'New Ref',
+          billRefName: referenceNo.trim() || voucherNo || preview.nextNo,
+          narration: `TDS u/s ${autoTdsEval.section.code} @ ${autoTdsEval.effectiveRate}% on ${partyLdg?.name || 'Party'}${
+            partyLdg?.pan ? ` (PAN: ${partyLdg.pan})` : ' (No PAN - 206AA)'
+          }`,
+        });
+      }
     } else {
       finalEntries = entries
-        .filter((e) => e.ledgerId && toMinor(e.amount) > 0)
+        .filter((e) => (isZeroValue ? Boolean(e.ledgerId) : e.ledgerId && toMinor(e.amount) > 0))
         .map((e) => {
           const ldg = dataset.ledgers.find((l) => l.id === e.ledgerId);
           const cc = dataset.costCentres.find((c) => c.id === e.costCentreId);
           const tds = dataset.tdsSections.find((t) => t.id === e.tdsSectionId);
-          const amt = toMinor(e.amount);
+          const amt = isZeroValue ? 0 : toMinor(e.amount);
           return {
             ledgerId: e.ledgerId,
             ledgerName: ldg?.name || 'Unknown',
@@ -2182,12 +2502,12 @@ export function VoucherEntryScreen({
             chequeNo: e.chequeNo || undefined,
             tdsSectionId: tds?.id || undefined,
             tdsRate: tds?.ratePercent || undefined,
-            tdsAmountPaise: tds ? Math.round((amt * tds.ratePercent) / 100) : undefined,
+            tdsAmountPaise: tds && amt > 0 ? Math.round((amt * tds.ratePercent) / 100) : undefined,
             ...(e.narration?.trim() ? { narration: e.narration.trim() } : {}),
           };
         });
 
-      if (!isNonAcc) {
+      if (!isNonAcc && !isZeroValue) {
         const dr = finalEntries.filter((x) => x.drCr === 'Dr').reduce((s, x) => s + x.amountPaise, 0);
         const cr = finalEntries.filter((x) => x.drCr === 'Cr').reduce((s, x) => s + x.amountPaise, 0);
         if (finalEntries.length < 2) {
@@ -2280,10 +2600,12 @@ export function VoucherEntryScreen({
           reverseCharge,
           ...(isSalesPriceEligible && mode === 'inventory' && priceLevel ? { priceLevel } : {}),
           isOptional,
+          isZeroValue: isZeroValue || undefined,
+          zeroValueReason: isZeroValue ? zeroValueReason : undefined,
           isCancelled: false,
           entries: finalEntries,
           inventoryLines: finalInvLines,
-          additionalChargesPaise: toMinor(additionalCharges),
+          additionalChargesPaise: isZeroValue ? 0 : toMinor(additionalCharges),
           roundOffPaise: mode === 'inventory' ? computedInv.roundOff : 0,
           taxableTotalPaise: mode === 'inventory' ? computedInv.taxableSum : undefined,
           cgstTotalPaise: mode === 'inventory' ? computedInv.cgstSum : undefined,
@@ -2297,6 +2619,23 @@ export function VoucherEntryScreen({
           totalDebitPaise: finalEntries.filter((x) => x.drCr === 'Dr').reduce((s, x) => s + x.amountPaise, 0),
           totalCreditPaise: finalEntries.filter((x) => x.drCr === 'Cr').reduce((s, x) => s + x.amountPaise, 0),
           narration: narration.trim(),
+          ...(fxCode && fxRateNum > 0
+            ? {
+                currencyCode: fxCode.toUpperCase(),
+                currencySymbol: fxSymbol,
+                exchangeRate: fxRateNum,
+                foreignAmount: Number(
+                  (
+                    (Number(fxAmountInput) > 0
+                      ? Number(fxAmountInput)
+                      : (finalEntries.filter((x) => x.drCr === 'Dr').reduce((s, x) => s + x.amountPaise, 0) ||
+                          computedInv.grandTotal) /
+                        100 /
+                        fxRateNum)
+                  ).toFixed(2)
+                ),
+              }
+            : {}),
           ...(editingVoucher && !asDuplicate
             ? {
                 ...(editingVoucher.irn ? { irn: editingVoucher.irn } : {}),
@@ -2320,7 +2659,18 @@ export function VoucherEntryScreen({
           : undefined
       );
 
-      setSavedNotice(`${asDuplicate ? 'Duplicated' : 'Saved'} ${saved.voucherType} #${saved.voucherNo} successfully.`);
+      if (fxCode && fxRateNum > 0) {
+        const defaultFxLedger = dataset.ledgers.find((l) => /forex|exchange|currency/i.test(l.name));
+        upsertVoucherForexEntry(company.id, saved, defaultFxLedger?.id || '');
+      }
+
+      setSavedNotice(
+        `${asDuplicate ? 'Duplicated' : 'Saved'} ${saved.voucherType} #${saved.voucherNo}${
+          saved.currencyCode && saved.foreignAmount
+            ? ` (${saved.currencyCode} ${saved.foreignAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })} @ ${saved.exchangeRate})`
+            : ''
+        } successfully.`
+      );
 
       if (!editingVoucher || asDuplicate || startNewAfterSave) {
         if (editingVoucher && startNewAfterSave) {
@@ -2910,6 +3260,29 @@ export function VoucherEntryScreen({
       : (entries[0]?.ledgerId ? dataset.ledgers.find((l) => l.id === entries[0]?.ledgerId)?.name : '') ||
         'Cash / Counter Party';
 
+  const fxDisplayMinor = (baseMinor: number) =>
+    isFxActive ? Math.round(baseMinor / fxScale) : baseMinor;
+  const fmtPrintMinor = (baseMinor: number, opts?: { withSymbol?: boolean; decimals?: number }) =>
+    formatMoney(fxDisplayMinor(baseMinor), {
+      symbol: opts?.withSymbol ? displayCurrencySymbol : '',
+      decimals: opts?.decimals ?? 2,
+      showZero: true,
+      locale: isFxActive ? 'en-US' : 'en-IN',
+    });
+  const printWords = (baseMinor: number) =>
+    isFxActive
+      ? numberToWordsCurrency(fxDisplayMinor(baseMinor), fxCode)
+      : numberToWordsINR(baseMinor);
+  const fxRateRefText = isFxActive ? `1 ${fxCode} = ${company.currencySymbol}${fxRateNum}` : '';
+  const fxBaseTotalText = (baseMinor: number) =>
+    isFxActive
+      ? `Base Equiv.: ${formatMoney(baseMinor, {
+          symbol: company.currencySymbol,
+          decimals: 2,
+          showZero: true,
+        })} (${fxRateRefText})`
+      : '';
+
   const isSalesUpiEligible =
     (voucherType === 'Sales' || voucherType === 'Receipt' || voucherType === 'Sales Order') &&
     totalAmountPaise > 0 &&
@@ -3015,7 +3388,10 @@ export function VoucherEntryScreen({
             {company.phone ? `Ph: ${company.phone}` : ''}
           </div>
         )}
-        <div className="inv-simple-title">{docTitle}</div>
+        <div className="inv-simple-title">
+          {docTitle}
+          {isZeroValue ? ` (ZERO-VALUE — ${zeroValueReason.toUpperCase()})` : ''}
+        </div>
       </div>
 
       <div className="inv-simple-meta">
@@ -3073,6 +3449,11 @@ export function VoucherEntryScreen({
               <strong>Terms:</strong> {paymentTerms}
             </div>
           )}
+          {isFxActive && (
+            <div>
+              <strong>Currency:</strong> {fxCode} ({fxSymbol}) · {fxRateRefText}
+            </div>
+          )}
         </div>
       </div>
 
@@ -3083,8 +3464,8 @@ export function VoucherEntryScreen({
               <th className="inv-center w-8">#</th>
               <th className="inv-left">Item / Particulars</th>
               <th className="inv-right">Qty</th>
-              <th className="inv-right">Rate</th>
-              <th className="inv-right">Amount</th>
+              <th className="inv-right">Rate ({displayCurrencySymbol})</th>
+              <th className="inv-right">Amount ({displayCurrencySymbol})</th>
             </tr>
           </thead>
           <tbody>
@@ -3098,8 +3479,8 @@ export function VoucherEntryScreen({
                 <td className="inv-right inv-mono">
                   {l.quantity} {l.unitSymbol}
                 </td>
-                <td className="inv-right inv-mono">{formatMoney(l.ratePaise, { showZero: true })}</td>
-                <td className="inv-right inv-mono">{formatMoney(l.taxablePaise, { showZero: true })}</td>
+                <td className="inv-right inv-mono">{fmtPrintMinor(l.ratePaise)}</td>
+                <td className="inv-right inv-mono">{fmtPrintMinor(l.taxablePaise)}</td>
               </tr>
             ))}
           </tbody>
@@ -3110,7 +3491,7 @@ export function VoucherEntryScreen({
                   Subtotal
                 </td>
                 <td className="inv-right inv-mono">
-                  {formatMoney(computedInv.taxableSum, { symbol: company.currencySymbol, showZero: true })}
+                  {fmtPrintMinor(computedInv.taxableSum, { withSymbol: true })}
                 </td>
               </tr>
             )}
@@ -3120,7 +3501,7 @@ export function VoucherEntryScreen({
                   GST Tax
                 </td>
                 <td className="inv-right inv-mono">
-                  {formatMoney(totalTaxPaise, { symbol: company.currencySymbol, showZero: true })}
+                  {fmtPrintMinor(totalTaxPaise, { withSymbol: true })}
                 </td>
               </tr>
             )}
@@ -3130,7 +3511,7 @@ export function VoucherEntryScreen({
                   Additional Charges
                 </td>
                 <td className="inv-right inv-mono">
-                  {formatMoney(computedInv.addCharges, { symbol: company.currencySymbol, showZero: true })}
+                  {fmtPrintMinor(computedInv.addCharges, { withSymbol: true })}
                 </td>
               </tr>
             )}
@@ -3140,7 +3521,7 @@ export function VoucherEntryScreen({
                   Round Off
                 </td>
                 <td className="inv-right inv-mono">
-                  {formatMoney(computedInv.roundOff, { symbol: company.currencySymbol, showZero: true })}
+                  {fmtPrintMinor(computedInv.roundOff, { withSymbol: true })}
                 </td>
               </tr>
             )}
@@ -3149,9 +3530,29 @@ export function VoucherEntryScreen({
                 Grand Total
               </td>
               <td className="inv-right inv-mono">
-                {formatMoney(computedInv.grandTotal, { symbol: company.currencySymbol, showZero: true })}
+                {fmtPrintMinor(computedInv.grandTotal, { withSymbol: true })}
               </td>
             </tr>
+            {appliedAutoTdsPaise > 0 && autoTdsEval && (
+              <>
+                <tr>
+                  <td colSpan={4} className="inv-right">
+                    Less: TDS u/s {autoTdsEval.section.code} ({autoTdsEval.effectiveRate}%)
+                  </td>
+                  <td className="inv-right inv-mono">
+                    - {fmtPrintMinor(appliedAutoTdsPaise, { withSymbol: true })}
+                  </td>
+                </tr>
+                <tr className="inv-bold">
+                  <td colSpan={4} className="inv-right">
+                    Net Payable
+                  </td>
+                  <td className="inv-right inv-mono">
+                    {fmtPrintMinor(Math.max(0, computedInv.grandTotal - appliedAutoTdsPaise), { withSymbol: true })}
+                  </td>
+                </tr>
+              </>
+            )}
           </tfoot>
         </table>
       ) : isFlatParticularsTable ? (
@@ -3162,7 +3563,7 @@ export function VoucherEntryScreen({
                 Particulars ({getSingleHeaderSide(voucherType) === 'Dr' ? 'Cr' : 'Dr'})
               </th>
               <th className="inv-left w-32">Ref / Chq</th>
-              <th className="inv-right w-32">Amount</th>
+              <th className="inv-right w-32">Amount ({displayCurrencySymbol})</th>
             </tr>
           </thead>
           <tbody>
@@ -3174,7 +3575,7 @@ export function VoucherEntryScreen({
                   <tr key={i}>
                     <td>{l?.name}</td>
                     <td className="inv-mono">{e.billRefName || e.chequeNo || '—'}</td>
-                    <td className="inv-right inv-mono">{formatMoney(toMinor(e.amount), { showZero: true })}</td>
+                    <td className="inv-right inv-mono">{fmtPrintMinor(toMinor(e.amount))}</td>
                   </tr>
                 );
               })}
@@ -3185,9 +3586,29 @@ export function VoucherEntryScreen({
                 Total
               </td>
               <td className="inv-right inv-mono">
-                {formatMoney(singleTotalPaise, { symbol: company.currencySymbol, showZero: true })}
+                {fmtPrintMinor(singleTotalPaise, { withSymbol: true })}
               </td>
             </tr>
+            {appliedAutoTdsPaise > 0 && autoTdsEval && (
+              <>
+                <tr>
+                  <td colSpan={2} className="inv-right">
+                    Less: TDS u/s {autoTdsEval.section.code} ({autoTdsEval.effectiveRate}%)
+                  </td>
+                  <td className="inv-right inv-mono">
+                    - {fmtPrintMinor(appliedAutoTdsPaise, { withSymbol: true })}
+                  </td>
+                </tr>
+                <tr className="inv-bold">
+                  <td colSpan={2} className="inv-right">
+                    Net Payable
+                  </td>
+                  <td className="inv-right inv-mono">
+                    {fmtPrintMinor(Math.max(0, singleTotalPaise - appliedAutoTdsPaise), { withSymbol: true })}
+                  </td>
+                </tr>
+              </>
+            )}
           </tfoot>
         </table>
       ) : (
@@ -3196,8 +3617,8 @@ export function VoucherEntryScreen({
             <tr>
               <th className="inv-left">Particulars</th>
               <th className="inv-left w-32">Ref / Chq</th>
-              <th className="inv-right w-28">Debit</th>
-              <th className="inv-right w-28">Credit</th>
+              <th className="inv-right w-28">Debit ({displayCurrencySymbol})</th>
+              <th className="inv-right w-28">Credit ({displayCurrencySymbol})</th>
             </tr>
           </thead>
           <tbody>
@@ -3213,10 +3634,10 @@ export function VoucherEntryScreen({
                     </td>
                     <td className="inv-mono">{e.billRefName || e.chequeNo || '—'}</td>
                     <td className="inv-right inv-mono">
-                      {e.drCr === 'Dr' ? formatMoney(amt, { showZero: true }) : ''}
+                      {e.drCr === 'Dr' ? fmtPrintMinor(amt) : ''}
                     </td>
                     <td className="inv-right inv-mono">
-                      {e.drCr === 'Cr' ? formatMoney(amt, { showZero: true }) : ''}
+                      {e.drCr === 'Cr' ? fmtPrintMinor(amt) : ''}
                     </td>
                   </tr>
                 );
@@ -3228,10 +3649,10 @@ export function VoucherEntryScreen({
                 Total
               </td>
               <td className="inv-right inv-mono">
-                {formatMoney(accTotals.dr, { symbol: company.currencySymbol, showZero: true })}
+                {fmtPrintMinor(accTotals.dr, { withSymbol: true })}
               </td>
               <td className="inv-right inv-mono">
-                {formatMoney(accTotals.cr, { symbol: company.currencySymbol, showZero: true })}
+                {fmtPrintMinor(accTotals.cr, { withSymbol: true })}
               </td>
             </tr>
           </tfoot>
@@ -3239,7 +3660,12 @@ export function VoucherEntryScreen({
       )}
 
       <div className="inv-simple-words">
-        <strong>Amount in Words:</strong> {numberToWordsINR(totalAmountPaise)}
+        <strong>Amount in Words:</strong> {printWords(totalAmountPaise)}
+        {isFxActive && (
+          <div className="inv-muted inv-mono" style={{ fontSize: '9.5px', marginTop: '2px' }}>
+            {fxBaseTotalText(totalAmountPaise)}
+          </div>
+        )}
       </div>
       {narration && (
         <div className="mt-1">
@@ -3333,7 +3759,9 @@ export function VoucherEntryScreen({
           <div className="inv-pro-docbox">
             <div className="inv-pro-doctitle">{docTitle}</div>
             <div className="inv-pro-badge">
-              {voucherType === 'Sales' && mode === 'inventory'
+              {isZeroValue
+                ? `ZERO-VALUE · ${zeroValueReason}`
+                : voucherType === 'Sales' && mode === 'inventory'
                 ? 'Original for Recipient'
                 : mode === 'inventory'
                 ? 'Commercial Document'
@@ -3426,6 +3854,18 @@ export function VoucherEntryScreen({
                     <td>{paymentTerms}</td>
                   </tr>
                 )}
+                {isFxActive && (
+                  <>
+                    <tr>
+                      <td>Currency</td>
+                      <td className="inv-mono">{fxCode} ({fxSymbol})</td>
+                    </tr>
+                    <tr>
+                      <td>Exch. Rate</td>
+                      <td className="inv-mono">{fxRateRefText}</td>
+                    </tr>
+                  </>
+                )}
                 {mode === 'inventory' ? (
                   <>
                     <tr>
@@ -3468,12 +3908,12 @@ export function VoucherEntryScreen({
                   <th className="inv-left">Description of Goods &amp; Batch</th>
                   <th className="inv-center">HSN/SAC</th>
                   <th className="inv-right">Qty</th>
-                  <th className="inv-right">Rate</th>
+                  <th className="inv-right">Rate ({displayCurrencySymbol})</th>
                   <th className="inv-right">Disc%</th>
-                  <th className="inv-right">Taxable</th>
+                  <th className="inv-right">Taxable ({displayCurrencySymbol})</th>
                   <th className="inv-right">GST%</th>
-                  <th className="inv-right">Tax Amt</th>
-                  <th className="inv-right">Total</th>
+                  <th className="inv-right">Tax Amt ({displayCurrencySymbol})</th>
+                  <th className="inv-right">Total ({displayCurrencySymbol})</th>
                 </tr>
               </thead>
               <tbody>
@@ -3490,13 +3930,13 @@ export function VoucherEntryScreen({
                       <td className="inv-right inv-mono">
                         {l.quantity} {l.unitSymbol}
                       </td>
-                      <td className="inv-right inv-mono">{formatMoney(l.ratePaise, { showZero: true })}</td>
+                      <td className="inv-right inv-mono">{fmtPrintMinor(l.ratePaise)}</td>
                       <td className="inv-right inv-mono">{l.discountPercent ? `${l.discountPercent}%` : '—'}</td>
-                      <td className="inv-right inv-mono">{formatMoney(l.taxablePaise, { showZero: true })}</td>
+                      <td className="inv-right inv-mono">{fmtPrintMinor(l.taxablePaise)}</td>
                       <td className="inv-right inv-mono">{l.gstRate}%</td>
-                      <td className="inv-right inv-mono">{formatMoney(rowTax, { showZero: true })}</td>
+                      <td className="inv-right inv-mono">{fmtPrintMinor(rowTax)}</td>
                       <td className="inv-right inv-mono inv-bold">
-                        {formatMoney(l.totalPaise, { showZero: true })}
+                        {fmtPrintMinor(l.totalPaise)}
                       </td>
                     </tr>
                   );
@@ -3509,7 +3949,7 @@ export function VoucherEntryScreen({
                 <div>
                   {hsnSummary.length > 0 && (totalTaxPaise > 0 || hsnSummary.some((h) => h.hsn !== '—')) && (
                     <div>
-                      <div className="inv-pro-sec-label">HSN / SAC Tax Summary</div>
+                      <div className="inv-pro-sec-label">HSN / SAC Tax Summary ({displayCurrencySymbol})</div>
                       <table className="inv-pro-hsn">
                         <thead>
                           <tr>
@@ -3534,17 +3974,17 @@ export function VoucherEntryScreen({
                                 <td className="inv-mono">
                                   {h.hsn} ({h.gstRate}%)
                                 </td>
-                                <td className="inv-right inv-mono">{formatMoney(h.taxable, { showZero: true })}</td>
+                                <td className="inv-right inv-mono">{fmtPrintMinor(h.taxable)}</td>
                                 {computedInv.igstSum > 0 ? (
-                                  <td className="inv-right inv-mono">{formatMoney(h.igst, { showZero: true })}</td>
+                                  <td className="inv-right inv-mono">{fmtPrintMinor(h.igst)}</td>
                                 ) : (
                                   <>
-                                    <td className="inv-right inv-mono">{formatMoney(h.cgst, { showZero: true })}</td>
-                                    <td className="inv-right inv-mono">{formatMoney(h.sgst, { showZero: true })}</td>
+                                    <td className="inv-right inv-mono">{fmtPrintMinor(h.cgst)}</td>
+                                    <td className="inv-right inv-mono">{fmtPrintMinor(h.sgst)}</td>
                                   </>
                                 )}
                                 <td className="inv-right inv-mono inv-bold">
-                                  {formatMoney(rowTax, { showZero: true })}
+                                  {fmtPrintMinor(rowTax)}
                                 </td>
                               </tr>
                             );
@@ -3556,7 +3996,12 @@ export function VoucherEntryScreen({
                 </div>
                 <div className="inv-pro-words-box">
                   <div className="inv-pro-sec-label">Amount Chargeable (in Words)</div>
-                  <div className="inv-bold">{numberToWordsINR(computedInv.grandTotal)}</div>
+                  <div className="inv-bold">{printWords(computedInv.grandTotal)}</div>
+                  {isFxActive && (
+                    <div className="inv-muted inv-mono" style={{ fontSize: '9px', marginTop: '2px' }}>
+                      {fxBaseTotalText(computedInv.grandTotal)}
+                    </div>
+                  )}
                 </div>
               </div>
               <div className="inv-pro-summary-right">
@@ -3565,14 +4010,14 @@ export function VoucherEntryScreen({
                     <tr>
                       <td>Taxable Value</td>
                       <td className="inv-right inv-mono">
-                        {formatMoney(computedInv.taxableSum, { symbol: company.currencySymbol, showZero: true })}
+                        {fmtPrintMinor(computedInv.taxableSum, { withSymbol: true })}
                       </td>
                     </tr>
                     {computedInv.cgstSum > 0 && (
                       <tr>
                         <td>CGST</td>
                         <td className="inv-right inv-mono">
-                          {formatMoney(computedInv.cgstSum, { symbol: company.currencySymbol, showZero: true })}
+                          {fmtPrintMinor(computedInv.cgstSum, { withSymbol: true })}
                         </td>
                       </tr>
                     )}
@@ -3580,7 +4025,7 @@ export function VoucherEntryScreen({
                       <tr>
                         <td>SGST</td>
                         <td className="inv-right inv-mono">
-                          {formatMoney(computedInv.sgstSum, { symbol: company.currencySymbol, showZero: true })}
+                          {fmtPrintMinor(computedInv.sgstSum, { withSymbol: true })}
                         </td>
                       </tr>
                     )}
@@ -3588,7 +4033,7 @@ export function VoucherEntryScreen({
                       <tr>
                         <td>IGST</td>
                         <td className="inv-right inv-mono">
-                          {formatMoney(computedInv.igstSum, { symbol: company.currencySymbol, showZero: true })}
+                          {fmtPrintMinor(computedInv.igstSum, { withSymbol: true })}
                         </td>
                       </tr>
                     )}
@@ -3596,7 +4041,7 @@ export function VoucherEntryScreen({
                       <tr>
                         <td>GST Cess</td>
                         <td className="inv-right inv-mono">
-                          {formatMoney(computedInv.cessSum, { symbol: company.currencySymbol, showZero: true })}
+                          {fmtPrintMinor(computedInv.cessSum, { withSymbol: true })}
                         </td>
                       </tr>
                     )}
@@ -3604,7 +4049,7 @@ export function VoucherEntryScreen({
                       <tr>
                         <td>VAT</td>
                         <td className="inv-right inv-mono">
-                          {formatMoney(computedInv.vatSum, { symbol: company.currencySymbol, showZero: true })}
+                          {fmtPrintMinor(computedInv.vatSum, { withSymbol: true })}
                         </td>
                       </tr>
                     )}
@@ -3612,7 +4057,7 @@ export function VoucherEntryScreen({
                       <tr>
                         <td>Excise Duty</td>
                         <td className="inv-right inv-mono">
-                          {formatMoney(computedInv.exciseSum, { symbol: company.currencySymbol, showZero: true })}
+                          {fmtPrintMinor(computedInv.exciseSum, { withSymbol: true })}
                         </td>
                       </tr>
                     )}
@@ -3620,7 +4065,7 @@ export function VoucherEntryScreen({
                       <tr>
                         <td>Service Tax</td>
                         <td className="inv-right inv-mono">
-                          {formatMoney(computedInv.serviceTaxSum, { symbol: company.currencySymbol, showZero: true })}
+                          {fmtPrintMinor(computedInv.serviceTaxSum, { withSymbol: true })}
                         </td>
                       </tr>
                     )}
@@ -3628,7 +4073,7 @@ export function VoucherEntryScreen({
                       <tr>
                         <td>Additional Charges</td>
                         <td className="inv-right inv-mono">
-                          {formatMoney(computedInv.addCharges, { symbol: company.currencySymbol, showZero: true })}
+                          {fmtPrintMinor(computedInv.addCharges, { withSymbol: true })}
                         </td>
                       </tr>
                     )}
@@ -3636,16 +4081,39 @@ export function VoucherEntryScreen({
                       <tr>
                         <td>Round Off</td>
                         <td className="inv-right inv-mono">
-                          {formatMoney(computedInv.roundOff, { symbol: company.currencySymbol, showZero: true })}
+                          {fmtPrintMinor(computedInv.roundOff, { withSymbol: true })}
                         </td>
                       </tr>
                     )}
                     <tr className="inv-pro-grand">
                       <td>Grand Total</td>
                       <td className="inv-right inv-mono">
-                        {formatMoney(computedInv.grandTotal, { symbol: company.currencySymbol, showZero: true })}
+                        {fmtPrintMinor(computedInv.grandTotal, { withSymbol: true })}
                       </td>
                     </tr>
+                    {appliedAutoTdsPaise > 0 && autoTdsEval && (
+                      <>
+                        <tr>
+                          <td>Less: TDS u/s {autoTdsEval.section.code} ({autoTdsEval.effectiveRate}%)</td>
+                          <td className="inv-right inv-mono">
+                            - {fmtPrintMinor(appliedAutoTdsPaise, { withSymbol: true })}
+                          </td>
+                        </tr>
+                        <tr className="inv-pro-grand">
+                          <td>Net Payable</td>
+                          <td className="inv-right inv-mono">
+                            {fmtPrintMinor(Math.max(0, computedInv.grandTotal - appliedAutoTdsPaise), { withSymbol: true })}
+                          </td>
+                        </tr>
+                      </>
+                    )}
+                    {isFxActive && (
+                      <tr>
+                        <td colSpan={2} className="inv-right inv-muted inv-mono" style={{ fontSize: '9px' }}>
+                          {fxBaseTotalText(computedInv.grandTotal)}
+                        </td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -3661,7 +4129,7 @@ export function VoucherEntryScreen({
                     Particulars ({getSingleHeaderSide(voucherType) === 'Dr' ? 'Cr' : 'Dr'})
                   </th>
                   <th className="inv-left w-32">Ref / Instrument</th>
-                  <th className="inv-right w-32">Amount</th>
+                  <th className="inv-right w-32">Amount ({displayCurrencySymbol})</th>
                 </tr>
               </thead>
               <tbody>
@@ -3675,7 +4143,7 @@ export function VoucherEntryScreen({
                         <td className="inv-bold">{l?.name}</td>
                         <td className="inv-mono">{e.billRefName || e.chequeNo || '—'}</td>
                         <td className="inv-right inv-mono inv-bold">
-                          {formatMoney(toMinor(e.amount), { showZero: true })}
+                          {fmtPrintMinor(toMinor(e.amount))}
                         </td>
                       </tr>
                     );
@@ -3687,15 +4155,40 @@ export function VoucherEntryScreen({
                     Total Amount
                   </td>
                   <td className="inv-right inv-mono">
-                    {formatMoney(singleTotalPaise, { symbol: company.currencySymbol, showZero: true })}
+                    {fmtPrintMinor(singleTotalPaise, { withSymbol: true })}
                   </td>
                 </tr>
+                {appliedAutoTdsPaise > 0 && autoTdsEval && (
+                  <>
+                    <tr>
+                      <td colSpan={3} className="inv-right">
+                        Less: TDS u/s {autoTdsEval.section.code} ({autoTdsEval.effectiveRate}%)
+                      </td>
+                      <td className="inv-right inv-mono">
+                        - {fmtPrintMinor(appliedAutoTdsPaise, { withSymbol: true })}
+                      </td>
+                    </tr>
+                    <tr className="inv-pro-grand">
+                      <td colSpan={3} className="inv-right">
+                        Net Payable
+                      </td>
+                      <td className="inv-right inv-mono">
+                        {fmtPrintMinor(Math.max(0, singleTotalPaise - appliedAutoTdsPaise), { withSymbol: true })}
+                      </td>
+                    </tr>
+                  </>
+                )}
               </tfoot>
             </table>
             <div className="p-2.5 border-b border-slate-900">
               <div className="inv-pro-words-box">
                 <div className="inv-pro-sec-label">Amount in Words</div>
-                <div className="inv-bold">{numberToWordsINR(singleTotalPaise)}</div>
+                <div className="inv-bold">{printWords(singleTotalPaise)}</div>
+                {isFxActive && (
+                  <div className="inv-muted inv-mono" style={{ fontSize: '9px', marginTop: '2px' }}>
+                    {fxBaseTotalText(singleTotalPaise)}
+                  </div>
+                )}
               </div>
             </div>
           </>
@@ -3707,8 +4200,8 @@ export function VoucherEntryScreen({
                   <th className="inv-center w-8">#</th>
                   <th className="inv-left">Particulars</th>
                   <th className="inv-left w-32">Ref / Instrument</th>
-                  <th className="inv-right w-28">Debit</th>
-                  <th className="inv-right w-28">Credit</th>
+                  <th className="inv-right w-28">Debit ({displayCurrencySymbol})</th>
+                  <th className="inv-right w-28">Credit ({displayCurrencySymbol})</th>
                 </tr>
               </thead>
               <tbody>
@@ -3726,10 +4219,10 @@ export function VoucherEntryScreen({
                         </td>
                         <td className="inv-mono">{e.billRefName || e.chequeNo || '—'}</td>
                         <td className="inv-right inv-mono">
-                          {e.drCr === 'Dr' ? formatMoney(amt, { showZero: true }) : ''}
+                          {e.drCr === 'Dr' ? fmtPrintMinor(amt) : ''}
                         </td>
                         <td className="inv-right inv-mono">
-                          {e.drCr === 'Cr' ? formatMoney(amt, { showZero: true }) : ''}
+                          {e.drCr === 'Cr' ? fmtPrintMinor(amt) : ''}
                         </td>
                       </tr>
                     );
@@ -3741,10 +4234,10 @@ export function VoucherEntryScreen({
                     Total
                   </td>
                   <td className="inv-right inv-mono">
-                    {formatMoney(accTotals.dr, { symbol: company.currencySymbol, showZero: true })}
+                    {fmtPrintMinor(accTotals.dr, { withSymbol: true })}
                   </td>
                   <td className="inv-right inv-mono">
-                    {formatMoney(accTotals.cr, { symbol: company.currencySymbol, showZero: true })}
+                    {fmtPrintMinor(accTotals.cr, { withSymbol: true })}
                   </td>
                 </tr>
               </tfoot>
@@ -3752,7 +4245,12 @@ export function VoucherEntryScreen({
             <div className="p-2.5 border-b border-slate-900">
               <div className="inv-pro-words-box">
                 <div className="inv-pro-sec-label">Amount in Words</div>
-                <div className="inv-bold">{numberToWordsINR(Math.max(accTotals.dr, accTotals.cr))}</div>
+                <div className="inv-bold">{printWords(Math.max(accTotals.dr, accTotals.cr))}</div>
+                {isFxActive && (
+                  <div className="inv-muted inv-mono" style={{ fontSize: '9px', marginTop: '2px' }}>
+                    {fxBaseTotalText(Math.max(accTotals.dr, accTotals.cr))}
+                  </div>
+                )}
               </div>
             </div>
           </>
@@ -3862,6 +4360,11 @@ export function VoucherEntryScreen({
         <div style={{ fontWeight: 700, marginTop: '3px', fontSize: '10.5px' }}>
           {voucherType === 'Sales' ? 'TAX INVOICE / CASH MEMO' : docTitle}
         </div>
+        {isZeroValue && (
+          <div style={{ fontSize: '9px', fontWeight: 700 }}>
+            ZERO-VALUE ({zeroValueReason.toUpperCase()})
+          </div>
+        )}
       </div>
       <div className="inv-thermal-rule" />
       <div className="inv-thermal-kv">
@@ -3876,6 +4379,12 @@ export function VoucherEntryScreen({
           <span>GSTIN: {selectedParty.gstin}</span>
         </div>
       )}
+      {isFxActive && (
+        <div className="inv-thermal-kv" style={{ fontSize: '8.5px' }}>
+          <span>Currency: {fxCode} ({fxSymbol})</span>
+          <span>{fxRateRefText}</span>
+        </div>
+      )}
       <div className="inv-thermal-rule" />
       {mode === 'inventory' && computedInv.lines.length > 0 ? (
         <table className="inv-thermal-table">
@@ -3883,8 +4392,8 @@ export function VoucherEntryScreen({
             <tr>
               <th style={{ textAlign: 'left' }}>Item</th>
               <th style={{ textAlign: 'right' }}>Qty</th>
-              <th style={{ textAlign: 'right' }}>Rate</th>
-              <th style={{ textAlign: 'right' }}>Amt</th>
+              <th style={{ textAlign: 'right' }}>Rate ({displayCurrencySymbol})</th>
+              <th style={{ textAlign: 'right' }}>Amt ({displayCurrencySymbol})</th>
             </tr>
           </thead>
           <tbody>
@@ -3895,8 +4404,8 @@ export function VoucherEntryScreen({
                   {r.gstRate > 0 ? <div style={{ fontSize: '8px', color: '#475569' }}>GST {r.gstRate}%</div> : null}
                 </td>
                 <td style={{ textAlign: 'right' }}>{r.quantity}</td>
-                <td style={{ textAlign: 'right' }}>{(r.ratePaise / 100).toFixed(2)}</td>
-                <td style={{ textAlign: 'right' }}>{(r.totalPaise / 100).toFixed(2)}</td>
+                <td style={{ textAlign: 'right' }}>{(fxDisplayMinor(r.ratePaise) / 100).toFixed(2)}</td>
+                <td style={{ textAlign: 'right' }}>{(fxDisplayMinor(r.totalPaise) / 100).toFixed(2)}</td>
               </tr>
             ))}
           </tbody>
@@ -3906,7 +4415,7 @@ export function VoucherEntryScreen({
           <thead>
             <tr>
               <th style={{ textAlign: 'left' }}>Particulars</th>
-              <th style={{ textAlign: 'right' }}>Amt</th>
+              <th style={{ textAlign: 'right' }}>Amt ({displayCurrencySymbol})</th>
             </tr>
           </thead>
           <tbody>
@@ -3917,7 +4426,7 @@ export function VoucherEntryScreen({
                   <td style={{ textAlign: 'left' }}>
                     {dataset.ledgers.find((l) => l.id === e.ledgerId)?.name || 'Entry'}
                   </td>
-                  <td style={{ textAlign: 'right' }}>{(toMinor(e.amount) / 100).toFixed(2)}</td>
+                  <td style={{ textAlign: 'right' }}>{(fxDisplayMinor(toMinor(e.amount)) / 100).toFixed(2)}</td>
                 </tr>
               ))}
           </tbody>
@@ -3928,38 +4437,58 @@ export function VoucherEntryScreen({
         <>
           <div className="inv-thermal-kv">
             <span>Taxable</span>
-            <span>{formatMoney(computedInv.taxableSum, { symbol: company.currencySymbol, decimals: 2, showZero: true })}</span>
+            <span>{fmtPrintMinor(computedInv.taxableSum, { withSymbol: true })}</span>
           </div>
           {computedInv.cgstSum > 0 && (
             <div className="inv-thermal-kv">
               <span>CGST</span>
-              <span>{formatMoney(computedInv.cgstSum, { symbol: company.currencySymbol, decimals: 2, showZero: true })}</span>
+              <span>{fmtPrintMinor(computedInv.cgstSum, { withSymbol: true })}</span>
             </div>
           )}
           {computedInv.sgstSum > 0 && (
             <div className="inv-thermal-kv">
               <span>SGST</span>
-              <span>{formatMoney(computedInv.sgstSum, { symbol: company.currencySymbol, decimals: 2, showZero: true })}</span>
+              <span>{fmtPrintMinor(computedInv.sgstSum, { withSymbol: true })}</span>
             </div>
           )}
           {computedInv.igstSum > 0 && (
             <div className="inv-thermal-kv">
               <span>IGST</span>
-              <span>{formatMoney(computedInv.igstSum, { symbol: company.currencySymbol, decimals: 2, showZero: true })}</span>
+              <span>{fmtPrintMinor(computedInv.igstSum, { withSymbol: true })}</span>
             </div>
           )}
           {computedInv.roundOff !== 0 && (
             <div className="inv-thermal-kv">
               <span>Round Off</span>
-              <span>{formatMoney(computedInv.roundOff, { symbol: company.currencySymbol, decimals: 2, showZero: true })}</span>
+              <span>{fmtPrintMinor(computedInv.roundOff, { withSymbol: true })}</span>
             </div>
           )}
         </>
       )}
       <div className="inv-thermal-grand">
         <span>TOTAL</span>
-        <span>{formatMoney(totalAmountPaise, { symbol: company.currencySymbol, decimals: 2, showZero: true })}</span>
+        <span>{fmtPrintMinor(totalAmountPaise, { withSymbol: true })}</span>
       </div>
+      {appliedAutoTdsPaise > 0 && autoTdsEval && (
+        <>
+          <div className="inv-thermal-kv">
+            <span>Less TDS ({autoTdsEval.section.code})</span>
+            <span>- {fmtPrintMinor(appliedAutoTdsPaise, { withSymbol: true })}</span>
+          </div>
+          <div className="inv-thermal-kv" style={{ fontWeight: 700 }}>
+            <span>NET PAYABLE</span>
+            <span>{fmtPrintMinor(Math.max(0, totalAmountPaise - appliedAutoTdsPaise), { withSymbol: true })}</span>
+          </div>
+        </>
+      )}
+      {isFxActive && (
+        <div className="inv-thermal-kv" style={{ fontSize: '8.5px', color: '#475569' }}>
+          <span>Base Total</span>
+          <span>
+            {formatMoney(totalAmountPaise, { symbol: company.currencySymbol, decimals: 2, showZero: true })}
+          </span>
+        </div>
+      )}
       {upiQrUrl && (
         <div className="inv-thermal-center" style={{ marginTop: '6px' }}>
           <img
@@ -4747,6 +5276,245 @@ export function VoucherEntryScreen({
               </div>
             </div>
 
+            {/* Live Multi-Currency Billing Strip (Sales / Purchase / Payment / Receipt / Journal / Contra / Notes / Orders) */}
+            {fxEligibleVch && (
+              <div className="mt-2 pt-2 border-t border-[var(--sa-border)]/70 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px]">
+                <label className="inline-flex items-center gap-1.5 text-[var(--sa-muted)] font-semibold" htmlFor="vch-fx-currency">
+                  Currency :
+                  <select
+                    id="vch-fx-currency"
+                    value={fxCode}
+                    onChange={(e) => handleSelectFxCurrency(e.target.value)}
+                    className="h-6 px-1.5 rounded-[2px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface)] font-mono font-semibold text-[var(--sa-text)] cursor-pointer outline-none"
+                  >
+                    <option value="">Base ({company.currencySymbol})</option>
+                    {fxCurrencyOptions.map((c) => (
+                      <option key={c.code} value={c.code}>
+                        {c.code} ({c.symbol})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                {fxCode && (
+                  <>
+                    <label className="inline-flex items-center gap-1.5 text-[var(--sa-muted)] font-semibold">
+                      <span className="font-mono text-[var(--sa-text)]">1 {fxCode} =</span>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0.0001"
+                        aria-label="Exchange Rate"
+                        value={fxRateInput}
+                        onChange={(e) => handleFxRateChange(e.target.value)}
+                        className="w-20 h-6 px-1.5 rounded-[2px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface)] font-mono font-bold text-right text-[var(--sa-text)] outline-none"
+                      />
+                      <span className="font-mono text-[var(--sa-text)]">{company.currencySymbol}</span>
+                    </label>
+
+                    <button
+                      type="button"
+                      disabled={fxFetching}
+                      onClick={() => void handleFetchLiveRate()}
+                      className="h-6 px-2 rounded-[2px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface-alt)] hover:bg-[var(--sa-surface-hover)] text-[11.5px] font-semibold text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)] inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                      title="Fetch real-time market exchange rate"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${fxFetching ? 'animate-spin' : ''}`} />
+                      <span>{fxFetching ? 'Fetching…' : 'Live Rate'}</span>
+                    </button>
+
+                    <div className="inline-flex items-center gap-1.5">
+                      <label className="inline-flex items-center gap-1 text-[var(--sa-muted)] font-semibold">
+                        <span className="font-mono">{fxCode}</span>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          placeholder="Amount"
+                          aria-label="Foreign Amount"
+                          value={fxAmountInput}
+                          onChange={(e) => setFxAmountInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && mode === 'accounting') {
+                              e.preventDefault();
+                              applyForeignAmountToVoucher();
+                            }
+                          }}
+                          className="w-24 h-6 px-1.5 rounded-[2px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface)] font-mono font-bold text-right text-[var(--sa-text)] outline-none"
+                        />
+                      </label>
+                      {Number(fxAmountInput) > 0 && fxRateNum > 0 && (
+                        <span className="font-mono text-[11.5px] font-semibold text-[var(--sa-accent-text)]">
+                          = {formatMoney(Math.round(Number(fxAmountInput) * fxRateNum * 100), { symbol: company.currencySymbol, showZero: true })}
+                        </span>
+                      )}
+                      {mode === 'accounting' && Number(fxAmountInput) > 0 && fxRateNum > 0 && (
+                        <button
+                          type="button"
+                          onClick={applyForeignAmountToVoucher}
+                          className="h-6 px-2 rounded-[2px] bg-[var(--sa-accent)] text-white text-[11.5px] font-semibold cursor-pointer hover:opacity-90"
+                        >
+                          Apply
+                        </button>
+                      )}
+                    </div>
+
+                    {fxStatusMsg ? (
+                      <span className="text-[11px] font-mono text-[var(--sa-accent-text)]">{fxStatusMsg}</span>
+                    ) : (
+                      (voucherType === 'Sales' ||
+                        voucherType === 'Purchase' ||
+                        voucherType === 'Credit Note' ||
+                        voucherType === 'Debit Note') && (
+                        <span className="text-[11px] text-[var(--sa-muted)]">
+                          Auto-logs to Forex Tracker
+                        </span>
+                      )
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+
+            {/* Zero-Value Transaction Toggle (Free Sample / Warranty Replacement) */}
+            <div className="mt-2 pt-2 border-t border-[var(--sa-border)]/70 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px]">
+              <label className="inline-flex items-center gap-1.5 font-semibold text-[var(--sa-text)] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={isZeroValue}
+                  onChange={(e) => {
+                    const next = e.target.checked;
+                    setIsZeroValue(next);
+                    if (next) {
+                      setAdditionalCharges('0');
+                      setInvLines((prev) =>
+                        prev.map((r) => ({ ...r, rate: '0', discount: '0', gstRate: '0', cessRate: '0' }))
+                      );
+                    }
+                  }}
+                  className="accent-[var(--sa-navy)]"
+                />
+                <span>Zero-Value Voucher (Free Sample / Replacement)</span>
+              </label>
+              {isZeroValue && (
+                <>
+                  <select
+                    aria-label="Zero-Value Reason"
+                    value={zeroValueReason}
+                    onChange={(e) => setZeroValueReason(e.target.value)}
+                    className="h-6 px-1.5 rounded-[2px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface)] text-[12px] font-medium text-[var(--sa-text)] cursor-pointer outline-none"
+                  >
+                    {ZERO_VALUE_REASONS.map((r) => (
+                      <option key={r} value={r}>
+                        {r}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="text-[11px] font-medium text-amber-700 dark:text-amber-400">
+                    Stock qty updates; financial &amp; tax posting = 0
+                  </span>
+                </>
+              )}
+            </div>
+
+            {/* Auto TDS Threshold Deduction Strip (Purchase Inventory & Accounting Invoice) */}
+            {isPurchaseAutoTdsActive && dataset.tdsSections.length > 0 && (
+              <div className="mt-2 pt-2 border-t border-[var(--sa-border)]/70 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px]">
+                <label className="inline-flex items-center gap-1.5 font-semibold text-[var(--sa-text)] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={autoTdsEnabled}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setAutoTdsEnabled(next);
+                      if (next && !autoTdsSectionId) {
+                        const fallback =
+                          (selectedParty?.tdsApplicable && selectedParty.tdsSectionId) ||
+                          suggestedExpenseTdsSectionId ||
+                          dataset.tdsSections.find((t) => t.nature === 'TDS')?.id ||
+                          dataset.tdsSections[0]?.id ||
+                          '';
+                        setAutoTdsSectionId(fallback);
+                      }
+                    }}
+                    className="accent-[var(--sa-navy)]"
+                  />
+                  <span>Auto TDS</span>
+                </label>
+
+                {autoTdsEnabled && (
+                  <>
+                    <select
+                      aria-label="TDS Section"
+                      value={effectiveAutoTdsSectionId}
+                      onChange={(e) => {
+                        setAutoTdsSectionId(e.target.value);
+                        setAutoTdsRateOverride('');
+                      }}
+                      className="h-6 px-1.5 rounded-[2px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface)] text-[12px] font-mono font-semibold text-[var(--sa-text)] cursor-pointer outline-none"
+                    >
+                      <option value="">Select section…</option>
+                      {dataset.tdsSections
+                        .filter((t) => t.nature === 'TDS')
+                        .map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.code} — {t.name} ({t.ratePercent}%)
+                          </option>
+                        ))}
+                    </select>
+
+                    <label className="inline-flex items-center gap-1 text-[var(--sa-muted)]">
+                      <span>Rate %</span>
+                      <input
+                        type="number"
+                        step="0.1"
+                        min="0"
+                        max="30"
+                        placeholder={autoTdsEval ? String(autoTdsEval.effectiveRate) : 'auto'}
+                        value={autoTdsRateOverride}
+                        onChange={(e) => setAutoTdsRateOverride(e.target.value)}
+                        className="w-14 h-6 px-1.5 rounded-[2px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface)] font-mono text-right text-[var(--sa-text)] outline-none"
+                      />
+                    </label>
+
+                    {autoTdsEval && (
+                      <>
+                        <span className="font-mono text-[11.5px] text-[var(--sa-muted)]">
+                          YTD {formatMoney(autoTdsEval.priorBasePaise, { symbol: company.currencySymbol, decimals: 0, showZero: true })} + Bill {formatMoney(autoTdsEval.billBasePaise, { symbol: company.currencySymbol, decimals: 0, showZero: true })} = {formatMoney(autoTdsEval.projectedBasePaise, { symbol: company.currencySymbol, decimals: 0, showZero: true })}
+                          {' '}/ Limit {formatMoney(autoTdsEval.aggregateThresholdPaise, { symbol: company.currencySymbol, decimals: 0, showZero: true })}
+                        </span>
+
+                        {autoTdsEval.noPanApplied && (
+                          <span className="text-[11px] font-semibold text-[var(--sa-danger)]">
+                            No PAN (Sec 206AA: 20%)
+                          </span>
+                        )}
+
+                        {autoTdsEval.tdsAmountPaise > 0 ? (
+                          <span className="font-mono font-bold text-[11.5px] text-[var(--sa-warning)]">
+                            TDS u/s {autoTdsEval.section.code}: −{formatMoney(autoTdsEval.tdsAmountPaise, { symbol: company.currencySymbol, showZero: true })} ({autoTdsEval.effectiveRate}%)
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-2 text-[11.5px] text-[var(--sa-muted)]">
+                            <span>{autoTdsEval.thresholdReason}</span>
+                            {autoTdsEval.billBasePaise > 0 && !autoTdsEval.thresholdCrossed && (
+                              <button
+                                type="button"
+                                onClick={() => setAutoTdsForceDeduct(true)}
+                                className="underline font-semibold text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)] cursor-pointer"
+                              >
+                                Deduct anyway
+                              </button>
+                            )}
+                          </span>
+                        )}
+                      </>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+
             {/* Row 2: Flat Inline Ledger Stack Left | Compact Config Controls Right */}
             {(mode === 'inventory' || isFlatParticularsTable) && (
             <div className="pt-2.5 flex flex-col lg:flex-row lg:items-start justify-between gap-x-8 gap-y-2">
@@ -5248,11 +6016,11 @@ export function VoucherEntryScreen({
                             barcodeInputRef.current?.select();
                             return;
                           }
-                          const defaultRate = isInternalStockVch
-                            ? matched.purchaseRatePaise || matched.openingRatePaise || matched.salesRatePaise
-                            : isPurchaseSide
-                              ? matched.purchaseRatePaise
-                              : matched.salesRatePaise;
+                          const defaultRate = isZeroValue
+                            ? 0
+                            : isInternalStockVch || isPurchaseSide
+                              ? getEffectiveItemCost(matched, date).ratePaise
+                              : getEffectiveItemSellingPrice(matched, date).ratePaise;
                           const defaultGodownId = selectedGodownId || matched.godownId || availableGodowns[0]?.id || '';
                           setInvLines((prev) => {
                             const existingIdx = prev.findIndex((r) => r.stockItemId === matched.id);
@@ -5269,7 +6037,7 @@ export function VoucherEntryScreen({
                                   qty: String(nextQty),
                                   ...(priceMatch
                                     ? {
-                                        rate: String(fromMinor(priceMatch.ratePaise)),
+                                        rate: baseMinorToDraftRate(priceMatch.ratePaise),
                                         discount: String(priceMatch.discountPercent),
                                       }
                                     : {}),
@@ -5285,9 +6053,9 @@ export function VoucherEntryScreen({
                               stockItemId: matched.id,
                               qty: '1',
                               rate: priceMatch
-                                ? String(fromMinor(priceMatch.ratePaise))
+                                ? baseMinorToDraftRate(priceMatch.ratePaise)
                                 : defaultRate
-                                  ? String(fromMinor(defaultRate))
+                                  ? baseMinorToDraftRate(defaultRate)
                                   : '',
                               discount: priceMatch ? String(priceMatch.discountPercent) : '0',
                               gstRate: isInternalStockVch ? '0' : String(matched.gstRate),
@@ -5340,11 +6108,13 @@ export function VoucherEntryScreen({
                       {isPhysicalStock && <th className="w-24 text-right">Book qty</th>}
                       <th className="w-28 text-right">{isPhysicalStock ? 'Counted qty' : 'Qty'}</th>
                       {isPhysicalStock && <th className="w-24 text-right">Variance</th>}
-                      <th className="w-28 text-right">Rate</th>
+                      <th className="w-32 text-right">Rate ({displayCurrencySymbol})</th>
                       <th className="w-16">Unit</th>
                       {showDiscountCol && <th className="w-20 text-right">Disc %</th>}
                       {showTaxCol && <th className="w-20 text-right">Tax</th>}
-                      <th className="w-32 text-right">{isPhysicalStock ? 'Adj value' : 'Amount'}</th>
+                      <th className="w-36 text-right">
+                        {isPhysicalStock ? 'Adj value' : `Amount (${displayCurrencySymbol})`}
+                      </th>
                       <th className="w-10 pr-4" />
                     </tr>
                   </thead>
@@ -5358,11 +6128,17 @@ export function VoucherEntryScreen({
                       const qtyForCalc = isPhysicalStock ? Math.abs(variance) : enteredQty;
                       const fallbackRate = isInternalStockVch
                         ? (item?.purchaseRatePaise || item?.openingRatePaise || item?.salesRatePaise || 0) / 100
-                        : (item?.salesRatePaise || 0) / 100;
+                        : (voucherType === 'Purchase' || voucherType === 'Purchase Order' || voucherType === 'Debit Note'
+                            ? item?.purchaseRatePaise || item?.salesRatePaise || 0
+                            : item?.salesRatePaise || 0) / 100;
+                      const enteredRateNum = row.rate.trim() !== '' ? Number(row.rate) : NaN;
+                      const baseRateMinor = Number.isFinite(enteredRateNum)
+                        ? Math.round(enteredRateNum * fxScale * 100)
+                        : toMinor(fallbackRate);
                       const calc = item
                         ? calcDiscountedTaxableMinor(
                             qtyForCalc,
-                            toMinor(row.rate || fallbackRate),
+                            baseRateMinor,
                             isInternalStockVch ? 0 : Number(row.discount) || 0,
                             isInternalStockVch ||
                               supplyType === 'Exempt' ||
@@ -5422,11 +6198,11 @@ export function VoucherEntryScreen({
                               onChange={(val) => {
                                 const picked = dataset.stockItems.find((i) => i.id === val);
                                 const pickedStock = stockSummary.find((s) => s.item.id === val);
-                                const defaultRate = isInternalStockVch
-                                  ? picked?.purchaseRatePaise || picked?.openingRatePaise || picked?.salesRatePaise
-                                  : isPurchaseSide
-                                    ? picked?.purchaseRatePaise
-                                    : picked?.salesRatePaise;
+                                const defaultRate = isZeroValue
+                                  ? 0
+                                  : isInternalStockVch || isPurchaseSide
+                                    ? getEffectiveItemCost(picked, date).ratePaise
+                                    : getEffectiveItemSellingPrice(picked, date).ratePaise;
                                 setInvLines((prev) =>
                                   prev.map((r, i) => {
                                     if (i !== idx) return r;
@@ -5446,9 +6222,9 @@ export function VoucherEntryScreen({
                                       stockItemId: val,
                                       qty: isPhysicalStock && pickedStock ? String(pickedStock.closingQty) : r.qty,
                                       rate: priceMatch
-                                        ? String(fromMinor(priceMatch.ratePaise))
+                                        ? baseMinorToDraftRate(priceMatch.ratePaise)
                                         : defaultRate
-                                          ? String(fromMinor(defaultRate))
+                                          ? baseMinorToDraftRate(defaultRate)
                                           : r.rate,
                                       discount: priceMatch
                                         ? String(priceMatch.discountPercent)
@@ -5542,7 +6318,10 @@ export function VoucherEntryScreen({
                                       <span aria-hidden="true">·</span>
                                       <span className="text-[var(--sa-accent-text)] font-medium">
                                         {slabMatch.slabLabel}:{' '}
-                                        {formatMoney(slabMatch.ratePaise, { symbol: company.currencySymbol })}
+                                        {formatMoney(
+                                          isFxActive ? Math.round(slabMatch.ratePaise / fxScale) : slabMatch.ratePaise,
+                                          { symbol: displayCurrencySymbol }
+                                        )}
                                         {slabMatch.discountPercent > 0 ? ` (-${slabMatch.discountPercent}%)` : ''}
                                       </span>
                                     </>
@@ -5618,7 +6397,7 @@ export function VoucherEntryScreen({
                                       ? {
                                           ...r,
                                           qty: nextQtyVal,
-                                          rate: String(fromMinor(priceMatch.ratePaise)),
+                                          rate: baseMinorToDraftRate(priceMatch.ratePaise),
                                           discount: String(priceMatch.discountPercent),
                                         }
                                       : { ...r, qty: nextQtyVal };
@@ -5642,17 +6421,28 @@ export function VoucherEntryScreen({
                             </td>
                           )}
                           <td>
-                            <input
-                              {...(!showDiscountCol && !showTaxCol ? { 'data-inv-end': idx } : {})}
-                              value={row.rate}
-                              onChange={(e) =>
-                                setInvLines((prev) =>
-                                  prev.map((r, i) => (i === idx ? { ...r, rate: e.target.value } : r))
-                                )
-                              }
-                              placeholder="0.00"
-                              className="w-full px-2 font-mono text-right font-medium tabular-nums"
-                            />
+                            <div className="flex items-center w-full">
+                              {isFxActive && (
+                                <span
+                                  className="pl-2 pr-0.5 text-[12.5px] font-mono font-bold text-[var(--sa-accent-text)] select-none shrink-0"
+                                  title={`${fxCode} (${fxSymbol})`}
+                                >
+                                  {fxSymbol}
+                                </span>
+                              )}
+                              <input
+                                {...(!showDiscountCol && !showTaxCol ? { 'data-inv-end': idx } : {})}
+                                value={row.rate}
+                                onChange={(e) =>
+                                  setInvLines((prev) =>
+                                    prev.map((r, i) => (i === idx ? { ...r, rate: e.target.value } : r))
+                                  )
+                                }
+                                placeholder="0.00"
+                                aria-label={`Rate in ${displayCurrencySymbol}`}
+                                className={`w-full ${isFxActive ? 'pl-1 pr-2' : 'px-2'} font-mono text-right font-medium tabular-nums`}
+                              />
+                            </div>
                           </td>
                           <td className="px-2.5 pt-2.5 text-[12.5px] text-[var(--sa-muted)]">
                             {item?.unitSymbol || '—'}
@@ -5698,8 +6488,29 @@ export function VoucherEntryScreen({
                               </select>
                             </td>
                           )}
-                          <td className="px-2.5 pt-2.5 text-right font-mono font-semibold tabular-nums text-[var(--sa-text)]">
-                            {item ? formatMoney(calc.taxableMinor, { showZero: true }) : ''}
+                          <td className="px-2.5 pt-2 text-right font-mono font-semibold tabular-nums text-[var(--sa-text)]">
+                            {item ? (
+                              isFxActive ? (
+                                <div className="leading-tight">
+                                  <div>
+                                    {formatMoney(Math.round((calc.taxableMinor / fxScale)), {
+                                      symbol: fxSymbol,
+                                      showZero: true,
+                                    })}
+                                  </div>
+                                  <div className="text-[10.5px] font-normal text-[var(--sa-muted)]">
+                                    {formatMoney(calc.taxableMinor, {
+                                      symbol: company.currencySymbol,
+                                      showZero: true,
+                                    })}
+                                  </div>
+                                </div>
+                              ) : (
+                                formatMoney(calc.taxableMinor, { showZero: true })
+                              )
+                            ) : (
+                              ''
+                            )}
                           </td>
                           <td className="pr-4 pt-2 text-center">
                             <button
@@ -6402,7 +7213,7 @@ export function VoucherEntryScreen({
               />
               {totalAmountPaise > 0 && (
                 <div className="mt-1.5 text-[12px] text-[var(--sa-muted)]">
-                  {numberToWordsINR(totalAmountPaise)}
+                  {printWords(totalAmountPaise)}
                 </div>
               )}
             </div>
@@ -6415,7 +7226,10 @@ export function VoucherEntryScreen({
                       <div className="flex justify-between gap-8 text-[13px]">
                         <span className="text-[var(--sa-muted)]">Subtotal</span>
                         <span className="font-mono tabular-nums">
-                          {formatMoney(computedInv.taxableSum, { symbol: company.currencySymbol, showZero: true })}
+                          {formatMoney(
+                            isFxActive ? Math.round(computedInv.taxableSum / fxScale) : computedInv.taxableSum,
+                            { symbol: displayCurrencySymbol, showZero: true }
+                          )}
                         </span>
                       </div>
                       {totalTaxPaise > 0 && (
@@ -6430,7 +7244,10 @@ export function VoucherEntryScreen({
                                   : `GST (${supplyType === 'Local' ? 'CGST + SGST' : 'IGST'})`}
                           </span>
                           <span className="font-mono tabular-nums">
-                            {formatMoney(totalTaxPaise, { symbol: company.currencySymbol, showZero: true })}
+                            {formatMoney(
+                              isFxActive ? Math.round(totalTaxPaise / fxScale) : totalTaxPaise,
+                              { symbol: displayCurrencySymbol, showZero: true }
+                            )}
                           </span>
                         </div>
                       )}
@@ -6438,7 +7255,10 @@ export function VoucherEntryScreen({
                         <div className="flex justify-between gap-8 text-[13px]">
                           <span className="text-[var(--sa-muted)]">Add. charges</span>
                           <span className="font-mono tabular-nums">
-                            {formatMoney(computedInv.addCharges, { symbol: company.currencySymbol, showZero: true })}
+                            {formatMoney(
+                              isFxActive ? Math.round(computedInv.addCharges / fxScale) : computedInv.addCharges,
+                              { symbol: displayCurrencySymbol, showZero: true }
+                            )}
                           </span>
                         </div>
                       )}
@@ -6446,7 +7266,10 @@ export function VoucherEntryScreen({
                         <div className="flex justify-between gap-8 text-[13px]">
                           <span className="text-[var(--sa-muted)]">Round off</span>
                           <span className="font-mono tabular-nums text-[var(--sa-muted)]">
-                            {formatMoney(computedInv.roundOff, { symbol: company.currencySymbol, showZero: true })}
+                            {formatMoney(
+                              isFxActive ? Math.round(computedInv.roundOff / fxScale) : computedInv.roundOff,
+                              { symbol: displayCurrencySymbol, showZero: true }
+                            )}
                           </span>
                         </div>
                       )}
@@ -6454,17 +7277,61 @@ export function VoucherEntryScreen({
                   )}
                   <div className="sa-voucher-total-rule mt-1 py-2 flex justify-between items-baseline gap-8 font-bold">
                     <span className="text-[14px]">Total</span>
-                    <span className="font-mono text-[20px] tabular-nums">
-                      {formatMoney(computedInv.grandTotal, { symbol: company.currencySymbol, showZero: true })}
-                    </span>
+                    <div className="text-right">
+                      <span className="font-mono text-[20px] tabular-nums">
+                        {formatMoney(
+                          isFxActive ? Math.round(computedInv.grandTotal / fxScale) : computedInv.grandTotal,
+                          { symbol: displayCurrencySymbol, showZero: true }
+                        )}
+                      </span>
+                      {isFxActive && (
+                        <div className="font-mono text-[11.5px] font-medium text-[var(--sa-muted)] tabular-nums">
+                          {formatMoney(computedInv.grandTotal, { symbol: company.currencySymbol, showZero: true })} @ {fxRateNum}
+                        </div>
+                      )}
+                    </div>
                   </div>
+                  {appliedAutoTdsPaise > 0 && autoTdsEval && (
+                    <>
+                      <div className="flex justify-between gap-8 text-[12.5px] text-[var(--sa-warning)] font-semibold">
+                        <span>Less: TDS u/s {autoTdsEval.section.code} ({autoTdsEval.effectiveRate}%)</span>
+                        <span className="font-mono tabular-nums">
+                          −{formatMoney(appliedAutoTdsPaise, { symbol: company.currencySymbol, showZero: true })}
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-8 text-[13.5px] font-bold text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)] pt-1 border-t border-[var(--sa-border)]">
+                        <span>Net Payable</span>
+                        <span className="font-mono tabular-nums">
+                          {formatMoney(Math.max(0, computedInv.grandTotal - appliedAutoTdsPaise), { symbol: company.currencySymbol, showZero: true })}
+                        </span>
+                      </div>
+                    </>
+                  )}
                 </div>
               ) : isFlatParticularsTable ? (
-                <div className="sa-voucher-total-rule py-2 flex justify-between items-baseline gap-8 font-bold">
-                  <span className="text-[14px]">Total</span>
-                  <span className="font-mono text-[20px] tabular-nums">
-                    {formatMoney(accTotals.dr, { symbol: company.currencySymbol, showZero: true })}
-                  </span>
+                <div className="space-y-1">
+                  <div className="sa-voucher-total-rule py-2 flex justify-between items-baseline gap-8 font-bold">
+                    <span className="text-[14px]">Total</span>
+                    <span className="font-mono text-[20px] tabular-nums">
+                      {formatMoney(accTotals.dr, { symbol: company.currencySymbol, showZero: true })}
+                    </span>
+                  </div>
+                  {appliedAutoTdsPaise > 0 && autoTdsEval && (
+                    <>
+                      <div className="flex justify-between gap-8 text-[12.5px] text-[var(--sa-warning)] font-semibold">
+                        <span>Less: TDS u/s {autoTdsEval.section.code} ({autoTdsEval.effectiveRate}%)</span>
+                        <span className="font-mono tabular-nums">
+                          −{formatMoney(appliedAutoTdsPaise, { symbol: company.currencySymbol, showZero: true })}
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-8 text-[13.5px] font-bold text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)]">
+                        <span>Net Payable</span>
+                        <span className="font-mono tabular-nums">
+                          {formatMoney(Math.max(0, accTotals.dr - appliedAutoTdsPaise), { symbol: company.currencySymbol, showZero: true })}
+                        </span>
+                      </div>
+                    </>
+                  )}
                 </div>
               ) : (
                 <div className="space-y-1.5">
@@ -6493,6 +7360,19 @@ export function VoucherEntryScreen({
                       </span>
                     )}
                   </div>
+                </div>
+              )}
+              {fxCode && fxRateNum > 0 && totalAmountPaise > 0 && mode !== 'inventory' && (
+                <div className="mt-1 flex justify-between gap-8 text-[12px] font-mono text-[var(--sa-accent-text)]">
+                  <span>{fxCode} @ {fxRateNum}</span>
+                  <span className="font-bold tabular-nums">
+                    {fxSymbol}{' '}
+                    {(
+                      Number(fxAmountInput) > 0
+                        ? Number(fxAmountInput)
+                        : totalAmountPaise / 100 / fxRateNum
+                    ).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
                 </div>
               )}
             </div>
@@ -7218,9 +8098,11 @@ export function VoucherEntryScreen({
                 const isEdit = Boolean(quickStockItemModal.item.id);
                 const rowIdx = quickStockItemModal.rowIndex;
                 const savedId = await onQuickSaveStockItem(data, label);
-                const ratePaise = isPurchaseSide
-                  ? Number(data.purchaseRatePaise || 0)
-                  : Number(data.salesRatePaise || 0);
+                const ratePaise = isZeroValue
+                  ? 0
+                  : isPurchaseSide
+                    ? Number(data.purchaseRatePaise || 0)
+                    : Number(data.salesRatePaise || 0);
                 setInvLines((prev) =>
                   prev.map((r, i) => {
                     if (i !== rowIdx) return r;

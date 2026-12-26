@@ -84,6 +84,14 @@ const CONTROL_MENU_TREE: MenuNode[] = [
       { id: 'am_tds', label: 'Tax / TDS Sections', hotkey: 't', section: 'Payroll & Tax', run: (cb) => cb.onNavigate('masters_create', { masterTab: 'tdsSections' }) },
     ],
   },
+  {
+    id: 'coa_root',
+    label: 'Chart of Accounts',
+    hotkey: 'h',
+    section: 'Masters',
+    keywords: 'hierarchy tree coa accounts groups ledgers',
+    run: (cb) => cb.onNavigate('chart_of_accounts'),
+  },
 
   // TRANSACTIONS
   {
@@ -106,8 +114,8 @@ const CONTROL_MENU_TREE: MenuNode[] = [
   {
     id: 'banking',
     label: 'Banking',
-    hotkey: 'k',
-    section: 'Transactions',
+    hotkey: 'n',
+    section: 'Utilities',
     subtitle: 'Auto BRS, Cheque Register, Cheque Print, Deposit Slip, PDC',
     children: [
       { id: 'bk_brs', label: 'Bank Reconciliation (Auto BRS)', hotkey: 'r', shortcut: 'Ctrl+B', section: 'Reconciliation', keywords: 'brs reconcile auto statement csv excel import', run: (cb) => cb.onNavigate('bank_reconciliation') },
@@ -130,7 +138,7 @@ const CONTROL_MENU_TREE: MenuNode[] = [
   {
     id: 'dashboard_overview',
     label: 'Dashboard Overview',
-    hotkey: 'h',
+    hotkey: 'i',
     section: 'Reports',
     keywords: 'charts kpi analytics sales purchase summary',
     run: (cb) => {
@@ -345,24 +353,29 @@ interface ClassicControlMenuProps {
 
 const EMBEDDED_COLUMNS: { title: string; subtitle: string; ids: string[] }[] = [
   {
-    title: 'Vouchers & Masters',
-    subtitle: 'Daily entries & setup',
-    ids: ['vouchers', 'day_book', 'create_master', 'alter_master'],
+    title: 'Masters',
+    subtitle: 'Accounts & inventory setup',
+    ids: ['create_master', 'alter_master', 'coa_root'],
   },
   {
-    title: 'Banking, Payroll & Tax',
-    subtitle: 'Accounts, TDS, GST & ageing',
-    ids: ['banking', 'payroll_entry', 'taxation', 'outstandings'],
+    title: 'Transactions',
+    subtitle: 'Daily entries & payroll',
+    ids: ['vouchers', 'day_book', 'payroll_entry'],
   },
   {
-    title: 'Financial Reports',
-    subtitle: 'Live statements & inventory',
-    ids: ['dashboard_overview', 'bs', 'pnl', 'tb', 'stock_sum'],
+    title: 'Utilities',
+    subtitle: 'Banking & data tools',
+    ids: ['banking', 'utilities'],
   },
   {
-    title: 'Analysis & System',
-    subtitle: 'Ratios, registers & tools',
-    ids: ['ratios', 'more_reports', 'company', 'utilities'],
+    title: 'Reports',
+    subtitle: 'Statements, tax & analytics',
+    ids: ['bs', 'pnl', 'tb', 'stock_sum', 'ratios', 'outstandings', 'taxation', 'more_reports', 'dashboard_overview'],
+  },
+  {
+    title: 'System',
+    subtitle: 'Company & period controls',
+    ids: ['company'],
   },
 ];
 
@@ -375,8 +388,8 @@ export function ClassicControlMenu({
   callbacks,
 }: ClassicControlMenuProps) {
   const [groupId, setGroupId] = useState<string | null>(null);
-  const [selIdx, setSelIdx] = useState(0);
-  const [rootLastIdx, setRootLastIdx] = useState(0);
+  const [selIdx, setSelIdx] = useState(variant === 'embedded' ? 3 : 0);
+  const [rootLastIdx, setRootLastIdx] = useState(variant === 'embedded' ? 3 : 0);
   const [query, setQuery] = useState('');
   const [showFilter, setShowFilter] = useState(variant === 'drawer');
 
@@ -480,8 +493,8 @@ export function ClassicControlMenu({
   const visibleCount = isSearching ? searchHits.length : currentNodes.length;
 
   useEffect(() => {
-    setSelIdx(0);
-  }, [query]);
+    setSelIdx(query.trim().length > 0 ? 0 : variant === 'embedded' && !groupId ? 3 : 0);
+  }, [query, variant, groupId]);
 
   useEffect(() => {
     if (!isActive) return;
@@ -529,27 +542,98 @@ export function ClassicControlMenu({
     onClose?.();
   };
 
-  const jumpColumn = (dir: 1 | -1): boolean => {
-    if (activeGroup || isSearching) return false;
-    let colIdx = -1;
-    let rowIdx = 0;
-    for (let c = 0; c < orderedColumns.length; c++) {
-      const r = orderedColumns[c].items.findIndex((it) => it.flatIdx === selIdx);
-      if (r !== -1) {
-        colIdx = c;
-        rowIdx = r;
-        break;
-      }
+  const moveSpatial = (dir: 'up' | 'down' | 'left' | 'right'): boolean => {
+    if (visibleCount <= 1) return false;
+    const currEl = rowRefs.current[selIdx];
+    if (!currEl) return false;
+    const curr = currEl.getBoundingClientRect();
+    const currMidX = curr.left + curr.width / 2;
+    const currMidY = curr.top + curr.height / 2;
+
+    const candidates: { idx: number; rect: DOMRect; cx: number; cy: number }[] = [];
+    for (let i = 0; i < visibleCount; i++) {
+      if (i === selIdx) continue;
+      const el = rowRefs.current[i];
+      if (!el || el.offsetParent === null) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) continue;
+      candidates.push({
+        idx: i,
+        rect,
+        cx: rect.left + rect.width / 2,
+        cy: rect.top + rect.height / 2,
+      });
     }
-    if (colIdx === -1) return false;
-    const nextColIdx = (colIdx + dir + orderedColumns.length) % orderedColumns.length;
-    const nextItems = orderedColumns[nextColIdx].items;
-    if (nextItems.length === 0) return false;
-    setSelIdx(nextItems[Math.min(rowIdx, nextItems.length - 1)].flatIdx);
+    if (candidates.length === 0) return false;
+
+    const horizOverlap = (a: DOMRect, b: DOMRect) =>
+      Math.min(a.right, b.right) - Math.max(a.left, b.left) > 8;
+
+    if (dir === 'down' || dir === 'up') {
+      const sign = dir === 'down' ? 1 : -1;
+      const directional = candidates.filter((c) => (c.cy - currMidY) * sign > 4);
+      const sameCol = directional.filter((c) => horizOverlap(curr, c.rect));
+      if (sameCol.length > 0) {
+        sameCol.sort((a, b) => Math.abs(a.cy - currMidY) - Math.abs(b.cy - currMidY));
+        setSelIdx(sameCol[0].idx);
+        return true;
+      }
+      if (directional.length > 0) {
+        directional.sort((a, b) => {
+          const dyA = Math.abs(a.cy - currMidY);
+          const dyB = Math.abs(b.cy - currMidY);
+          const dxA = Math.abs(a.cx - currMidX);
+          const dxB = Math.abs(b.cx - currMidX);
+          return dyA * 2 + dxA - (dyB * 2 + dxB);
+        });
+        setSelIdx(directional[0].idx);
+        return true;
+      }
+      // Wrap within the same horizontal column first, otherwise closest column at opposite edge.
+      const colAll = candidates.filter((c) => horizOverlap(curr, c.rect));
+      const pool = colAll.length > 0 ? colAll : candidates;
+      pool.sort((a, b) =>
+        dir === 'down'
+          ? a.cy - b.cy || Math.abs(a.cx - currMidX) - Math.abs(b.cx - currMidX)
+          : b.cy - a.cy || Math.abs(a.cx - currMidX) - Math.abs(b.cx - currMidX)
+      );
+      setSelIdx(pool[0].idx);
+      return true;
+    }
+
+    // Left / Right
+    const sign = dir === 'right' ? 1 : -1;
+    const directional = candidates.filter((c) => (c.cx - currMidX) * sign > 8);
+    if (directional.length === 0) return false;
+
+    const sameRow = directional.filter(
+      (c) => Math.abs(c.cy - currMidY) <= Math.max(curr.height, c.rect.height) * 0.85
+    );
+    if (sameRow.length > 0) {
+      sameRow.sort(
+        (a, b) =>
+          Math.abs(a.cx - currMidX) - Math.abs(b.cx - currMidX) ||
+          Math.abs(a.cy - currMidY) - Math.abs(b.cy - currMidY)
+      );
+      setSelIdx(sameRow[0].idx);
+      return true;
+    }
+
+    // Nearest adjacent column when row heights differ slightly across grid sections.
+    const nextCol = directional.filter((c) => !horizOverlap(curr, c.rect));
+    const pool = nextCol.length > 0 ? nextCol : directional;
+    pool.sort((a, b) => {
+      const dxA = Math.abs(a.cx - currMidX);
+      const dxB = Math.abs(b.cx - currMidX);
+      const dyA = Math.abs(a.cy - currMidY);
+      const dyB = Math.abs(b.cy - currMidY);
+      return dyA * 2.5 + dxA - (dyB * 2.5 + dxB);
+    });
+    setSelIdx(pool[0].idx);
     return true;
   };
 
-  // Capture-phase keyboard handler: Arrows (2D across columns at root), Home/End, Enter, Esc, '/' filter, single-letter hotkeys
+  // Capture-phase keyboard handler: True 2D spatial arrows, Home/End, Enter, Esc, '/' filter, single-letter hotkeys
   useEffect(() => {
     if (!isActive) return;
     const onKey = (e: KeyboardEvent) => {
@@ -576,18 +660,24 @@ export function ClassicControlMenu({
 
       if (!inOurFilter && (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA')) return;
 
+      const allowSpatialLR = !inOurFilter || query.length === 0;
+
       if (e.key === 'ArrowDown') {
         if (visibleCount === 0) return;
         e.preventDefault();
         e.stopPropagation();
-        setSelIdx((i) => (i + 1) % visibleCount);
+        if (!moveSpatial('down')) {
+          setSelIdx((i) => (i + 1) % visibleCount);
+        }
         return;
       }
       if (e.key === 'ArrowUp') {
         if (visibleCount === 0) return;
         e.preventDefault();
         e.stopPropagation();
-        setSelIdx((i) => (i - 1 + visibleCount) % visibleCount);
+        if (!moveSpatial('up')) {
+          setSelIdx((i) => (i - 1 + visibleCount) % visibleCount);
+        }
         return;
       }
       if (e.key === 'Home' && visibleCount > 0 && !inOurFilter) {
@@ -602,39 +692,22 @@ export function ClassicControlMenu({
         setSelIdx(visibleCount - 1);
         return;
       }
-      if (e.key === 'ArrowRight' && !isSearching && !inOurFilter) {
-        if (variant === 'embedded') {
+      if (e.key === 'ArrowRight' && allowSpatialLR) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!moveSpatial('right') && !isSearching) {
           const node = currentNodes[selIdx];
           if (node && isMenuGroup(node)) {
-            e.preventDefault();
-            e.stopPropagation();
             activateNode(node, selIdx);
           }
-          return;
-        }
-        if (!activeGroup) {
-          if (jumpColumn(1)) {
-            e.preventDefault();
-            e.stopPropagation();
-          }
-          return;
-        }
-        const node = currentNodes[selIdx];
-        if (node && isMenuGroup(node)) {
-          e.preventDefault();
-          e.stopPropagation();
-          activateNode(node, selIdx);
         }
         return;
       }
-      if (e.key === 'ArrowLeft' && !isSearching && !inOurFilter) {
-        if (activeGroup) {
-          e.preventDefault();
-          e.stopPropagation();
+      if (e.key === 'ArrowLeft' && allowSpatialLR) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!moveSpatial('left') && activeGroup && !isSearching) {
           stepBack();
-        } else if (variant !== 'embedded' && jumpColumn(-1)) {
-          e.preventDefault();
-          e.stopPropagation();
         }
         return;
       }
@@ -708,16 +781,16 @@ export function ClassicControlMenu({
         title={group && node.subtitle ? node.subtitle : undefined}
         onMouseEnter={() => setSelIdx(flatIdx)}
         onClick={() => activateNode(node, flatIdx)}
-        className={`w-full rounded-[3px] flex items-center justify-between gap-2 text-left cursor-pointer transition-colors duration-150 ${
+        className={`w-full rounded-[2px] flex items-center justify-between gap-2 text-left cursor-pointer transition-colors duration-100 ${
           compact ? 'sa-desk-cmd-row' : 'px-3 py-2'
         } ${
           selected
-            ? 'bg-[#0d6e66] dark:bg-[#0f766e] text-white'
-            : 'text-[var(--sa-text)] hover:bg-[var(--sa-surface-hover)]'
+            ? 'bg-[var(--sa-accent)] dark:bg-[#0f766e] text-white'
+            : 'text-[var(--sa-text)] hover:bg-[var(--sa-surface-hover)]/80'
         }`}
       >
         <div className="min-w-0">
-          <div className={`${compact ? 'text-[13px] leading-snug' : 'text-[13.5px] leading-snug'} truncate ${selected ? 'font-semibold' : 'font-medium'}`}>
+          <div className={`${compact ? 'text-[13px] leading-tight' : 'text-[13.5px] leading-snug'} truncate ${selected ? 'font-semibold' : 'font-medium'}`}>
             {renderMnemonic(node.label, node.hotkey, selected)}
           </div>
           {showDesc && group && node.subtitle && (
@@ -728,7 +801,7 @@ export function ClassicControlMenu({
         </div>
         <span className="flex items-center gap-1.5 shrink-0">
           {!group && node.shortcut && (
-            <span className={`font-mono text-[11px] ${selected ? 'text-teal-100' : 'text-[var(--sa-muted)]'}`}>
+            <span className={`font-mono text-[10.5px] ${selected ? 'text-teal-100' : 'text-[var(--sa-muted)]'}`}>
               {node.shortcut}
             </span>
           )}
@@ -837,191 +910,115 @@ export function ClassicControlMenu({
     );
   };
 
-  // DRAWER VARIANT: Wide Horizontal Spotlight Command Sheet (Alt+Q anywhere)
+  const renderNavigatorSurface = (isDrawer: boolean) => (
+    <div
+      className={`w-full h-full min-h-0 flex flex-col bg-[var(--sa-surface)] overflow-hidden ${
+        isDrawer
+          ? 'max-w-none max-h-none border border-[var(--sa-border-strong)] border-t-[3px] border-t-[var(--sa-navy)] rounded-[4px] shadow-[0_24px_60px_rgba(15,23,42,0.32)]'
+          : 'border-0 rounded-none'
+      }`}
+    >
+      {/* Integrated Search Header */}
+      <div className="px-4 sm:px-6 py-3 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border)] flex items-center gap-3 shrink-0">
+        <Search className="w-4 h-4 text-[var(--sa-accent-text)] shrink-0" />
+        <input
+          ref={filterRef}
+          type="text"
+          value={query}
+          onFocus={() => setShowFilter(true)}
+          onBlur={() => {
+            if (!isDrawer && !query) setShowFilter(false);
+          }}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={`Jump to any voucher, master, or report${companyName ? ` in ${companyName}` : ''}…`}
+          className="w-full bg-transparent text-[15px] font-medium text-[var(--sa-text)] placeholder:text-[var(--sa-muted)] focus:outline-none"
+        />
+        {query && (
+          <button
+            type="button"
+            onClick={() => {
+              setQuery('');
+              filterRef.current?.focus();
+            }}
+            className="text-[var(--sa-muted)] hover:text-[var(--sa-text)] cursor-pointer"
+            aria-label="Clear filter"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
+        <span className="hidden sm:inline font-mono text-[11px] text-[var(--sa-muted)] whitespace-nowrap shrink-0">
+          {isDrawer ? 'Alt+Q' : '/ · Alt+Q'}
+        </span>
+        {isDrawer && onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            title="Close (Esc)"
+            className="h-7 w-7 rounded-[3px] hover:bg-[var(--sa-surface-hover)] text-[var(--sa-muted)] hover:text-[var(--sa-text)] inline-flex items-center justify-center cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+
+      {/* Full-Screen Responsive Command Grid */}
+      <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-4 sm:py-5" role="menu" aria-label="Command Navigator">
+        {isSearching ? (
+          renderSearchGrid('grid-cols-1 sm:grid-cols-2 lg:grid-cols-3')
+        ) : activeGroup ? (
+          renderSubmenuPanel('grid-cols-1 sm:grid-cols-2 lg:grid-cols-3')
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-6">
+            {orderedColumns.map((col) => {
+              const isWide = col.items.length > 5;
+              return (
+                <div key={col.title} className={`min-w-0 ${isWide ? 'sm:col-span-2 lg:col-span-2' : ''}`}>
+                  <div className="px-3 pb-1.5 mb-1.5 border-b border-[var(--sa-border-strong)]/70 flex items-baseline justify-between gap-2">
+                    <span className="text-[12.5px] font-bold uppercase tracking-[0.04em] text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)]">
+                      {col.title}
+                    </span>
+                    <span className="text-[11px] text-[var(--sa-muted)] truncate">{col.subtitle}</span>
+                  </div>
+                  <div className={isWide ? 'grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-0.5' : 'space-y-0.5'}>
+                    {col.items.map(({ node, flatIdx }) => renderCommandRow(node, flatIdx, false))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <div className="px-4 sm:px-6 py-2 bg-[var(--sa-surface-alt)] border-t border-[var(--sa-border)] text-[11px] font-mono text-[var(--sa-muted)] flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <span>↑↓ Move · ←→ Columns · Underlined letter jumps</span>
+        <span className="inline-flex items-center gap-3">
+          <span className="inline-flex items-center gap-1">
+            <CornerDownLeft className="w-3 h-3" />
+            <span>Open</span>
+          </span>
+          <span>{isDrawer ? 'Esc Back / Close' : activeGroup || isSearching ? 'Esc Back' : '/ Search'}</span>
+        </span>
+      </div>
+    </div>
+  );
+
+  // DRAWER VARIANT: Full-Screen Command Navigator (Alt+Q anywhere)
   if (variant === 'drawer') {
     return (
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Command Navigator"
-        className="fixed inset-0 z-50 bg-slate-950/50 flex items-start justify-center pt-[8vh] px-4 pb-6 no-print"
+        className="fixed inset-0 z-50 bg-slate-950/55 flex p-2 sm:p-4 no-print"
         onMouseDown={(e) => {
           if (e.target === e.currentTarget) onClose?.();
         }}
       >
-        <div className="w-full max-w-[820px] flex flex-col bg-[var(--sa-surface)] border border-[var(--sa-border-strong)] border-t-[3px] border-t-[var(--sa-navy)] rounded-[4px] shadow-[0_20px_50px_rgba(15,23,42,0.28)] overflow-hidden max-h-[82vh]">
-          {/* Integrated Search Header */}
-          <div className="px-4 py-3 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border)] flex items-center gap-3 shrink-0">
-            <Search className="w-4 h-4 text-[var(--sa-accent-text)] shrink-0" />
-            <input
-              ref={filterRef}
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={`Jump to any voucher, master, or report${companyName ? ` in ${companyName}` : ''}…`}
-              className="w-full bg-transparent text-[14.5px] font-medium text-[var(--sa-text)] placeholder:text-[var(--sa-muted)] focus:outline-none"
-            />
-            {query && (
-              <button
-                type="button"
-                onClick={() => {
-                  setQuery('');
-                  filterRef.current?.focus();
-                }}
-                className="text-[var(--sa-muted)] hover:text-[var(--sa-text)] cursor-pointer"
-                aria-label="Clear filter"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
-            <span className="hidden sm:inline font-mono text-[11px] text-[var(--sa-muted)] whitespace-nowrap shrink-0">
-              Alt+Q
-            </span>
-            {onClose && (
-              <button
-                type="button"
-                onClick={onClose}
-                title="Close (Esc)"
-                className="h-7 w-7 rounded-[3px] hover:bg-[var(--sa-surface-hover)] text-[var(--sa-muted)] hover:text-[var(--sa-text)] inline-flex items-center justify-center cursor-pointer shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-
-          {/* Wide 2-Column Command Body */}
-          <div className="flex-1 overflow-y-auto p-4 sm:p-5" role="menu" aria-label="Command Navigator">
-            {isSearching ? (
-              renderSearchGrid('grid-cols-1 sm:grid-cols-2')
-            ) : activeGroup ? (
-              renderSubmenuPanel('grid-cols-1 sm:grid-cols-2')
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-5">
-                {orderedColumns.map((col) => (
-                  <div key={col.title} className="min-w-0">
-                    <div className="px-3 pb-1.5 mb-1 border-b border-[var(--sa-border)] flex items-baseline justify-between gap-2">
-                      <span className="text-[12px] font-bold text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)]">
-                        {col.title}
-                      </span>
-                      <span className="text-[11px] text-[var(--sa-muted)] truncate">{col.subtitle}</span>
-                    </div>
-                    <div className="space-y-0.5">
-                      {col.items.map(({ node, flatIdx }) => renderCommandRow(node, flatIdx, false))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="px-4 py-2 bg-[var(--sa-surface-alt)] border-t border-[var(--sa-border)] text-[11px] font-mono text-[var(--sa-muted)] flex flex-wrap items-center justify-between gap-2 shrink-0">
-            <span>↑↓ Move · ←→ Columns · Underlined letter jumps</span>
-            <span className="inline-flex items-center gap-3">
-              <span className="inline-flex items-center gap-1">
-                <CornerDownLeft className="w-3 h-3" />
-                <span>Open</span>
-              </span>
-              <span>Esc Back / Close</span>
-            </span>
-          </div>
-        </div>
+        {renderNavigatorSurface(true)}
       </div>
     );
   }
 
-  // EMBEDDED VARIANT: Full-Height Vertical Right-Side Command Board
-  return (
-    <div
-      className="w-full h-full min-h-0 flex flex-col bg-[var(--sa-surface)] border border-[var(--sa-border-strong)] border-t-[3px] border-t-[var(--sa-navy)] rounded-[4px] shadow-[0_1px_4px_rgba(15,31,53,0.06)] overflow-hidden"
-      role="menu"
-      aria-label="Smart Desk Command Board"
-    >
-      {/* Navy-Accented Command Board Header + Filter */}
-      <div className="px-3 py-2 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border-strong)] space-y-1.5 shrink-0">
-        <div className="flex items-center justify-between gap-2 min-w-0">
-          <div className="flex items-center gap-2 min-w-0">
-            {activeGroup && !isSearching && (
-              <button
-                type="button"
-                onClick={stepBack}
-                className="inline-flex items-center justify-center h-6 w-6 rounded-[2px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface)] hover:bg-[var(--sa-surface-hover)] text-[var(--sa-text)] cursor-pointer shrink-0"
-                title="Back to Command Board (Esc)"
-                aria-label="Back to Command Board"
-              >
-                <ChevronLeft className="w-3.5 h-3.5" />
-              </button>
-            )}
-            <h2 className="font-display text-[13.5px] font-bold text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)] truncate">
-              {isSearching
-                ? `Matches (${searchHits.length})`
-                : activeGroup
-                ? activeGroup.label
-                : 'Command Board'}
-            </h2>
-          </div>
-          <span className="font-mono text-[10px] font-semibold text-[var(--sa-muted)] uppercase tracking-wider shrink-0">
-            {activeGroup && !isSearching ? 'Esc Back' : 'Alt+Q'}
-          </span>
-        </div>
-
-        <div className="w-full flex items-center gap-1.5 px-2 py-1 rounded-[3px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface)] focus-within:border-[var(--sa-accent)] transition-colors">
-          <Search className="w-3.5 h-3.5 text-[var(--sa-muted)] shrink-0" />
-          <input
-            ref={filterRef}
-            type="text"
-            value={query}
-            onFocus={() => setShowFilter(true)}
-            onBlur={() => {
-              if (!query) setShowFilter(false);
-            }}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Find voucher, ledger, report… (/)"
-            className="w-full bg-transparent text-[12px] text-[var(--sa-text)] placeholder:text-[var(--sa-muted)] focus:outline-none"
-          />
-          {query && (
-            <button
-              type="button"
-              onClick={() => {
-                setQuery('');
-                filterRef.current?.focus();
-              }}
-              className="text-[var(--sa-muted)] hover:text-[var(--sa-text)] cursor-pointer"
-              aria-label="Clear filter"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Vertical Menu Body (Stretches Full Height) */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-2 py-1.5 flex flex-col">
-        {isSearching ? (
-          renderSearchGrid('grid-cols-1')
-        ) : activeGroup ? (
-          renderSubmenuPanel('grid-cols-1')
-        ) : (
-          <div className="flex-1 flex flex-col justify-between gap-1.5">
-            {orderedColumns.map((col) => (
-              <div key={col.title} className="min-w-0">
-                <div className="px-2 py-0.5 mb-0.5 rounded-[2px] bg-[var(--sa-surface-alt)] border-l-2 border-l-[var(--sa-accent)] flex items-baseline justify-between gap-2">
-                  <div className="font-display text-[11px] font-bold uppercase tracking-[0.04em] text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)] truncate">
-                    {col.title}
-                  </div>
-                </div>
-                <div className="space-y-px">
-                  {col.items.map(({ node, flatIdx }) => renderCommandRow(node, flatIdx, false, true))}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div className="sa-desk-cmd-footer px-2.5 py-1.5 bg-[var(--sa-surface-alt)] border-t border-[var(--sa-border)] flex items-center justify-between gap-2 text-[10.5px] font-mono text-[var(--sa-muted)] shrink-0">
-        <span className="truncate">↑↓ Move · → Open · Letter Jump</span>
-        <span className="whitespace-nowrap">/ Search</span>
-      </div>
-    </div>
-  );
+  // EMBEDDED VARIANT: Full-Screen Command Navigator on Smart Desk
+  return renderNavigatorSurface(false);
 }

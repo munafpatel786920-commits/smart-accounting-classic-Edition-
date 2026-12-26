@@ -813,85 +813,84 @@ a:focus-visible,
   background: #475569;
 }
 
-/* Smart Desk Viewport-Height Adaptive Sizing (Left Workspace + Full-Height Right Command Board) */
-.sa-desk-wrap {
-  padding: 8px 12px;
-  gap: 8px;
+/* Smart Desk Calm Split-Screen & Centered Command Board */
+:root {
+  --sa-cmd-bg: #eef4fa;
+  --sa-cmd-canvas: #e6eef6;
+}
+
+.dark {
+  --sa-cmd-bg: #132238;
+  --sa-cmd-canvas: #0b1523;
 }
 
 .sa-desk-cmd-row {
-  padding: 3.5px 9px;
+  padding: 3px 12px;
+  min-height: 25px;
 }
 
-.sa-desk-bottom-cell {
-  padding: 8px 12px;
+.sa-desk-cmd-sec {
+  padding: 7px 12px 2px;
 }
 
 .sa-desk-recent-row {
-  padding: 6px 14px;
+  padding: 7px 20px;
 }
 
-.sa-desk-pulse-cell {
-  padding: 8px 12px;
+.sa-desk-summary-cell {
+  padding: 9px 14px;
 }
 
 @media (max-height: 760px) {
-  .sa-desk-pulse-extra {
-    display: none !important;
-  }
-
   .sa-desk-cmd-footer {
     display: none !important;
   }
 
   .sa-desk-cmd-row {
-    padding: 2.5px 8px;
-  }
-}
-
-@media (min-height: 820px) {
-  .sa-desk-wrap {
-    padding: 10px 14px;
-    gap: 10px;
+    padding: 2px 10px;
+    min-height: 22px;
   }
 
-  .sa-desk-cmd-row {
-    padding: 4.5px 10px;
+  .sa-desk-cmd-sec {
+    padding: 5px 10px 1px;
   }
 
-  .sa-desk-bottom-cell {
-    padding: 10px 14px;
-  }
-
-  .sa-desk-recent-row {
-    padding: 7.5px 14px;
-  }
-
-  .sa-desk-pulse-cell {
-    padding: 9px 14px;
-  }
-}
-
-@media (min-height: 920px) {
-  .sa-desk-wrap {
-    padding: 12px 16px;
-    gap: 12px;
-  }
-
-  .sa-desk-cmd-row {
+  .sa-desk-summary-cell {
     padding: 6px 12px;
   }
 
-  .sa-desk-bottom-cell {
-    padding: 14px 16px;
+  .sa-desk-recent-row {
+    padding: 5px 18px;
+  }
+}
+
+@media (min-height: 860px) {
+  .sa-desk-cmd-row {
+    padding: 4px 14px;
+    min-height: 28px;
+  }
+
+  .sa-desk-cmd-sec {
+    padding: 10px 14px 3px;
+  }
+
+  .sa-desk-summary-cell {
+    padding: 11px 16px;
   }
 
   .sa-desk-recent-row {
-    padding: 9px 16px;
+    padding: 8px 24px;
+  }
+}
+
+@media (min-height: 980px) {
+  .sa-desk-cmd-row {
+    padding: 5px 16px;
+    min-height: 31px;
   }
 
-  .sa-desk-pulse-cell {
-    padding: 11px 16px;
+  .sa-desk-cmd-sec {
+    padding: 12px 16px 4px;
   }
 }
 

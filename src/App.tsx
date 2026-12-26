@@ -16,7 +16,6 @@ import {
   X,
   Maximize2,
   Minimize2,
-  Menu,
 } from 'lucide-react';
 import { auth, testConnection } from './firebase';
 import {
@@ -1742,16 +1741,6 @@ function AccountingApp() {
           >
             <Calculator className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Calc</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowControlMenu(true)}
-            className="h-7 px-2.5 rounded-[2px] bg-white/10 hover:bg-white/20 border border-white/15 inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-white cursor-pointer whitespace-nowrap shrink-0"
-            title="Open Unified Control Menu (Alt+Q)"
-          >
-            <Menu className="w-3.5 h-3.5" />
-            <span>Menu</span>
           </button>
 
           <button

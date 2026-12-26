@@ -150,17 +150,28 @@ function computeMonthlySalary(
 
   const extraLines: { name: string; type: 'Earnings' | 'Deductions'; amountPaise: number }[] = [];
   let extraDedPaise = 0;
-  for (const line of emp.salaryStructure || []) {
-    const rawPaise = Math.round((line.rateOrAmount || 0) * 100);
-    const amt = line.calculationType === 'Attendance' ? Math.round(rawPaise * ratio) : rawPaise;
-    if (amt <= 0) continue;
-    if (line.type === 'Deductions' || line.type === 'Statutory' || line.type === 'LoansAndAdvances') {
-      extraDedPaise += amt;
-      extraLines.push({ name: line.payHeadName, type: 'Deductions', amountPaise: amt });
+  const structLines = emp.salaryStructure || [];
+
+  // Pass 1: Extra Earnings so Gross is complete before % of Gross deductions
+  const basicPlusDa = basic + da;
+  for (const line of structLines) {
+    const isDed =
+      line.type === 'Deductions' || line.type === 'Statutory' || line.type === 'LoansAndAdvances';
+    if (isDed) continue;
+    let amt = 0;
+    if (line.calculationType === 'PercentOfBasic') {
+      amt = Math.round((basic * (line.rateOrAmount || 0)) / 100);
+    } else if (line.calculationType === 'PercentOfBasicDA') {
+      amt = Math.round((basicPlusDa * (line.rateOrAmount || 0)) / 100);
+    } else if (line.calculationType === 'PercentOfGross') {
+      amt = Math.round(((basic + da + hra + allowances) * (line.rateOrAmount || 0)) / 100);
     } else {
-      allowances += amt;
-      extraLines.push({ name: line.payHeadName, type: 'Earnings', amountPaise: amt });
+      const rawPaise = Math.round((line.rateOrAmount || 0) * 100);
+      amt = line.calculationType === 'Attendance' ? Math.round(rawPaise * ratio) : rawPaise;
     }
+    if (amt <= 0) continue;
+    allowances += amt;
+    extraLines.push({ name: line.payHeadName, type: 'Earnings', amountPaise: amt });
   }
 
   const hourlyBasic = (emp.basicSalaryPaise || 0) / td / 8;
@@ -172,19 +183,64 @@ function computeMonthlySalary(
 
   const gross = basic + da + hra + allowances + overtime + bonus;
 
+  // Pass 2: Extra Deductions (can safely use full Gross)
+  for (const line of structLines) {
+    const isDed =
+      line.type === 'Deductions' || line.type === 'Statutory' || line.type === 'LoansAndAdvances';
+    if (!isDed) continue;
+    let amt = 0;
+    if (line.calculationType === 'PercentOfBasic') {
+      amt = Math.round((basic * (line.rateOrAmount || 0)) / 100);
+    } else if (line.calculationType === 'PercentOfBasicDA') {
+      amt = Math.round((basicPlusDa * (line.rateOrAmount || 0)) / 100);
+    } else if (line.calculationType === 'PercentOfGross') {
+      amt = Math.round((gross * (line.rateOrAmount || 0)) / 100);
+    } else {
+      const rawPaise = Math.round((line.rateOrAmount || 0) * 100);
+      amt = line.calculationType === 'Attendance' ? Math.round(rawPaise * ratio) : rawPaise;
+    }
+    if (amt <= 0) continue;
+    extraDedPaise += amt;
+    extraLines.push({ name: line.payHeadName, type: 'Deductions', amountPaise: amt });
+  }
+
   const pfRate = typeof emp.pfRate === 'number' ? emp.pfRate : 12;
   const pfBase = pfCap15k ? Math.min(1500000, basic + da) : basic + da;
-  const pfEe = pfRate > 0 ? Math.round((pfBase * pfRate) / 100) : 0;
-  const pfErEps = pfRate > 0 ? Math.round((Math.min(1500000, basic + da) * 8.33) / 100) : 0;
-  const pfErEpf = pfRate > 0 ? Math.max(0, pfEe - pfErEps) : 0;
+  const hasFixedPf = typeof emp.pfFixedPaise === 'number';
+  const pfEe = hasFixedPf
+    ? Math.max(0, Math.round((emp.pfFixedPaise || 0) * ratio))
+    : pfRate > 0
+      ? Math.round((pfBase * pfRate) / 100)
+      : 0;
+  const pfErEps =
+    pfEe > 0 || pfRate > 0 ? Math.round((Math.min(1500000, basic + da) * 8.33) / 100) : 0;
+  const pfErEpf = pfEe > 0 ? Math.max(0, pfEe - pfErEps) : 0;
 
   const esiRate = typeof emp.esiRate === 'number' ? emp.esiRate : 0;
-  const esiEligible = esiRate > 0 && gross > 0 && gross <= 2100000;
-  const esiEe = esiEligible ? Math.round((gross * esiRate) / 100) : 0;
-  const esiEr = esiEligible ? Math.round((gross * 3.25) / 100) : 0;
+  const hasFixedEsi = typeof emp.esiFixedPaise === 'number';
+  const esiEligible = hasFixedEsi ? true : esiRate > 0 && gross > 0 && gross <= 2100000;
+  const esiEe = hasFixedEsi
+    ? Math.max(0, Math.round((emp.esiFixedPaise || 0) * ratio))
+    : esiEligible
+      ? Math.round((gross * esiRate) / 100)
+      : 0;
+  const esiEr =
+    !hasFixedEsi && esiEligible
+      ? Math.round((gross * 3.25) / 100)
+      : hasFixedEsi && esiEe > 0
+        ? Math.round((gross * 3.25) / 100)
+        : 0;
 
-  const pt = paidDays > 0 ? Math.max(0, emp.ptPaise || 0) : 0;
-  const tds = Math.max(0, emp.tdsPaise || 0);
+  const pt =
+    paidDays > 0
+      ? emp.ptRate && emp.ptRate > 0 && !emp.ptPaise
+        ? Math.round((gross * emp.ptRate) / 100)
+        : Math.max(0, emp.ptPaise || 0)
+      : 0;
+  const tds =
+    emp.tdsRate && emp.tdsRate > 0 && !emp.tdsPaise
+      ? Math.round((gross * emp.tdsRate) / 100)
+      : Math.max(0, emp.tdsPaise || 0);
   const otherDed = Math.max(0, Math.round(att.advanceDedPaise || 0)) + extraDedPaise;
 
   const totalDed = pfEe + esiEe + pt + tds + otherDed;
@@ -269,14 +325,31 @@ export function EasyPayrollScreen({
   const [ctcTarget, setCtcTarget] = useState('');
   const [basicRs, setBasicRs] = useState('20000');
   const [daRs, setDaRs] = useState('0');
+  const [daPct, setDaPct] = useState('0');
   const [hraRs, setHraRs] = useState('8000');
+  const [hraPct, setHraPct] = useState('40');
   const [allowRs, setAllowRs] = useState('2000');
+  const [allowPct, setAllowPct] = useState('10');
   const [pfPct, setPfPct] = useState('12');
+  const [pfRs, setPfRs] = useState('1800');
+  const [pfUseFixed, setPfUseFixed] = useState(false);
   const [esiPct, setEsiPct] = useState('0');
+  const [esiRs, setEsiRs] = useState('0');
+  const [esiUseFixed, setEsiUseFixed] = useState(false);
+  const [ptPct, setPtPct] = useState('0');
   const [ptRs, setPtRs] = useState('200');
+  const [tdsPct, setTdsPct] = useState('0');
   const [tdsRs, setTdsRs] = useState('0');
   const [extraHeads, setExtraHeads] = useState<
-    { id: string; name: string; kind: 'Earnings' | 'Deductions'; amount: string; proRata: boolean }[]
+    {
+      id: string;
+      name: string;
+      kind: 'Earnings' | 'Deductions';
+      calcMode: 'Flat' | 'PercentOfBasic' | 'PercentOfBasicDA' | 'PercentOfGross';
+      pct: string;
+      amount: string;
+      proRata: boolean;
+    }[]
   >([]);
 
   // Payslip & Payment State
@@ -456,17 +529,29 @@ export function EasyPayrollScreen({
       hraPaise: toMinor(Number(hraRs) || 0),
       allowancesPaise: toMinor(Number(allowRs) || 0),
       pfRate: Math.max(0, Number(pfPct) || 0),
+      ...(pfUseFixed ? { pfFixedPaise: toMinor(Number(pfRs) || 0) } : {}),
       esiRate: Math.max(0, Number(esiPct) || 0),
+      ...(esiUseFixed ? { esiFixedPaise: toMinor(Number(esiRs) || 0) } : {}),
       ptPaise: toMinor(Number(ptRs) || 0),
+      ptRate: Math.max(0, Number(ptPct) || 0),
       tdsPaise: toMinor(Number(tdsRs) || 0),
+      tdsRate: Math.max(0, Number(tdsPct) || 0),
       salaryStructure: extraHeads
-        .filter((h) => h.name.trim() && (Number(h.amount) || 0) > 0)
+        .filter((h) => h.name.trim() && ((Number(h.amount) || 0) > 0 || (Number(h.pct) || 0) > 0))
         .map((h) => ({
           payHeadId: h.id,
           payHeadName: h.name.trim(),
           type: h.kind,
-          calculationType: h.proRata ? 'Attendance' : 'Flat',
-          rateOrAmount: Number(h.amount) || 0,
+          calculationType:
+            h.calcMode === 'Flat'
+              ? h.proRata
+                ? 'Attendance'
+                : 'Flat'
+              : h.calcMode,
+          rateOrAmount:
+            h.calcMode === 'Flat'
+              ? Number(h.amount) || 0
+              : Number(h.pct) || 0,
         })),
     };
     const fullAtt: AttendanceRow = {
@@ -491,9 +576,15 @@ export function EasyPayrollScreen({
     hraRs,
     allowRs,
     pfPct,
+    pfRs,
+    pfUseFixed,
     esiPct,
+    esiRs,
+    esiUseFixed,
     ptRs,
+    ptPct,
     tdsRs,
+    tdsPct,
     extraHeads,
     calDays,
     pfCap15k,
@@ -516,11 +607,20 @@ export function EasyPayrollScreen({
     setCtcTarget('');
     setBasicRs('20000');
     setDaRs('0');
+    setDaPct('0');
     setHraRs('8000');
+    setHraPct('40');
     setAllowRs('2000');
+    setAllowPct('10');
     setPfPct('12');
+    setPfRs('1800');
+    setPfUseFixed(false);
     setEsiPct('0');
+    setEsiRs('0');
+    setEsiUseFixed(false);
+    setPtPct('0');
     setPtRs('200');
+    setTdsPct('0');
     setTdsRs('0');
     setExtraHeads([]);
     setEmpModalOpen(true);
@@ -539,25 +639,72 @@ export function EasyPayrollScreen({
     setEmpBank(e.bankAccountNo || '');
     setEmpIfsc(e.ifscCode || '');
     setCtcTarget('');
-    setBasicRs(String((e.basicSalaryPaise || 0) / 100));
-    setDaRs(String((e.daPaise || 0) / 100));
-    setHraRs(String((e.hraPaise || 0) / 100));
-    setAllowRs(String((e.allowancesPaise || 0) / 100));
-    setPfPct(String(typeof e.pfRate === 'number' ? e.pfRate : 12));
-    setEsiPct(String(typeof e.esiRate === 'number' ? e.esiRate : 0));
-    setPtRs(String((e.ptPaise || 0) / 100));
-    setTdsRs(String((e.tdsPaise || 0) / 100));
+    const basicVal = (e.basicSalaryPaise || 0) / 100;
+    const daVal = (e.daPaise || 0) / 100;
+    const hraVal = (e.hraPaise || 0) / 100;
+    const allowVal = (e.allowancesPaise || 0) / 100;
+    const roughGross = basicVal + daVal + hraVal + allowVal;
+    const pctStr = (part: number, base: number) =>
+      base > 0 ? String(Number(((part / base) * 100).toFixed(2))) : '0';
+    setBasicRs(String(basicVal));
+    setDaRs(String(daVal));
+    setDaPct(pctStr(daVal, basicVal));
+    setHraRs(String(hraVal));
+    setHraPct(pctStr(hraVal, basicVal));
+    setAllowRs(String(allowVal));
+    setAllowPct(pctStr(allowVal, basicVal));
+    const pfR = typeof e.pfRate === 'number' ? e.pfRate : 12;
+    const hasFixedPf = typeof e.pfFixedPaise === 'number';
+    const pfBaseEst = pfCap15k ? Math.min(15000, basicVal + daVal) : basicVal + daVal;
+    const pfVal = hasFixedPf ? (e.pfFixedPaise || 0) / 100 : Math.round((pfBaseEst * pfR) / 100);
+    setPfPct(String(pfR));
+    setPfRs(String(pfVal));
+    setPfUseFixed(hasFixedPf);
+    const esiR = typeof e.esiRate === 'number' ? e.esiRate : 0;
+    const hasFixedEsi = typeof e.esiFixedPaise === 'number';
+    const esiVal = hasFixedEsi
+      ? (e.esiFixedPaise || 0) / 100
+      : esiR > 0 && roughGross <= 21000
+        ? Number(((roughGross * esiR) / 100).toFixed(2))
+        : 0;
+    setEsiPct(String(esiR));
+    setEsiRs(String(esiVal));
+    setEsiUseFixed(hasFixedEsi);
+    const ptVal = (e.ptPaise || 0) / 100;
+    const tdsVal = (e.tdsPaise || 0) / 100;
+    setPtRs(String(ptVal));
+    setPtPct(typeof e.ptRate === 'number' ? String(e.ptRate) : pctStr(ptVal, roughGross));
+    setTdsRs(String(tdsVal));
+    setTdsPct(typeof e.tdsRate === 'number' ? String(e.tdsRate) : pctStr(tdsVal, roughGross));
     setExtraHeads(
-      (e.salaryStructure || []).map((l, idx) => ({
-        id: l.payHeadId || `ex_${idx}`,
-        name: l.payHeadName,
-        kind:
-          l.type === 'Deductions' || l.type === 'Statutory' || l.type === 'LoansAndAdvances'
-            ? 'Deductions'
-            : 'Earnings',
-        amount: String(l.rateOrAmount || 0),
-        proRata: l.calculationType === 'Attendance',
-      }))
+      (e.salaryStructure || []).map((l, idx) => {
+        const isPctMode =
+          l.calculationType === 'PercentOfBasic' ||
+          l.calculationType === 'PercentOfBasicDA' ||
+          l.calculationType === 'PercentOfGross';
+        const refBase =
+          l.calculationType === 'PercentOfBasic'
+            ? basicVal
+            : l.calculationType === 'PercentOfBasicDA'
+              ? basicVal + daVal
+              : roughGross;
+        const pctVal = isPctMode ? l.rateOrAmount || 0 : 0;
+        const amtVal = isPctMode
+          ? Number(((refBase * pctVal) / 100).toFixed(2))
+          : l.rateOrAmount || 0;
+        return {
+          id: l.payHeadId || `ex_${idx}`,
+          name: l.payHeadName,
+          kind:
+            l.type === 'Deductions' || l.type === 'Statutory' || l.type === 'LoansAndAdvances'
+              ? 'Deductions'
+              : 'Earnings',
+          calcMode: isPctMode ? l.calculationType as 'PercentOfBasic' | 'PercentOfBasicDA' | 'PercentOfGross' : 'Flat',
+          pct: String(pctVal || (refBase > 0 ? Number(((amtVal / refBase) * 100).toFixed(2)) : 0)),
+          amount: String(amtVal),
+          proRata: l.calculationType === 'Attendance',
+        };
+      })
     );
     setEmpModalOpen(true);
   };
@@ -570,10 +717,23 @@ export function EasyPayrollScreen({
     const allow = Math.max(0, grossInput - basic - hra - da);
     setBasicRs(String(basic));
     setDaRs(String(da));
+    setDaPct(basic > 0 ? String(Number(((da / basic) * 100).toFixed(2))) : '0');
     setHraRs(String(hra));
+    setHraPct(basic > 0 ? String(Number(((hra / basic) * 100).toFixed(2))) : '0');
     setAllowRs(String(allow));
-    if (grossInput <= 21000) setEsiPct('0.75');
-    else setEsiPct('0');
+    setAllowPct(basic > 0 ? String(Number(((allow / basic) * 100).toFixed(2))) : '0');
+    const pfBaseEst = pfCap15k ? Math.min(15000, basic + da) : basic + da;
+    const nextPfPct = Number(pfPct) || 12;
+    setPfUseFixed(false);
+    setPfRs(String(Math.round((pfBaseEst * nextPfPct) / 100)));
+    setEsiUseFixed(false);
+    if (grossInput <= 21000) {
+      setEsiPct('0.75');
+      setEsiRs(String(Number(((grossInput * 0.75) / 100).toFixed(2))));
+    } else {
+      setEsiPct('0');
+      setEsiRs('0');
+    }
   };
 
   const handleSaveEmployee = async () => {
@@ -585,13 +745,21 @@ export function EasyPayrollScreen({
     setNotice(null);
     try {
       const cleanedExtra = extraHeads
-        .filter((h) => h.name.trim() && (Number(h.amount) || 0) > 0)
+        .filter((h) => h.name.trim() && ((Number(h.amount) || 0) > 0 || (Number(h.pct) || 0) > 0))
         .map((h) => ({
           payHeadId: h.id,
           payHeadName: h.name.trim(),
           type: h.kind,
-          calculationType: h.proRata ? 'Attendance' : 'Flat',
-          rateOrAmount: Number(h.amount) || 0,
+          calculationType:
+            h.calcMode === 'Flat'
+              ? h.proRata
+                ? 'Attendance'
+                : 'Flat'
+              : h.calcMode,
+          rateOrAmount:
+            h.calcMode === 'Flat'
+              ? Number(h.amount) || 0
+              : Number(h.pct) || 0,
         }));
       await onSaveMaster(
         'employees',
@@ -613,9 +781,13 @@ export function EasyPayrollScreen({
           hraPaise: toMinor(Number(hraRs) || 0),
           allowancesPaise: toMinor(Number(allowRs) || 0),
           pfRate: Math.max(0, Number(pfPct) || 0),
+          ...(pfUseFixed ? { pfFixedPaise: toMinor(Number(pfRs) || 0) } : {}),
           esiRate: Math.max(0, Number(esiPct) || 0),
+          ...(esiUseFixed ? { esiFixedPaise: toMinor(Number(esiRs) || 0) } : {}),
           ptPaise: toMinor(Number(ptRs) || 0),
+          ptRate: Math.max(0, Number(ptPct) || 0),
           tdsPaise: toMinor(Number(tdsRs) || 0),
+          tdsRate: Math.max(0, Number(tdsPct) || 0),
           salaryStructure: cleanedExtra,
         },
         empName.trim()
@@ -2067,174 +2239,382 @@ export function EasyPayrollScreen({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-[12px]">
-                  <div>
-                    <label className="block font-semibold text-[var(--sa-muted)] mb-1">
-                      Basic Salary ({sym}/mo)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      className="sa-input w-full font-mono text-right font-semibold"
-                      value={basicRs}
-                      onChange={(e) => setBasicRs(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="font-semibold text-[var(--sa-muted)]">
-                        DA ({sym}/mo)
-                      </label>
-                      <div className="flex items-center gap-1.5 text-[10.5px]">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setDaRs(String(Math.round((Number(basicRs) || 0) * 0.1)))
-                          }
-                          className="text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)] hover:underline cursor-pointer"
-                        >
-                          10%
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setDaRs(String(Math.round((Number(basicRs) || 0) * 0.2)))
-                          }
-                          className="text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)] hover:underline cursor-pointer"
-                        >
-                          20%
-                        </button>
-                      </div>
+                {(() => {
+                  const bNum = Number(basicRs) || 0;
+                  const daNum = Number(daRs) || 0;
+                  const hraNum = Number(hraRs) || 0;
+                  const allowNum = Number(allowRs) || 0;
+                  const grossEst = modalPreview.gross / 100 || bNum + daNum + hraNum + allowNum;
+                  const pfBaseEst = pfCap15k ? Math.min(15000, bNum + daNum) : bNum + daNum;
+                  const calcPct = (val: number, base: number) =>
+                    base > 0 ? String(Number(((val / base) * 100).toFixed(2))) : '0';
+                  const calcVal = (pct: number, base: number, roundInt = false) => {
+                    const raw = (base * pct) / 100;
+                    return String(roundInt ? Math.round(raw) : Number(raw.toFixed(2)));
+                  };
+                  return (
+                    <div className="border border-[var(--sa-border)] rounded-[3px] overflow-x-auto bg-[var(--sa-surface)]">
+                      <table className="w-full border-collapse text-[12px]">
+                        <thead>
+                          <tr className="bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border-strong)] text-[var(--sa-muted)]">
+                            <th className="px-2.5 py-1.5 text-left font-bold">Pay Head</th>
+                            <th className="px-2 py-1.5 text-left font-bold">Basis / Quick</th>
+                            <th className="px-2 py-1.5 text-right font-bold w-28">% (Manual)</th>
+                            <th className="px-2.5 py-1.5 text-right font-bold w-36">Value ({sym}/mo)</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[var(--sa-border)]/70">
+                          {/* Basic Salary */}
+                          <tr>
+                            <td className="px-2.5 py-1.5 font-semibold text-[var(--sa-text)]">Basic Salary</td>
+                            <td className="px-2 py-1.5 text-[11px] text-[var(--sa-muted)]">Base Pay</td>
+                            <td className="px-2 py-1.5 text-right font-mono text-[var(--sa-muted)]">
+                              {grossEst > 0 ? `${calcPct(bNum, grossEst)}%` : '—'}
+                            </td>
+                            <td className="px-2.5 py-1.5">
+                              <input
+                                type="number"
+                                min={0}
+                                step="any"
+                                className="sa-input py-1 w-full font-mono text-right font-semibold"
+                                value={basicRs}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  const nextB = Number(raw) || 0;
+                                  setBasicRs(raw);
+                                  if (!pfUseFixed) {
+                                    const nextPfBase = pfCap15k ? Math.min(15000, nextB + daNum) : nextB + daNum;
+                                    setPfRs(calcVal(Number(pfPct) || 0, nextPfBase, true));
+                                  }
+                                }}
+                              />
+                            </td>
+                          </tr>
+
+                          {/* DA */}
+                          <tr>
+                            <td className="px-2.5 py-1.5 font-semibold text-[var(--sa-text)]">DA (Dearness Allowance)</td>
+                            <td className="px-2 py-1.5 text-[11px] text-[var(--sa-muted)]">
+                              <span>% of Basic · </span>
+                              {[10, 20].map((p) => (
+                                <button
+                                  key={p}
+                                  type="button"
+                                  onClick={() => {
+                                    setDaPct(String(p));
+                                    setDaRs(calcVal(p, bNum, true));
+                                  }}
+                                  className="mr-1.5 text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)] hover:underline cursor-pointer font-semibold"
+                                >
+                                  {p}%
+                                </button>
+                              ))}
+                            </td>
+                            <td className="px-2 py-1.5">
+                              <input
+                                type="number"
+                                min={0}
+                                step="any"
+                                placeholder="%"
+                                className="sa-input py-1 w-full font-mono text-right"
+                                value={daPct}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  setDaPct(raw);
+                                  setDaRs(calcVal(Number(raw) || 0, bNum));
+                                }}
+                              />
+                            </td>
+                            <td className="px-2.5 py-1.5">
+                              <input
+                                type="number"
+                                min={0}
+                                step="any"
+                                placeholder={sym}
+                                className="sa-input py-1 w-full font-mono text-right"
+                                value={daRs}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  setDaRs(raw);
+                                  setDaPct(calcPct(Number(raw) || 0, bNum));
+                                }}
+                              />
+                            </td>
+                          </tr>
+
+                          {/* HRA */}
+                          <tr>
+                            <td className="px-2.5 py-1.5 font-semibold text-[var(--sa-text)]">HRA (House Rent)</td>
+                            <td className="px-2 py-1.5 text-[11px] text-[var(--sa-muted)]">
+                              <span>% of Basic · </span>
+                              {[40, 50].map((p) => (
+                                <button
+                                  key={p}
+                                  type="button"
+                                  onClick={() => {
+                                    setHraPct(String(p));
+                                    setHraRs(calcVal(p, bNum, true));
+                                  }}
+                                  className="mr-1.5 text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)] hover:underline cursor-pointer font-semibold"
+                                >
+                                  {p}%
+                                </button>
+                              ))}
+                            </td>
+                            <td className="px-2 py-1.5">
+                              <input
+                                type="number"
+                                min={0}
+                                step="any"
+                                placeholder="%"
+                                className="sa-input py-1 w-full font-mono text-right"
+                                value={hraPct}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  setHraPct(raw);
+                                  setHraRs(calcVal(Number(raw) || 0, bNum));
+                                }}
+                              />
+                            </td>
+                            <td className="px-2.5 py-1.5">
+                              <input
+                                type="number"
+                                min={0}
+                                step="any"
+                                placeholder={sym}
+                                className="sa-input py-1 w-full font-mono text-right"
+                                value={hraRs}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  setHraRs(raw);
+                                  setHraPct(calcPct(Number(raw) || 0, bNum));
+                                }}
+                              />
+                            </td>
+                          </tr>
+
+                          {/* Allowances */}
+                          <tr>
+                            <td className="px-2.5 py-1.5 font-semibold text-[var(--sa-text)]">Allowances</td>
+                            <td className="px-2 py-1.5 text-[11px] text-[var(--sa-muted)]">% of Basic</td>
+                            <td className="px-2 py-1.5">
+                              <input
+                                type="number"
+                                min={0}
+                                step="any"
+                                placeholder="%"
+                                className="sa-input py-1 w-full font-mono text-right"
+                                value={allowPct}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  setAllowPct(raw);
+                                  setAllowRs(calcVal(Number(raw) || 0, bNum));
+                                }}
+                              />
+                            </td>
+                            <td className="px-2.5 py-1.5">
+                              <input
+                                type="number"
+                                min={0}
+                                step="any"
+                                placeholder={sym}
+                                className="sa-input py-1 w-full font-mono text-right"
+                                value={allowRs}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  setAllowRs(raw);
+                                  setAllowPct(calcPct(Number(raw) || 0, bNum));
+                                }}
+                              />
+                            </td>
+                          </tr>
+
+                          {/* Employee PF */}
+                          <tr className="bg-red-500/[0.03]">
+                            <td className="px-2.5 py-1.5 font-semibold text-[var(--sa-text)]">Employee PF (-)</td>
+                            <td className="px-2 py-1.5 text-[11px] text-[var(--sa-muted)]">
+                              <span>{pfUseFixed ? 'Fixed Value' : `${pfCap15k ? 'Cap ₹15k' : 'Basic+DA'}`} · </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const next = pfPct === '12' && !pfUseFixed ? 0 : 12;
+                                  setPfUseFixed(false);
+                                  setPfPct(String(next));
+                                  setPfRs(calcVal(next, pfBaseEst, true));
+                                }}
+                                className="text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)] hover:underline cursor-pointer font-semibold"
+                              >
+                                {pfPct === '12' && !pfUseFixed ? 'Set 0%' : 'Set 12%'}
+                              </button>
+                            </td>
+                            <td className="px-2 py-1.5">
+                              <input
+                                type="number"
+                                min={0}
+                                step="any"
+                                placeholder="%"
+                                className="sa-input py-1 w-full font-mono text-right"
+                                value={pfPct}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  setPfUseFixed(false);
+                                  setPfPct(raw);
+                                  setPfRs(calcVal(Number(raw) || 0, pfBaseEst));
+                                }}
+                              />
+                            </td>
+                            <td className="px-2.5 py-1.5">
+                              <input
+                                type="number"
+                                min={0}
+                                step="any"
+                                placeholder={sym}
+                                className="sa-input py-1 w-full font-mono text-right"
+                                value={pfRs}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  setPfUseFixed(true);
+                                  setPfRs(raw);
+                                  setPfPct(calcPct(Number(raw) || 0, pfBaseEst));
+                                }}
+                              />
+                            </td>
+                          </tr>
+
+                          {/* Employee ESI */}
+                          <tr className="bg-red-500/[0.03]">
+                            <td className="px-2.5 py-1.5 font-semibold text-[var(--sa-text)]">Employee ESI (-)</td>
+                            <td className="px-2 py-1.5 text-[11px] text-[var(--sa-muted)]">
+                              <span>{esiUseFixed ? 'Fixed Value' : '% of Gross'} · </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const next = esiPct === '0.75' && !esiUseFixed ? 0 : 0.75;
+                                  setEsiUseFixed(false);
+                                  setEsiPct(String(next));
+                                  setEsiRs(calcVal(next, grossEst));
+                                }}
+                                className="text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)] hover:underline cursor-pointer font-semibold"
+                              >
+                                {esiPct === '0.75' && !esiUseFixed ? 'Set 0%' : '0.75%'}
+                              </button>
+                            </td>
+                            <td className="px-2 py-1.5">
+                              <input
+                                type="number"
+                                min={0}
+                                step="any"
+                                placeholder="%"
+                                className="sa-input py-1 w-full font-mono text-right"
+                                value={esiPct}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  setEsiUseFixed(false);
+                                  setEsiPct(raw);
+                                  setEsiRs(calcVal(Number(raw) || 0, grossEst));
+                                }}
+                              />
+                            </td>
+                            <td className="px-2.5 py-1.5">
+                              <input
+                                type="number"
+                                min={0}
+                                step="any"
+                                placeholder={sym}
+                                className="sa-input py-1 w-full font-mono text-right"
+                                value={esiRs}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  setEsiUseFixed(true);
+                                  setEsiRs(raw);
+                                  setEsiPct(calcPct(Number(raw) || 0, grossEst));
+                                }}
+                              />
+                            </td>
+                          </tr>
+
+                          {/* Prof. Tax (PT) */}
+                          <tr className="bg-red-500/[0.03]">
+                            <td className="px-2.5 py-1.5 font-semibold text-[var(--sa-text)]">Prof. Tax PT (-)</td>
+                            <td className="px-2 py-1.5 text-[11px] text-[var(--sa-muted)]">% of Gross / Fixed</td>
+                            <td className="px-2 py-1.5">
+                              <input
+                                type="number"
+                                min={0}
+                                step="any"
+                                placeholder="%"
+                                className="sa-input py-1 w-full font-mono text-right"
+                                value={ptPct}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  setPtPct(raw);
+                                  setPtRs(calcVal(Number(raw) || 0, grossEst));
+                                }}
+                              />
+                            </td>
+                            <td className="px-2.5 py-1.5">
+                              <input
+                                type="number"
+                                min={0}
+                                step="any"
+                                placeholder={sym}
+                                className="sa-input py-1 w-full font-mono text-right"
+                                value={ptRs}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  setPtRs(raw);
+                                  setPtPct(calcPct(Number(raw) || 0, grossEst));
+                                }}
+                              />
+                            </td>
+                          </tr>
+
+                          {/* TDS / Income Tax */}
+                          <tr className="bg-red-500/[0.03]">
+                            <td className="px-2.5 py-1.5 font-semibold text-[var(--sa-text)]">TDS / Income Tax (-)</td>
+                            <td className="px-2 py-1.5 text-[11px] text-[var(--sa-muted)]">% of Gross / Fixed</td>
+                            <td className="px-2 py-1.5">
+                              <input
+                                type="number"
+                                min={0}
+                                step="any"
+                                placeholder="%"
+                                className="sa-input py-1 w-full font-mono text-right"
+                                value={tdsPct}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  setTdsPct(raw);
+                                  setTdsRs(calcVal(Number(raw) || 0, grossEst));
+                                }}
+                              />
+                            </td>
+                            <td className="px-2.5 py-1.5">
+                              <input
+                                type="number"
+                                min={0}
+                                step="any"
+                                placeholder={sym}
+                                className="sa-input py-1 w-full font-mono text-right"
+                                value={tdsRs}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  setTdsRs(raw);
+                                  setTdsPct(calcPct(Number(raw) || 0, grossEst));
+                                }}
+                              />
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
                     </div>
-                    <input
-                      type="number"
-                      min={0}
-                      className="sa-input w-full font-mono text-right"
-                      value={daRs}
-                      onChange={(e) => setDaRs(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="font-semibold text-[var(--sa-muted)]">
-                        HRA ({sym}/mo)
-                      </label>
-                      <div className="flex items-center gap-1.5 text-[10.5px]">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setHraRs(String(Math.round((Number(basicRs) || 0) * 0.4)))
-                          }
-                          className="text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)] hover:underline cursor-pointer"
-                        >
-                          40%
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setHraRs(String(Math.round((Number(basicRs) || 0) * 0.5)))
-                          }
-                          className="text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)] hover:underline cursor-pointer"
-                        >
-                          50%
-                        </button>
-                      </div>
-                    </div>
-                    <input
-                      type="number"
-                      min={0}
-                      className="sa-input w-full font-mono text-right"
-                      value={hraRs}
-                      onChange={(e) => setHraRs(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-[var(--sa-muted)] mb-1">
-                      Allowances ({sym}/mo)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      className="sa-input w-full font-mono text-right"
-                      value={allowRs}
-                      onChange={(e) => setAllowRs(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="font-semibold text-[var(--sa-muted)]">
-                        Employee PF (%)
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => setPfPct(pfPct === '12' ? '0' : '12')}
-                        className="text-[10.5px] text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)] hover:underline cursor-pointer"
-                      >
-                        {pfPct === '12' ? 'Set 0%' : 'Set 12%'}
-                      </button>
-                    </div>
-                    <input
-                      type="number"
-                      min={0}
-                      step={0.1}
-                      className="sa-input w-full font-mono text-right"
-                      value={pfPct}
-                      onChange={(e) => setPfPct(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="font-semibold text-[var(--sa-muted)]">
-                        Employee ESI (%)
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => setEsiPct(esiPct === '0.75' ? '0' : '0.75')}
-                        className="text-[10.5px] text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)] hover:underline cursor-pointer"
-                      >
-                        {esiPct === '0.75' ? 'Set 0%' : '0.75%'}
-                      </button>
-                    </div>
-                    <input
-                      type="number"
-                      min={0}
-                      step={0.05}
-                      className="sa-input w-full font-mono text-right"
-                      value={esiPct}
-                      onChange={(e) => setEsiPct(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-[var(--sa-muted)] mb-1">
-                      Prof. Tax PT ({sym}/mo)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      className="sa-input w-full font-mono text-right"
-                      value={ptRs}
-                      onChange={(e) => setPtRs(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-[var(--sa-muted)] mb-1">
-                      TDS / Income Tax ({sym}/mo)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      className="sa-input w-full font-mono text-right"
-                      value={tdsRs}
-                      onChange={(e) => setTdsRs(e.target.value)}
-                    />
-                  </div>
-                </div>
+                  );
+                })()}
 
                 {/* Optional Extra Allowances / Deductions */}
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[11.5px] font-semibold text-[var(--sa-muted)]">
-                      Extra Custom Heads (Medical, Conveyance, Fixed Bonus, Loan EMI)
+                      Extra Custom Heads (Medical, Conveyance, Fixed Bonus, Loan EMI — both % &amp; Value supported)
                     </span>
                     <button
                       type="button"
@@ -2245,6 +2625,8 @@ export function EasyPayrollScreen({
                             id: makeSafeId('xh'),
                             name: '',
                             kind: 'Earnings',
+                            calcMode: 'Flat',
+                            pct: '0',
                             amount: '0',
                             proRata: false,
                           },
@@ -2256,74 +2638,178 @@ export function EasyPayrollScreen({
                       Add Custom Head
                     </button>
                   </div>
+                  <datalist id="payroll-payheads-list">
+                    {dataset.payHeads.map((ph) => (
+                      <option key={ph.id} value={ph.name} />
+                    ))}
+                  </datalist>
                   {extraHeads.length > 0 && (
                     <div className="border border-[var(--sa-border)] rounded-[3px] divide-y divide-[var(--sa-border)]">
-                      {extraHeads.map((xh, idx) => (
-                        <div
-                          key={xh.id}
-                          className="p-2 flex flex-wrap items-center gap-2 text-[11.5px]"
-                        >
-                          <input
-                            className="sa-input py-1 flex-1 min-w-[140px]"
-                            placeholder="Head name e.g. Medical / Uniform Ded"
-                            value={xh.name}
-                            onChange={(e) => {
-                              const next = [...extraHeads];
-                              next[idx] = { ...xh, name: e.target.value };
-                              setExtraHeads(next);
-                            }}
-                          />
-                          <select
-                            className="sa-input py-1"
-                            value={xh.kind}
-                            onChange={(e) => {
-                              const next = [...extraHeads];
-                              next[idx] = {
-                                ...xh,
-                                kind: e.target.value as 'Earnings' | 'Deductions',
-                              };
-                              setExtraHeads(next);
-                            }}
+                      {extraHeads.map((xh, idx) => {
+                        const bNum = Number(basicRs) || 0;
+                        const daNum = Number(daRs) || 0;
+                        const baseGross =
+                          bNum + daNum + (Number(hraRs) || 0) + (Number(allowRs) || 0);
+                        const refBase =
+                          xh.calcMode === 'PercentOfBasic'
+                            ? bNum
+                            : xh.calcMode === 'PercentOfBasicDA'
+                              ? bNum + daNum
+                              : baseGross;
+                        return (
+                          <div
+                            key={xh.id}
+                            className="p-2 flex flex-wrap items-center gap-2 text-[11.5px]"
                           >
-                            <option value="Earnings">Earning (+)</option>
-                            <option value="Deductions">Deduction (-)</option>
-                          </select>
-                          <input
-                            type="number"
-                            min={0}
-                            className="sa-input py-1 w-24 font-mono text-right"
-                            placeholder={sym}
-                            value={xh.amount}
-                            onChange={(e) => {
-                              const next = [...extraHeads];
-                              next[idx] = { ...xh, amount: e.target.value };
-                              setExtraHeads(next);
-                            }}
-                          />
-                          <label className="inline-flex items-center gap-1 text-[11px] text-[var(--sa-muted)] cursor-pointer">
                             <input
-                              type="checkbox"
-                              checked={xh.proRata}
+                              list="payroll-payheads-list"
+                              className="sa-input py-1 flex-1 min-w-[140px]"
+                              placeholder="Head name e.g. Medical / Bonus / Loan"
+                              value={xh.name}
                               onChange={(e) => {
+                                const val = e.target.value;
+                                const matchedPh = dataset.payHeads.find(
+                                  (p) => p.name.toLowerCase() === val.trim().toLowerCase()
+                                );
                                 const next = [...extraHeads];
-                                next[idx] = { ...xh, proRata: e.target.checked };
+                                next[idx] = {
+                                  ...xh,
+                                  name: val,
+                                  ...(matchedPh
+                                    ? {
+                                        kind:
+                                          matchedPh.type === 'Deductions' ||
+                                          matchedPh.type === 'Statutory' ||
+                                          matchedPh.type === 'LoansAndAdvances'
+                                            ? 'Deductions'
+                                            : 'Earnings',
+                                      }
+                                    : {}),
+                                };
                                 setExtraHeads(next);
                               }}
                             />
-                            Pro-rata days
-                          </label>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setExtraHeads(extraHeads.filter((_, i) => i !== idx))
-                            }
-                            className="text-red-600 p-1 cursor-pointer"
-                            title="Remove"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ))}
+                            <select
+                              className="sa-input py-1"
+                              value={xh.kind}
+                              onChange={(e) => {
+                                const next = [...extraHeads];
+                                next[idx] = {
+                                  ...xh,
+                                  kind: e.target.value as 'Earnings' | 'Deductions',
+                                };
+                                setExtraHeads(next);
+                              }}
+                            >
+                              <option value="Earnings">Earning (+)</option>
+                              <option value="Deductions">Deduction (-)</option>
+                            </select>
+                            <select
+                              className="sa-input py-1"
+                              value={xh.calcMode}
+                              onChange={(e) => {
+                                const mode = e.target.value as
+                                  | 'Flat'
+                                  | 'PercentOfBasic'
+                                  | 'PercentOfBasicDA'
+                                  | 'PercentOfGross';
+                                const nextBase =
+                                  mode === 'PercentOfBasic'
+                                    ? bNum
+                                    : mode === 'PercentOfBasicDA'
+                                      ? bNum + daNum
+                                      : baseGross;
+                                const curAmt = Number(xh.amount) || 0;
+                                const curPct = Number(xh.pct) || 0;
+                                const next = [...extraHeads];
+                                next[idx] = {
+                                  ...xh,
+                                  calcMode: mode,
+                                  ...(mode === 'Flat'
+                                    ? { amount: curAmt > 0 ? xh.amount : String(Number(((nextBase * curPct) / 100).toFixed(2))) }
+                                    : { pct: curPct > 0 ? xh.pct : nextBase > 0 ? String(Number(((curAmt / nextBase) * 100).toFixed(2))) : '0' }),
+                                };
+                                setExtraHeads(next);
+                              }}
+                            >
+                              <option value="Flat">Value ({sym})</option>
+                              <option value="PercentOfBasic">% of Basic</option>
+                              <option value="PercentOfBasicDA">% of Basic+DA</option>
+                              <option value="PercentOfGross">% of Gross</option>
+                            </select>
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="number"
+                                min={0}
+                                step="any"
+                                className="sa-input py-1 w-16 font-mono text-right"
+                                placeholder="%"
+                                title="Percentage (%)"
+                                value={xh.pct}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  const pNum = Number(raw) || 0;
+                                  const next = [...extraHeads];
+                                  next[idx] = {
+                                    ...xh,
+                                    pct: raw,
+                                    amount: String(Number(((refBase * pNum) / 100).toFixed(2))),
+                                  };
+                                  setExtraHeads(next);
+                                }}
+                              />
+                              <span className="text-[11px] font-mono text-[var(--sa-muted)]">%</span>
+                            </div>
+                            <div className="flex items-center gap-1">
+                              <span className="text-[11px] font-mono text-[var(--sa-muted)]">{sym}</span>
+                              <input
+                                type="number"
+                                min={0}
+                                step="any"
+                                className="sa-input py-1 w-24 font-mono text-right"
+                                placeholder={sym}
+                                title={`Amount (${sym})`}
+                                value={xh.amount}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  const aNum = Number(raw) || 0;
+                                  const next = [...extraHeads];
+                                  next[idx] = {
+                                    ...xh,
+                                    amount: raw,
+                                    pct: refBase > 0 ? String(Number(((aNum / refBase) * 100).toFixed(2))) : '0',
+                                  };
+                                  setExtraHeads(next);
+                                }}
+                              />
+                            </div>
+                            {xh.calcMode === 'Flat' && (
+                              <label className="inline-flex items-center gap-1 text-[11px] text-[var(--sa-muted)] cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={xh.proRata}
+                                  onChange={(e) => {
+                                    const next = [...extraHeads];
+                                    next[idx] = { ...xh, proRata: e.target.checked };
+                                    setExtraHeads(next);
+                                  }}
+                                />
+                                Pro-rata days
+                              </label>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExtraHeads(extraHeads.filter((_, i) => i !== idx))
+                              }
+                              className="text-red-600 p-1 cursor-pointer"
+                              title="Remove"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
