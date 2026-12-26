@@ -26,6 +26,8 @@ export type VoucherKind =
   | 'Physical Stock'
   | 'Material In'
   | 'Material Out'
+  | 'Rejections In'
+  | 'Rejections Out'
   | 'Payroll';
 
 export type InvoiceMode = 'accounting' | 'inventory';
@@ -167,6 +169,23 @@ export interface Ledger extends BaseRecord {
   gstRate?: number;
   hsnSac?: string;
   costCenterApplicable?: boolean;
+  chequeBooks?: ChequeBookRange[];
+}
+
+export interface CancelledChequeLeaf {
+  chequeNo: string;
+  reason?: string;
+  date?: string;
+}
+
+export interface ChequeBookRange {
+  id: string;
+  bookName?: string;
+  fromNumber: string;
+  toNumber: string;
+  receivedDate?: string;
+  active?: boolean;
+  cancelledCheques?: CancelledChequeLeaf[];
 }
 
 export interface VoucherTypeConfig extends BaseRecord {

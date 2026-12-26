@@ -200,6 +200,9 @@ function computeTabTitle(screen: ScreenId, opts?: NavOptions): string {
   if (screen === 'report_outstanding') {
     return opts?.reportTab === 'payables' ? 'Payables' : 'Receivables';
   }
+  if (screen === 'banking_cheques' && opts?.reportTab === 'cheque_register') {
+    return 'Cheque Register';
+  }
   const map: Partial<Record<ScreenId, string>> = {
     companies: 'Companies',
     company_form: 'Company Details',
@@ -291,6 +294,8 @@ function getSectionForScreen(screen: ScreenId, opts?: NavOptions): WorkspaceSect
       opts?.voucherType === 'Receipt Note' ||
       opts?.voucherType === 'Material In' ||
       opts?.voucherType === 'Material Out' ||
+      opts?.voucherType === 'Rejections In' ||
+      opts?.voucherType === 'Rejections Out' ||
       opts?.voucherType === 'Sales Order' ||
       opts?.voucherType === 'Purchase Order')
   ) {
@@ -2149,6 +2154,7 @@ function AccountingApp() {
                       editingVoucher={tab.voucher || null}
                       currentDate={isDateRestricted ? liveTodayDate : currentDate}
                       restrictDateChange={isDateRestricted}
+                      initialBankLedgerId={tab.ledgerId}
                       company={activeCompany}
                       dataset={dataset}
                       onChangeType={(vt) =>
@@ -2341,6 +2347,15 @@ function AccountingApp() {
                     <BankingToolsScreen
                       company={activeCompany}
                       dataset={dataset}
+                      initialTab={
+                        (tab.reportTab as
+                          | 'cheque_print'
+                          | 'cheque_register'
+                          | 'pdc_register'
+                          | 'deposit_slip'
+                          | 'payment_advice'
+                          | undefined) || 'cheque_print'
+                      }
                       onSaveVoucher={async (v) => {
                         if (licenseSession) {
                           const res = await saveLicensedVoucher(licenseSession.token, activeCompany.id, v);
@@ -2355,8 +2370,19 @@ function AccountingApp() {
                         await saveVoucherAtomic(activeCompany.id, v);
                         await refreshDataset(activeCompany.id);
                       }}
+                      onSaveLedger={async (ledger) => {
+                        await handleSaveMaster('ledgers', ledger as unknown as Record<string, unknown>, ledger.name);
+                      }}
                       onOpenVoucher={(v) =>
                         navigate('voucher_entry', { voucherType: v.voucherType, voucher: v })
+                      }
+                      onCreatePaymentVoucher={(bankLedgerId) =>
+                        navigate('voucher_entry', {
+                          voucherType: 'Payment',
+                          voucher: null,
+                          ledgerId: bankLedgerId,
+                          forceNewTab: true,
+                        })
                       }
                       onNotify={showToast}
                       onBack={() => closeTab(tab.id)}

@@ -280,6 +280,8 @@ const OTHER_VOUCHER_OPTIONS: { kind: VoucherKind; group: string; description: st
   { kind: 'Physical Stock', group: 'Inventory Vouchers', description: 'Record counted stock & auto-adjust book variance' },
   { kind: 'Material Out', group: 'Inventory Vouchers', description: 'Issue stock out for job work or internal transfer' },
   { kind: 'Material In', group: 'Inventory Vouchers', description: 'Receive material back into inventory' },
+  { kind: 'Rejections In', group: 'Inventory Vouchers', description: 'Receive defective/rejected goods back from customer (stock IN)' },
+  { kind: 'Rejections Out', group: 'Inventory Vouchers', description: 'Return defective/rejected goods back to supplier (stock OUT)' },
   { kind: 'Sales Order', group: 'Orders', description: 'Customer sales order (no ledger/stock posting)' },
   { kind: 'Purchase Order', group: 'Orders', description: 'Supplier purchase order (no ledger/stock posting)' },
   { kind: 'Memorandum', group: 'Non-Accounting', description: 'Reminder / memo voucher without ledger posting' },

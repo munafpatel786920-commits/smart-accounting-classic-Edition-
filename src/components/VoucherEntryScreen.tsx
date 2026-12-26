@@ -63,6 +63,7 @@ import {
 } from '../utils/money';
 import { focusNextFieldFrom, matchesCharKey, moveFocusNextOnEnter } from '../utils/keyboard';
 import { downloadPrintableHtml, printElementHtml } from '../utils/exportUtils';
+import { getChequeNoStatus, getNextAvailableChequeNo } from '../utils/chequeLayouts';
 import {
   buildUpiUri,
   generateQrDataUrl,
@@ -194,6 +195,8 @@ const INVOICE_CAPABLE = new Set<VoucherKind>([
   'Physical Stock',
   'Material In',
   'Material Out',
+  'Rejections In',
+  'Rejections Out',
 ]);
 
 const NON_ACCOUNTING_VCH = new Set<VoucherKind>([
@@ -205,6 +208,8 @@ const NON_ACCOUNTING_VCH = new Set<VoucherKind>([
   'Physical Stock',
   'Material In',
   'Material Out',
+  'Rejections In',
+  'Rejections Out',
   'Memorandum',
   'Optional',
 ]);
@@ -287,6 +292,7 @@ interface VoucherEntryScreenProps {
   onOpenSettings?: () => void;
   onBack: () => void;
   restrictDateChange?: boolean;
+  initialBankLedgerId?: string;
 }
 
 export function VoucherEntryScreen({
@@ -311,6 +317,7 @@ export function VoucherEntryScreen({
   onOpenSettings,
   onBack,
   restrictDateChange = false,
+  initialBankLedgerId,
 }: VoucherEntryScreenProps) {
   const preview = useMemo(
     () => getNextVoucherPreview(voucherType, dataset.voucherTypes, dataset.vouchers),
@@ -350,6 +357,12 @@ export function VoucherEntryScreen({
       isGroupDescendant(l.underGroupId, 'grp_cash', dataset.groups) ||
       isGroupDescendant(l.underGroupId, 'grp_bank', dataset.groups)
     );
+  };
+
+  const isBankAccountLedger = (ledgerId: string) => {
+    const l = dataset.ledgers.find((x) => x.id === ledgerId);
+    if (!l) return false;
+    return isGroupDescendant(l.underGroupId, 'grp_bank', dataset.groups);
   };
 
   const [entries, setEntries] = useState<EntryDraft[]>(() => {
@@ -432,7 +445,7 @@ export function VoucherEntryScreen({
       };
     }
     return {
-      accId: '',
+      accId: initialBankLedgerId && isCashOrBankLedger(initialBankLedgerId) ? initialBankLedgerId : '',
       accRef: '',
       lines: makeDefaultSingleLines(voucherType),
     };
@@ -456,6 +469,9 @@ export function VoucherEntryScreen({
     return editingVoucher?.inventoryLines?.[0]?.godownId || dataset.godowns[0]?.id || '';
   });
   const [priceLevel, setPriceLevel] = useState<string>(() => editingVoucher?.priceLevel || '');
+  const [voucherClass, setVoucherClass] = useState<
+    '' | 'auto_gst_round' | 'cash_pos' | 'interstate_igst' | 'exempt'
+  >('');
   const availablePriceLevels = useMemo(() => {
     const seen = new Map<string, string>();
     for (const p of dataset.priceLists || []) {
@@ -780,12 +796,19 @@ export function VoucherEntryScreen({
     voucherType === 'Debit Note' ||
     voucherType === 'Purchase Order' ||
     voucherType === 'Receipt Note' ||
-    voucherType === 'Material In';
+    voucherType === 'Material In' ||
+    voucherType === 'Rejections Out';
 
   const isStockJournal = voucherType === 'Stock Journal';
   const isPhysicalStock = voucherType === 'Physical Stock';
   const isOrderVoucher = voucherType === 'Sales Order' || voucherType === 'Purchase Order';
-  const isChallanVoucher = voucherType === 'Delivery Note' || voucherType === 'Receipt Note';
+  const isChallanVoucher =
+    voucherType === 'Delivery Note' ||
+    voucherType === 'Receipt Note' ||
+    voucherType === 'Material In' ||
+    voucherType === 'Material Out' ||
+    voucherType === 'Rejections In' ||
+    voucherType === 'Rejections Out';
   const isInternalStockVch = isStockJournal || isPhysicalStock;
 
   const navVouchers = useMemo(
@@ -1109,7 +1132,8 @@ export function VoucherEntryScreen({
     isSalesSide ||
     voucherType === 'Sales Order' ||
     voucherType === 'Delivery Note' ||
-    voucherType === 'Material Out';
+    voucherType === 'Material Out' ||
+    voucherType === 'Rejections In';
 
   const showDiscountCol =
     !isInternalStockVch &&
@@ -1191,13 +1215,61 @@ export function VoucherEntryScreen({
     }
   };
 
+  const applyVoucherClass = (
+    cls: '' | 'auto_gst_round' | 'cash_pos' | 'interstate_igst' | 'exempt'
+  ) => {
+    setVoucherClass(cls);
+    if (!cls) return;
+    if (cls === 'exempt') {
+      setSupplyType('Exempt');
+      setAutoRoundOff(false);
+      return;
+    }
+    setAutoRoundOff(true);
+    if (cls === 'interstate_igst') {
+      setSupplyType('Interstate');
+      const interLdg = dataset.ledgers.find((l) =>
+        isSalesSide ? l.id === 'ldg_sales_inter' : l.id === 'ldg_purchase_inter'
+      );
+      if (interLdg) setInvRevLedgerId(interLdg.id);
+      return;
+    }
+    if (cls === 'cash_pos') {
+      const cashLdg =
+        dataset.ledgers.find((l) => l.id === 'ldg_cash') ||
+        dataset.ledgers.find((l) => isGroupDescendant(l.underGroupId, 'grp_cash', dataset.groups));
+      if (cashLdg) {
+        setPartyLedgerId(cashLdg.id);
+        setBillingAddress(cashLdg.address || '');
+      }
+      setSupplyType('Local');
+      const localLdg = dataset.ledgers.find((l) =>
+        isSalesSide ? l.id === 'ldg_sales_local' : l.id === 'ldg_purchase_local'
+      );
+      if (localLdg) setInvRevLedgerId(localLdg.id);
+      return;
+    }
+    if (cls === 'auto_gst_round') {
+      const p = dataset.ledgers.find((x) => x.id === partyLedgerId);
+      const isInter = Boolean(company.state && p?.state && p.state !== company.state);
+      setSupplyType(isInter ? 'Interstate' : 'Local');
+      const revLdg = dataset.ledgers.find((l) =>
+        isSalesSide
+          ? l.id === (isInter ? 'ldg_sales_inter' : 'ldg_sales_local')
+          : l.id === (isInter ? 'ldg_purchase_inter' : 'ldg_purchase_local')
+      );
+      if (revLdg) setInvRevLedgerId(revLdg.id);
+    }
+  };
+
   const computedInv = useMemo(() => {
     const defaultIsOut =
       voucherType === 'Sales' ||
       voucherType === 'Debit Note' ||
       voucherType === 'Delivery Note' ||
       voucherType === 'Sales Order' ||
-      voucherType === 'Material Out';
+      voucherType === 'Material Out' ||
+      voucherType === 'Rejections Out';
 
     const lines: InventoryLine[] = [];
     const warnings: string[] = [];
@@ -1382,6 +1454,69 @@ export function VoucherEntryScreen({
   const isFlatParticularsTable = isSingleEntryActive || isAccountingInvoiceActive;
   const isAsVoucherActive =
     mode === 'accounting' && INVOICE_CAPABLE.has(voucherType) && !isAccountingInvoiceActive;
+
+  const singleBankLedger = useMemo(
+    () =>
+      singleAccountId && isBankAccountLedger(singleAccountId)
+        ? dataset.ledgers.find((l) => l.id === singleAccountId)
+        : undefined,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [singleAccountId, dataset.ledgers, dataset.groups]
+  );
+
+  const singleNextCheque = useMemo(
+    () =>
+      singleBankLedger && (voucherType === 'Payment' || voucherType === 'Contra')
+        ? getNextAvailableChequeNo(singleBankLedger, dataset, editingVoucher?.id)
+        : null,
+    [singleBankLedger, voucherType, dataset, editingVoucher?.id]
+  );
+
+  const singleChequeLeafStatus = useMemo(
+    () =>
+      singleBankLedger && singleAccountRef.trim() && (voucherType === 'Payment' || voucherType === 'Contra')
+        ? getChequeNoStatus(singleBankLedger, singleAccountRef.trim(), dataset, editingVoucher?.id)
+        : null,
+    [singleBankLedger, singleAccountRef, voucherType, dataset, editingVoucher?.id]
+  );
+
+  const lastAutoSingleChequeRef = useRef<{ ledgerId: string; chequeNo: string } | null>(null);
+
+  useEffect(() => {
+    if (editingVoucher || !isSingleEntryActive || (voucherType !== 'Payment' && voucherType !== 'Contra')) {
+      return;
+    }
+    const isPristineLines =
+      singleLines.every((r) => !r.ledgerId && !toMinor(r.amount)) && !narration.trim();
+
+    if (!singleBankLedger) {
+      if (lastAutoSingleChequeRef.current && singleAccountRef === lastAutoSingleChequeRef.current.chequeNo) {
+        lastAutoSingleChequeRef.current = null;
+        setSingleAccountRef('');
+        if (isPristineLines) resetBaselineNextRenderRef.current = true;
+      }
+      return;
+    }
+
+    const nextNo = singleNextCheque?.chequeNo || '';
+    const wasAutoFilled =
+      Boolean(lastAutoSingleChequeRef.current) &&
+      singleAccountRef === lastAutoSingleChequeRef.current?.chequeNo;
+
+    if (!singleAccountRef.trim() || (wasAutoFilled && (lastAutoSingleChequeRef.current?.ledgerId !== singleBankLedger.id || singleAccountRef !== nextNo))) {
+      if (nextNo) {
+        lastAutoSingleChequeRef.current = { ledgerId: singleBankLedger.id, chequeNo: nextNo };
+        if (singleAccountRef !== nextNo) {
+          setSingleAccountRef(nextNo);
+          if (isPristineLines) resetBaselineNextRenderRef.current = true;
+        }
+      } else if (wasAutoFilled) {
+        lastAutoSingleChequeRef.current = null;
+        setSingleAccountRef('');
+        if (isPristineLines) resetBaselineNextRenderRef.current = true;
+      }
+    }
+  }, [editingVoucher, isSingleEntryActive, voucherType, singleBankLedger, singleNextCheque, singleAccountRef, singleLines, narration]);
 
   const getFirstVoucherFocusSelector = (): string => {
     if (isFlatParticularsTable) return '[data-vch-party="true"]';
@@ -1609,6 +1744,8 @@ export function VoucherEntryScreen({
     setShippingAddress('');
     setAdditionalCharges('0');
     setPriceLevel('');
+    setVoucherClass('');
+    lastAutoSingleChequeRef.current = null;
     setEntries(makeDefaultDoubleEntries(voucherType));
     setSingleAccountRef('');
     setSingleLines(makeDefaultSingleLines(voucherType));
@@ -4504,13 +4641,49 @@ export function VoucherEntryScreen({
                         : 'Ref No. :'}
                   </label>
                   {isSingleEntryActive ? (
-                    <input
-                      id="vch-ref-input"
-                      className="w-36 bg-transparent rounded-[3px] border border-transparent hover:border-[var(--sa-border)] px-2 py-0.5 text-[13px] font-mono text-[var(--sa-text)] outline-none"
-                      placeholder="Optional"
-                      value={singleAccountRef}
-                      onChange={(e) => setSingleAccountRef(e.target.value)}
-                    />
+                    <div className="inline-flex flex-wrap items-center gap-2">
+                      <input
+                        id="vch-ref-input"
+                        className="w-36 bg-transparent rounded-[3px] border border-transparent hover:border-[var(--sa-border)] px-2 py-0.5 text-[13px] font-mono text-[var(--sa-text)] outline-none"
+                        placeholder={singleNextCheque ? singleNextCheque.chequeNo : 'Optional'}
+                        value={singleAccountRef}
+                        onChange={(e) => setSingleAccountRef(e.target.value)}
+                      />
+                      {singleBankLedger && (voucherType === 'Payment' || voucherType === 'Contra') && (
+                        <>
+                          {singleNextCheque && singleAccountRef.trim() !== singleNextCheque.chequeNo && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                lastAutoSingleChequeRef.current = {
+                                  ledgerId: singleBankLedger.id,
+                                  chequeNo: singleNextCheque.chequeNo,
+                                };
+                                setSingleAccountRef(singleNextCheque.chequeNo);
+                              }}
+                              className="px-1.5 py-0.5 text-[11px] font-mono font-semibold rounded-[2px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface-alt)] text-[var(--sa-navy)] dark:text-[var(--sa-primary)] hover:opacity-85 cursor-pointer"
+                              title={`Pick next available cheque from ${singleNextCheque.bookName}`}
+                            >
+                              Auto: {singleNextCheque.chequeNo}
+                            </button>
+                          )}
+                          {singleChequeLeafStatus &&
+                          (singleChequeLeafStatus.status === 'issued' ||
+                            singleChequeLeafStatus.status === 'cancelled') ? (
+                            <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+                              Chq #{singleChequeLeafStatus.chequeNo} already{' '}
+                              {singleChequeLeafStatus.status === 'issued'
+                                ? `issued (${singleChequeLeafStatus.partyName || 'Voucher'})`
+                                : 'cancelled'}
+                            </span>
+                          ) : singleNextCheque ? (
+                            <span className="text-[11px] text-[var(--sa-muted)] font-mono">
+                              {singleNextCheque.bookName} · {singleNextCheque.remainingInBooks} left
+                            </span>
+                          ) : null}
+                        </>
+                      )}
+                    </div>
                   ) : (
                     <input
                       id="vch-ref-input"
@@ -4700,9 +4873,38 @@ export function VoucherEntryScreen({
                 )}
               </div>
 
-              {/* Compact Right-Side Invoice Options (Godown, Tax Type, Price Level) */}
+              {/* Compact Right-Side Invoice Options (Voucher Class, Godown, Tax Type, Price Level) */}
               {mode === 'inventory' && INVOICE_CAPABLE.has(voucherType) && (
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 lg:flex-col lg:items-end lg:gap-1.5 shrink-0 text-[12.5px]">
+                  {isFinancialInvoiceVch && (
+                    <div className="inline-flex items-center gap-2">
+                      <label className="text-[var(--sa-muted)] font-semibold" htmlFor="vch-class-select">
+                        Voucher Class :
+                      </label>
+                      <select
+                        id="vch-class-select"
+                        value={voucherClass}
+                        onChange={(e) =>
+                          applyVoucherClass(
+                            e.target.value as
+                              | ''
+                              | 'auto_gst_round'
+                              | 'cash_pos'
+                              | 'interstate_igst'
+                              | 'exempt'
+                          )
+                        }
+                        className="bg-transparent rounded-[3px] border border-transparent hover:border-[var(--sa-border)] px-1.5 py-0.5 font-medium text-[var(--sa-text)] cursor-pointer outline-none max-w-[165px]"
+                        title="Tally-style Voucher Class preset for auto GST, Cash POS & Round-Off"
+                      >
+                        <option value="">Default (Manual)</option>
+                        <option value="auto_gst_round">Auto GST + Round-Off</option>
+                        <option value="cash_pos">Cash POS + Round-Off</option>
+                        <option value="interstate_igst">Interstate IGST + R/O</option>
+                        <option value="exempt">Tax-Exempt</option>
+                      </select>
+                    </div>
+                  )}
                   {!NON_ACCOUNTING_VCH.has(voucherType) && !isInternalStockVch && (
                     <div className="inline-flex items-center gap-2">
                       <label className="text-[var(--sa-muted)] font-semibold">Tax :</label>
@@ -4805,7 +5007,7 @@ export function VoucherEntryScreen({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span>
                         {isOrderVoucher && `${voucherType}: Pending order only — does not affect stock or ledger balances until invoiced.`}
-                        {isChallanVoucher && `${voucherType}: Updates stock ${voucherType === 'Delivery Note' ? 'outward' : 'inward'} without posting ledger accounts.`}
+                        {isChallanVoucher && `${voucherType}: Updates stock ${voucherType === 'Delivery Note' || voucherType === 'Material Out' || voucherType === 'Rejections Out' ? 'outward' : 'inward'} without posting ledger accounts.`}
                         {isStockJournal && 'Stock Journal: Mark each row as OUT (source) or IN (destination), or manufacture automatically from a BOM recipe.'}
                         {isPhysicalStock && 'Physical Stock: Enter counted quantity — variance adjusts closing stock automatically.'}
                       </span>
@@ -5854,11 +6056,23 @@ export function VoucherEntryScreen({
                           <AutocompleteSelect
                             compact
                             value={row.ledgerId}
-                            onChange={(val) =>
+                            onChange={(val) => {
+                              let autoChq = row.chequeNo;
+                              if (
+                                !editingVoucher &&
+                                (voucherType === 'Payment' || voucherType === 'Contra') &&
+                                row.drCr === 'Cr' &&
+                                isBankAccountLedger(val) &&
+                                !row.chequeNo.trim()
+                              ) {
+                                const bLdg = dataset.ledgers.find((l) => l.id === val);
+                                const next = getNextAvailableChequeNo(bLdg, dataset);
+                                if (next) autoChq = next.chequeNo;
+                              }
                               setEntries((prev) =>
-                                prev.map((r, i) => (i === idx ? { ...r, ledgerId: val } : r))
-                              )
-                            }
+                                prev.map((r, i) => (i === idx ? { ...r, ledgerId: val, chequeNo: autoChq } : r))
+                              );
+                            }}
                             options={allLedgerOptions}
                             placeholder="Type ledger account…"
                             headerLeft="Account"
@@ -5880,6 +6094,20 @@ export function VoucherEntryScreen({
                           {row.ledgerId && (() => {
                             const pBills = pendingBillsByLedger.get(row.ledgerId) || [];
                             const hasAgst = row.billRefType === 'Agst Ref' && row.billRefName;
+                            const isBankCrRow =
+                              (voucherType === 'Payment' || voucherType === 'Contra') &&
+                              row.drCr === 'Cr' &&
+                              isBankAccountLedger(row.ledgerId);
+                            const rowBankLdg = isBankCrRow
+                              ? dataset.ledgers.find((l) => l.id === row.ledgerId)
+                              : undefined;
+                            const rowNextChq = rowBankLdg
+                              ? getNextAvailableChequeNo(rowBankLdg, dataset, editingVoucher?.id)
+                              : null;
+                            const rowChqStatus =
+                              rowBankLdg && row.chequeNo.trim()
+                                ? getChequeNoStatus(rowBankLdg, row.chequeNo.trim(), dataset, editingVoucher?.id)
+                                : null;
                             return (
                               <div className="px-2 pb-0.5 flex flex-wrap items-center gap-2 text-[11px] text-[var(--sa-muted)] font-mono tabular-nums">
                                 <span>Bal: {formatSignedBalance(row.ledgerId)}</span>
@@ -5899,6 +6127,47 @@ export function VoucherEntryScreen({
                                       ? `Agst: ${row.billRefName}`
                                       : `${pBills.length} bill${pBills.length === 1 ? '' : 's'} pending · Settle`}
                                   </button>
+                                )}
+                                {isBankCrRow && (
+                                  <span className="inline-flex items-center gap-1 font-sans">
+                                    <span>Chq #:</span>
+                                    <input
+                                      value={row.chequeNo}
+                                      onChange={(e) =>
+                                        setEntries((prev) =>
+                                          prev.map((r, i) =>
+                                            i === idx ? { ...r, chequeNo: e.target.value } : r
+                                          )
+                                        )
+                                      }
+                                      placeholder={rowNextChq?.chequeNo || 'Cheque #'}
+                                      className="w-24 px-1.5 py-0.5 rounded-[2px] border border-[var(--sa-border)] bg-[var(--sa-surface)] font-mono text-[11px] text-[var(--sa-text)]"
+                                    />
+                                    {rowNextChq && row.chequeNo.trim() !== rowNextChq.chequeNo && (
+                                      <button
+                                        type="button"
+                                        tabIndex={-1}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setEntries((prev) =>
+                                            prev.map((r, i) =>
+                                              i === idx ? { ...r, chequeNo: rowNextChq.chequeNo } : r
+                                            )
+                                          );
+                                        }}
+                                        className="px-1.5 py-0.5 rounded-[2px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface-alt)] text-[10.5px] font-mono font-semibold text-[var(--sa-navy)] dark:text-[var(--sa-primary)] cursor-pointer"
+                                      >
+                                        Auto {rowNextChq.chequeNo}
+                                      </button>
+                                    )}
+                                    {rowChqStatus &&
+                                      (rowChqStatus.status === 'issued' ||
+                                        rowChqStatus.status === 'cancelled') && (
+                                        <span className="text-[10.5px] font-semibold text-amber-700 dark:text-amber-400">
+                                          Already {rowChqStatus.status}
+                                        </span>
+                                      )}
+                                  </span>
                                 )}
                               </div>
                             );

@@ -36,6 +36,8 @@ export const VOUCHER_TYPES_META: {
   { kind: 'Physical Stock', shortKey: 'F10', abbr: 'PhSt', prefix: 'PHS-', colorClass: 'bg-[#e3e9ee]', category: 'inventory' },
   { kind: 'Material In', shortKey: 'F10', abbr: 'MatIn', prefix: 'MIN-', colorClass: 'bg-[#dfe9f0]', category: 'inventory' },
   { kind: 'Material Out', shortKey: 'F10', abbr: 'MatOut', prefix: 'MOT-', colorClass: 'bg-[#f0e4df]', category: 'inventory' },
+  { kind: 'Rejections In', shortKey: 'F10', abbr: 'RejIn', prefix: 'RJN-', colorClass: 'bg-[#e2e8f0]', category: 'inventory' },
+  { kind: 'Rejections Out', shortKey: 'F10', abbr: 'RejOut', prefix: 'RJO-', colorClass: 'bg-[#f5e6e8]', category: 'inventory' },
   { kind: 'Sales Order', shortKey: 'F10', abbr: 'S/Ord', prefix: 'SO-', colorClass: 'bg-[#d9ece7]', category: 'order' },
   { kind: 'Purchase Order', shortKey: 'F10', abbr: 'P/Ord', prefix: 'PO-', colorClass: 'bg-[#f0e6d5]', category: 'order' },
   { kind: 'Payroll', shortKey: 'F10', abbr: 'Pyrl', prefix: 'PRL-', colorClass: 'bg-[#e4e8f5]', category: 'payroll' },

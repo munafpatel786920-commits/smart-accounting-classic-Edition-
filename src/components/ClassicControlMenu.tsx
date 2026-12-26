@@ -108,10 +108,11 @@ const CONTROL_MENU_TREE: MenuNode[] = [
     label: 'Banking',
     hotkey: 'k',
     section: 'Transactions',
-    subtitle: 'Auto BRS, Cheque Print, Deposit Slip, Payment Advice, PDC',
+    subtitle: 'Auto BRS, Cheque Register, Cheque Print, Deposit Slip, PDC',
     children: [
       { id: 'bk_brs', label: 'Bank Reconciliation (Auto BRS)', hotkey: 'r', shortcut: 'Ctrl+B', section: 'Reconciliation', keywords: 'brs reconcile auto statement csv excel import', run: (cb) => cb.onNavigate('bank_reconciliation') },
-      { id: 'bk_chq', label: 'Cheque, Deposit Slip & Advice', hotkey: 'p', section: 'Cheques & Print', keywords: 'cheque print deposit slip payment advice pdc post dated hdfc sbi icici axis', run: (cb) => cb.onNavigate('banking_cheques') },
+      { id: 'bk_chq_reg', label: 'Cheque Register & Cheque Books', hotkey: 'g', section: 'Cheques & Print', keywords: 'cheque register book range series available issued cancelled leaf', run: (cb) => cb.onNavigate('banking_cheques', { reportTab: 'cheque_register' }) },
+      { id: 'bk_chq', label: 'Cheque Print, Deposit Slip & Advice', hotkey: 'p', section: 'Cheques & Print', keywords: 'cheque print deposit slip payment advice pdc post dated hdfc sbi icici axis', run: (cb) => cb.onNavigate('banking_cheques') },
       { id: 'bk_bank', label: 'Bank Book', hotkey: 'b', section: 'Books & Registers', run: (cb) => cb.onNavigate('report_cash_bank', { reportTab: 'bank' }) },
       { id: 'bk_cash', label: 'Cash Book', hotkey: 'c', section: 'Books & Registers', run: (cb) => cb.onNavigate('report_cash_bank', { reportTab: 'cash' }) },
     ],
@@ -296,6 +297,8 @@ const EXTRA_SEARCH_LEAVES: MenuLeaf[] = [
   { id: 'v_rcptn', label: 'Receipt Note (GRN)', hotkey: 'g', section: 'Vouchers', keywords: 'grn goods receipt', run: (cb) => cb.onOpenVoucher('Receipt Note') },
   { id: 'v_matout', label: 'Material Out', hotkey: 'm', section: 'Vouchers', keywords: 'job work', run: (cb) => cb.onOpenVoucher('Material Out') },
   { id: 'v_matin', label: 'Material In', hotkey: 'i', section: 'Vouchers', keywords: 'job work', run: (cb) => cb.onOpenVoucher('Material In') },
+  { id: 'v_rejin', label: 'Rejections In', hotkey: 'j', section: 'Vouchers', keywords: 'rejection customer return inward challan', run: (cb) => cb.onOpenVoucher('Rejections In') },
+  { id: 'v_rejout', label: 'Rejections Out', hotkey: 'k', section: 'Vouchers', keywords: 'rejection supplier return outward challan', run: (cb) => cb.onOpenVoucher('Rejections Out') },
   { id: 'v_other', label: 'Other Voucher Options...', hotkey: 'x', shortcut: 'F10', section: 'Vouchers', keywords: 'more types', run: (cb) => cb.onOpenOtherVouchers() },
 ];
 

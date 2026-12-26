@@ -18,6 +18,8 @@ const NON_ACCOUNTING_TYPES = new Set<VoucherKind>([
   'Stock Journal',
   'Material In',
   'Material Out',
+  'Rejections In',
+  'Rejections Out',
   'Memorandum',
   'Optional',
 ]);

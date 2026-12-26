@@ -87,8 +87,8 @@ export function AdvancedInventoryScreen({
       layersByItem.set(item.id, opening);
     }
 
-    const inwardTypes = new Set(['Purchase', 'Credit Note', 'Receipt Note', 'Material In']);
-    const outwardTypes = new Set(['Sales', 'Debit Note', 'Delivery Note', 'Material Out']);
+    const inwardTypes = new Set(['Purchase', 'Credit Note', 'Receipt Note', 'Material In', 'Rejections In']);
+    const outwardTypes = new Set(['Sales', 'Debit Note', 'Delivery Note', 'Material Out', 'Rejections Out']);
 
     for (const v of activeVouchers) {
       if (!v.inventoryLines?.length) continue;
@@ -468,7 +468,7 @@ export function AdvancedInventoryScreen({
 
     for (const v of activeVouchers) {
       if (v.date < pFrom || !v.inventoryLines?.length) continue;
-      if (!['Stock Journal', 'Material Out', 'Material In'].includes(v.voucherType)) continue;
+      if (!['Stock Journal', 'Material Out', 'Material In', 'Rejections In', 'Rejections Out'].includes(v.voucherType)) continue;
 
       const outs = v.inventoryLines.filter((l) => l.direction === 'out');
       const ins = v.inventoryLines.filter((l) => l.direction === 'in');
@@ -509,7 +509,7 @@ export function AdvancedInventoryScreen({
       } else {
         for (const l of v.inventoryLines) {
           const val = Math.round(l.quantity * l.ratePaise);
-          const isOut = l.direction === 'out' || v.voucherType === 'Material Out';
+          const isOut = l.direction === 'out' || v.voucherType === 'Material Out' || v.voucherType === 'Rejections Out';
           const row = {
             voucher: v,
             date: v.date,

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Ban,
+  BookOpen,
   CalendarClock,
   CheckCircle2,
   FileSpreadsheet,
@@ -14,28 +16,38 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { Company, CompanyDataset, Voucher } from '../types/accounting';
+import type { ChequeBookRange, Company, CompanyDataset, Ledger, Voucher } from '../types/accounting';
 import { exportRowsToExcel, printElementHtml } from '../utils/exportUtils';
 import { buildMailtoUrl, buildWhatsAppUrl } from '../utils/partyCashflow';
 import {
+  buildChequeRegister,
   CHEQUE_PRESETS,
   dateToDigitsDDMMYYYY,
   extractPdcRows,
   getBankLedgers,
   loadChequeTemplate,
+  normalizeChequeMatchKey,
   printChequeLeaf,
   saveChequeTemplate,
   splitAmountWordsTwoLines,
+  validateChequeBookRange,
+  type ChequeLeafStatus,
+  type ChequeRegisterLeafRow,
   type ChequeTemplate,
   type PdcRow,
 } from '../utils/chequeLayouts';
-import { formatDateDisplay, formatMoney, numberToWordsINR, toMinor } from '../utils/money';
+import { formatDateDisplay, formatMoney, makeSafeId, numberToWordsINR, toMinor } from '../utils/money';
+
+type BankingTabId = 'cheque_print' | 'cheque_register' | 'pdc_register' | 'deposit_slip' | 'payment_advice';
 
 interface BankingToolsScreenProps {
   company: Company;
   dataset: CompanyDataset;
+  initialTab?: BankingTabId;
   onSaveVoucher: (voucher: Voucher) => Promise<void>;
+  onSaveLedger?: (ledger: Ledger) => Promise<void>;
   onOpenVoucher: (v: Voucher) => void;
+  onCreatePaymentVoucher?: (bankLedgerId: string) => void;
   onNotify: (msg: string) => void;
   onBack: () => void;
 }
@@ -43,15 +55,22 @@ interface BankingToolsScreenProps {
 export function BankingToolsScreen({
   company,
   dataset,
+  initialTab = 'cheque_print',
   onSaveVoucher,
+  onSaveLedger,
   onOpenVoucher,
+  onCreatePaymentVoucher,
   onNotify,
   onBack,
 }: BankingToolsScreenProps) {
   const todayIso = new Date().toISOString().slice(0, 10);
-  const [tab, setTab] = useState<'cheque_print' | 'pdc_register' | 'deposit_slip' | 'payment_advice'>('cheque_print');
+  const [tab, setTab] = useState<BankingTabId>(initialTab);
   const depositSlipRef = useRef<HTMLDivElement>(null);
   const adviceRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (initialTab) setTab(initialTab);
+  }, [initialTab]);
 
   // Deposit Slip state
   const [slipDate, setSlipDate] = useState(todayIso);
@@ -108,9 +127,48 @@ export function BankingToolsScreen({
   const [newPdcAmount, setNewPdcAmount] = useState('');
   const [newPdcNote, setNewPdcNote] = useState('');
 
+  // Cheque Register State
+  const [regStatusFilter, setRegStatusFilter] = useState<'all' | ChequeLeafStatus>('all');
+  const [regBookFilter, setRegBookFilter] = useState<string>('all');
+  const [regSearch, setRegSearch] = useState('');
+  const [showAddBookForm, setShowAddBookForm] = useState(false);
+  const [newBookName, setNewBookName] = useState('');
+  const [newBookFrom, setNewBookFrom] = useState('');
+  const [newBookTo, setNewBookTo] = useState('');
+  const [newBookDate, setNewBookDate] = useState(todayIso);
+  const [savingBook, setSavingBook] = useState(false);
+  const [cancelLeafTarget, setCancelLeafTarget] = useState<ChequeRegisterLeafRow | null>(null);
+  const [cancelLeafReason, setCancelLeafReason] = useState('Spoilt / Damaged Leaf');
+
   useEffect(() => {
     setTemplate(loadChequeTemplate(company.id, selectedBankId || 'default'));
+    setRegBookFilter('all');
   }, [company.id, selectedBankId]);
+
+  const activeBankLedger = useMemo(
+    () => bankLedgers.find((b) => b.id === selectedBankId) || bankLedgers[0],
+    [bankLedgers, selectedBankId]
+  );
+
+  const chequeRegister = useMemo(
+    () => buildChequeRegister(activeBankLedger, dataset),
+    [activeBankLedger, dataset]
+  );
+
+  const filteredRegisterRows = useMemo(() => {
+    const q = regSearch.trim().toLowerCase();
+    return chequeRegister.rows.filter((r) => {
+      if (regBookFilter !== 'all' && r.bookId !== regBookFilter) return false;
+      if (regStatusFilter !== 'all' && r.status !== regStatusFilter) return false;
+      if (!q) return true;
+      return (
+        r.chequeNo.toLowerCase().includes(q) ||
+        (r.partyName || '').toLowerCase().includes(q) ||
+        (r.voucher?.voucherNo || '').toLowerCase().includes(q) ||
+        (r.cancelReason || '').toLowerCase().includes(q)
+      );
+    });
+  }, [chequeRegister.rows, regBookFilter, regStatusFilter, regSearch]);
 
   const paymentVouchers = useMemo(
     () =>
@@ -347,6 +405,134 @@ export function BankingToolsScreen({
     }));
   };
 
+  const persistUpdatedBankBooks = async (nextBooks: ChequeBookRange[], msg: string) => {
+    if (!activeBankLedger || !onSaveLedger) {
+      onNotify('Saving cheque books requires ledger write access.');
+      return;
+    }
+    setSavingBook(true);
+    try {
+      await onSaveLedger({
+        ...activeBankLedger,
+        chequeBooks: nextBooks,
+      });
+      onNotify(msg);
+    } catch (e) {
+      onNotify(e instanceof Error ? e.message : 'Failed to update cheque book.');
+    } finally {
+      setSavingBook(false);
+    }
+  };
+
+  const handleAddChequeBook = async () => {
+    if (!activeBankLedger) return;
+    const existing = activeBankLedger.chequeBooks || [];
+    const check = validateChequeBookRange(newBookFrom, newBookTo, existing);
+    if (check.ok === false) {
+      onNotify(check.error);
+      return;
+    }
+    const book: ChequeBookRange = {
+      id: makeSafeId('chqb'),
+      bookName: newBookName.trim() || `Book ${existing.length + 1}`,
+      fromNumber: check.fromNumber,
+      toNumber: check.toNumber,
+      receivedDate: newBookDate || undefined,
+      active: true,
+      cancelledCheques: [],
+    };
+    await persistUpdatedBankBooks(
+      [...existing, book],
+      `Added cheque book ${book.fromNumber}–${book.toNumber} (${check.count} leaves) to ${activeBankLedger.name}.`
+    );
+    setNewBookName('');
+    setNewBookFrom('');
+    setNewBookTo('');
+    setShowAddBookForm(false);
+  };
+
+  const handleToggleBookActive = async (bookId: string, active: boolean) => {
+    if (!activeBankLedger) return;
+    const next = (activeBankLedger.chequeBooks || []).map((b) =>
+      b.id === bookId ? { ...b, active } : b
+    );
+    await persistUpdatedBankBooks(next, `Cheque book ${active ? 'activated' : 'marked inactive'}.`);
+  };
+
+  const handleDeleteBook = async (bookId: string) => {
+    if (!activeBankLedger) return;
+    const hasIssued = chequeRegister.rows.some((r) => r.bookId === bookId && r.status === 'issued');
+    if (hasIssued) {
+      onNotify('Cannot remove a cheque book that already has Issued cheque vouchers.');
+      return;
+    }
+    const next = (activeBankLedger.chequeBooks || []).filter((b) => b.id !== bookId);
+    await persistUpdatedBankBooks(next, 'Removed unused cheque book range.');
+  };
+
+  const handleConfirmCancelLeaf = async () => {
+    if (!activeBankLedger || !cancelLeafTarget) return;
+    const targetKey = normalizeChequeMatchKey(cancelLeafTarget.chequeNo);
+    const next = (activeBankLedger.chequeBooks || []).map((b) => {
+      if (b.id !== cancelLeafTarget.bookId) return b;
+      const existingCancelled = (b.cancelledCheques || []).filter(
+        (c) => normalizeChequeMatchKey(c.chequeNo) !== targetKey
+      );
+      return {
+        ...b,
+        cancelledCheques: [
+          ...existingCancelled,
+          {
+            chequeNo: cancelLeafTarget.chequeNo,
+            reason: cancelLeafReason.trim() || 'Cancelled leaf',
+            date: todayIso,
+          },
+        ],
+      };
+    });
+    await persistUpdatedBankBooks(
+      next,
+      `Cheque #${cancelLeafTarget.chequeNo} marked as Cancelled.`
+    );
+    setCancelLeafTarget(null);
+    setCancelLeafReason('Spoilt / Damaged Leaf');
+  };
+
+  const handleRestoreCancelledLeaf = async (row: ChequeRegisterLeafRow) => {
+    if (!activeBankLedger) return;
+    const targetKey = normalizeChequeMatchKey(row.chequeNo);
+    const next = (activeBankLedger.chequeBooks || []).map((b) => {
+      if (b.id !== row.bookId) return b;
+      return {
+        ...b,
+        cancelledCheques: (b.cancelledCheques || []).filter(
+          (c) => normalizeChequeMatchKey(c.chequeNo) !== targetKey
+        ),
+      };
+    });
+    await persistUpdatedBankBooks(
+      next,
+      `Cheque #${row.chequeNo} restored to Available.`
+    );
+  };
+
+  const handleExportChequeRegister = () => {
+    const out = filteredRegisterRows.map((r) => ({
+      Bank: activeBankLedger?.name || '',
+      ChequeBook: r.bookName,
+      Range: r.bookRangeLabel,
+      ChequeNo: r.chequeNo,
+      Status: r.status.toUpperCase(),
+      Date: r.date || '',
+      Party: r.partyName || '',
+      VoucherNo: r.voucher?.voucherNo || '',
+      Amount: r.amountPaise ? Number((r.amountPaise / 100).toFixed(2)) : '',
+      Remarks: r.cancelReason || '',
+    }));
+    exportRowsToExcel(out, 'Cheque_Register', `Cheque_Register_${activeBankLedger?.name || 'Bank'}_${todayIso}`);
+    onNotify('Exported Cheque Register to Excel.');
+  };
+
   return (
     <div className="p-3 sm:p-4 space-y-3 w-full">
       {/* Header */}
@@ -357,18 +543,18 @@ export function BankingToolsScreen({
           </button>
           <div>
             <h1 className="font-display text-[17px] font-bold text-[var(--sa-text)]">
-              Cheque Printing &amp; Post-Dated Cheques (PDC)
+              Banking Instruments, Cheque Books &amp; PDC
             </h1>
             <p className="text-[12px] text-[var(--sa-muted)]">
-              CTS-2010 bank cheque leaf printing with mm calibration &amp; future-dated PDC tracking/regularization
+              Cheque printing, cheque book range tracking, Cheque Register (Available / Issued / Cancelled) &amp; PDCs
             </p>
           </div>
         </div>
-        <div className="inline-flex border border-[var(--sa-border-strong)] rounded-[2px] bg-[var(--sa-surface-alt)] p-0.5">
+        <div className="inline-flex flex-wrap border border-[var(--sa-border-strong)] rounded-[2px] bg-[var(--sa-surface-alt)] p-0.5">
           <button
             type="button"
             onClick={() => setTab('cheque_print')}
-            className={`px-3 py-1 text-[12.5px] font-semibold rounded-[2px] cursor-pointer ${
+            className={`px-3 py-1 text-[12.5px] font-semibold rounded-[2px] whitespace-nowrap shrink-0 cursor-pointer ${
               tab === 'cheque_print'
                 ? 'bg-[var(--sa-navy)] text-white'
                 : 'text-[var(--sa-muted)] hover:text-[var(--sa-text)]'
@@ -378,8 +564,19 @@ export function BankingToolsScreen({
           </button>
           <button
             type="button"
+            onClick={() => setTab('cheque_register')}
+            className={`px-3 py-1 text-[12.5px] font-semibold rounded-[2px] whitespace-nowrap shrink-0 cursor-pointer ${
+              tab === 'cheque_register'
+                ? 'bg-[var(--sa-navy)] text-white'
+                : 'text-[var(--sa-muted)] hover:text-[var(--sa-text)]'
+            }`}
+          >
+            Cheque Register ({chequeRegister.totalLeaves > 0 ? `${chequeRegister.availableCount} avail` : 'Setup'})
+          </button>
+          <button
+            type="button"
             onClick={() => setTab('pdc_register')}
-            className={`px-3 py-1 text-[12.5px] font-semibold rounded-[2px] cursor-pointer ${
+            className={`px-3 py-1 text-[12.5px] font-semibold rounded-[2px] whitespace-nowrap shrink-0 cursor-pointer ${
               tab === 'pdc_register'
                 ? 'bg-[var(--sa-navy)] text-white'
                 : 'text-[var(--sa-muted)] hover:text-[var(--sa-text)]'
@@ -390,7 +587,7 @@ export function BankingToolsScreen({
           <button
             type="button"
             onClick={() => setTab('deposit_slip')}
-            className={`px-3 py-1 text-[12.5px] font-semibold rounded-[2px] cursor-pointer ${
+            className={`px-3 py-1 text-[12.5px] font-semibold rounded-[2px] whitespace-nowrap shrink-0 cursor-pointer ${
               tab === 'deposit_slip'
                 ? 'bg-[var(--sa-navy)] text-white'
                 : 'text-[var(--sa-muted)] hover:text-[var(--sa-text)]'
@@ -401,7 +598,7 @@ export function BankingToolsScreen({
           <button
             type="button"
             onClick={() => setTab('payment_advice')}
-            className={`px-3 py-1 text-[12.5px] font-semibold rounded-[2px] cursor-pointer ${
+            className={`px-3 py-1 text-[12.5px] font-semibold rounded-[2px] whitespace-nowrap shrink-0 cursor-pointer ${
               tab === 'payment_advice'
                 ? 'bg-[var(--sa-navy)] text-white'
                 : 'text-[var(--sa-muted)] hover:text-[var(--sa-text)]'
@@ -411,6 +608,470 @@ export function BankingToolsScreen({
           </button>
         </div>
       </div>
+
+      {/* TAB: CHEQUE REGISTER & CHEQUE BOOKS */}
+      {tab === 'cheque_register' && (
+        <div className="space-y-3">
+          {bankLedgers.length === 0 ? (
+            <div className="sa-card p-8 text-center space-y-2">
+              <div className="text-[14px] font-semibold text-[var(--sa-text)]">
+                No Bank Account Ledger Found
+              </div>
+              <p className="text-[12.5px] text-[var(--sa-muted)]">
+                Create a Bank ledger under <strong>Bank Accounts</strong> in Masters first to configure cheque book series and track leaves.
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* Bank Selector & Cheque Book Controls */}
+              <div className="sa-card p-3 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="text-[12px] font-semibold text-[var(--sa-text-secondary)]">
+                      Bank Ledger:
+                    </label>
+                    <select
+                      className="sa-input min-w-[220px] font-semibold"
+                      value={activeBankLedger?.id || ''}
+                      onChange={(e) => setSelectedBankId(e.target.value)}
+                    >
+                      {bankLedgers.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.name}
+                          {b.chequeBooks?.length ? ` (${b.chequeBooks.length} book${b.chequeBooks.length === 1 ? '' : 's'})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {chequeRegister.nextAvailable && onCreatePaymentVoucher && activeBankLedger && (
+                      <button
+                        type="button"
+                        onClick={() => onCreatePaymentVoucher(activeBankLedger.id)}
+                        className="sa-btn"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Issue Payment (#{chequeRegister.nextAvailable.chequeNo})</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setShowAddBookForm((v) => !v)}
+                      className="sa-btn-primary"
+                    >
+                      <BookOpen className="w-3.5 h-3.5" />
+                      <span>{showAddBookForm ? 'Close Range Form' : 'Add Cheque Book Range'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Add Cheque Book Range Form */}
+                {showAddBookForm && (
+                  <div className="pt-2.5 border-t border-[var(--sa-border)] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1.2fr_1fr_1fr_150px_auto] gap-2 items-end">
+                    <label className="space-y-1">
+                      <span className="sa-form-label">Book Name / Label</span>
+                      <input
+                        className="sa-input w-full"
+                        placeholder="e.g. HDFC Main Book #1"
+                        value={newBookName}
+                        onChange={(e) => setNewBookName(e.target.value)}
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="sa-form-label">From Cheque No. *</span>
+                      <input
+                        className="sa-input w-full font-mono"
+                        placeholder="e.g. 000101"
+                        value={newBookFrom}
+                        onChange={(e) => setNewBookFrom(e.target.value.replace(/\D/g, ''))}
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="sa-form-label">To Cheque No. *</span>
+                      <input
+                        className="sa-input w-full font-mono"
+                        placeholder="e.g. 000200"
+                        value={newBookTo}
+                        onChange={(e) => setNewBookTo(e.target.value.replace(/\D/g, ''))}
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="sa-form-label">Received Date</span>
+                      <input
+                        type="date"
+                        className="sa-input w-full font-mono"
+                        value={newBookDate}
+                        onChange={(e) => setNewBookDate(e.target.value)}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      disabled={savingBook}
+                      onClick={() => void handleAddChequeBook()}
+                      className="sa-btn-primary whitespace-nowrap shrink-0"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      <span>{savingBook ? 'Saving...' : 'Save Range'}</span>
+                    </button>
+                  </div>
+                )}
+
+                {/* Existing Cheque Books Summary Strip */}
+                {(activeBankLedger?.chequeBooks?.length || 0) > 0 && (
+                  <div className="pt-2 border-t border-[var(--sa-border)] flex flex-wrap gap-2">
+                    {(activeBankLedger?.chequeBooks || []).map((bk) => {
+                      const bkRows = chequeRegister.rows.filter((r) => r.bookId === bk.id);
+                      const avail = bkRows.filter((r) => r.status === 'available').length;
+                      const iss = bkRows.filter((r) => r.status === 'issued').length;
+                      const canc = bkRows.filter((r) => r.status === 'cancelled').length;
+                      return (
+                        <div
+                          key={bk.id}
+                          className="flex items-center gap-3 px-2.5 py-1.5 rounded-[3px] border border-[var(--sa-border)] bg-[var(--sa-surface-alt)] text-[12px]"
+                        >
+                          <div>
+                            <div className="font-semibold text-[var(--sa-text)]">
+                              {bk.bookName || 'Cheque Book'}{' '}
+                              <span className="font-mono text-[var(--sa-navy)] dark:text-[var(--sa-primary)]">
+                                ({bk.fromNumber}–{bk.toNumber})
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-[var(--sa-muted)] font-mono tabular-nums">
+                              {avail} avail · {iss} issued · {canc} cancelled
+                            </div>
+                          </div>
+                          <label className="inline-flex items-center gap-1 text-[11px] cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={bk.active !== false}
+                              onChange={(e) => void handleToggleBookActive(bk.id, e.target.checked)}
+                              className="accent-[var(--sa-navy)]"
+                            />
+                            <span>Active</span>
+                          </label>
+                          {iss === 0 && (
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteBook(bk.id)}
+                              className="p-1 text-[var(--sa-muted)] hover:text-[var(--sa-danger)] cursor-pointer"
+                              title="Remove unused cheque book"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* KPI Strip */}
+              <div className="grid grid-cols-2 md:grid-cols-5 gap-2.5">
+                <div className="sa-card px-3 py-2">
+                  <div className="text-[11px] uppercase tracking-wider text-[var(--sa-muted)] font-semibold">
+                    Total Leaves
+                  </div>
+                  <div className="text-[18px] font-mono font-bold text-[var(--sa-text)] tabular-nums">
+                    {chequeRegister.totalLeaves}
+                  </div>
+                </div>
+                <div className="sa-card px-3 py-2">
+                  <div className="text-[11px] uppercase tracking-wider text-[var(--sa-muted)] font-semibold">
+                    Available
+                  </div>
+                  <div className="text-[18px] font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                    {chequeRegister.availableCount}
+                  </div>
+                </div>
+                <div className="sa-card px-3 py-2">
+                  <div className="text-[11px] uppercase tracking-wider text-[var(--sa-muted)] font-semibold">
+                    Issued
+                  </div>
+                  <div className="text-[18px] font-mono font-bold text-[var(--sa-navy)] dark:text-[var(--sa-primary)] tabular-nums">
+                    {chequeRegister.issuedCount}
+                  </div>
+                </div>
+                <div className="sa-card px-3 py-2">
+                  <div className="text-[11px] uppercase tracking-wider text-[var(--sa-muted)] font-semibold">
+                    Cancelled
+                  </div>
+                  <div className="text-[18px] font-mono font-bold text-[var(--sa-danger)] tabular-nums">
+                    {chequeRegister.cancelledCount}
+                  </div>
+                </div>
+                <div className="sa-card px-3 py-2">
+                  <div className="text-[11px] uppercase tracking-wider text-[var(--sa-muted)] font-semibold">
+                    Next Auto Cheque #
+                  </div>
+                  <div className="text-[18px] font-mono font-bold text-[var(--sa-accent-text)] tabular-nums">
+                    {chequeRegister.nextAvailable?.chequeNo || '—'}
+                  </div>
+                </div>
+              </div>
+
+              {/* Filter Bar */}
+              <div className="sa-card p-2.5 flex flex-wrap items-center gap-2">
+                <div className="relative flex-1 min-w-[200px]">
+                  <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--sa-muted)]" />
+                  <input
+                    className="sa-input w-full pl-8"
+                    placeholder="Search cheque #, party, voucher #, or reason..."
+                    value={regSearch}
+                    onChange={(e) => setRegSearch(e.target.value)}
+                  />
+                </div>
+                {(activeBankLedger?.chequeBooks?.length || 0) > 1 && (
+                  <select
+                    className="sa-input"
+                    value={regBookFilter}
+                    onChange={(e) => setRegBookFilter(e.target.value)}
+                  >
+                    <option value="all">All Cheque Books</option>
+                    {(activeBankLedger?.chequeBooks || []).map((bk) => (
+                      <option key={bk.id} value={bk.id}>
+                        {bk.bookName || 'Book'} ({bk.fromNumber}–{bk.toNumber})
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <div className="inline-flex border border-[var(--sa-border-strong)] rounded-[2px] bg-[var(--sa-surface-alt)] p-0.5">
+                  {(
+                    [
+                      ['all', 'All'],
+                      ['available', 'Available'],
+                      ['issued', 'Issued'],
+                      ['cancelled', 'Cancelled'],
+                    ] as const
+                  ).map(([st, lbl]) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => setRegStatusFilter(st)}
+                      className={`px-2.5 py-1 text-[12px] font-semibold rounded-[2px] whitespace-nowrap shrink-0 cursor-pointer ${
+                        regStatusFilter === st
+                          ? 'bg-[var(--sa-navy)] text-white'
+                          : 'text-[var(--sa-muted)] hover:text-[var(--sa-text)]'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  disabled={filteredRegisterRows.length === 0}
+                  onClick={handleExportChequeRegister}
+                  className="sa-btn"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  <span>Excel</span>
+                </button>
+              </div>
+
+              {/* Register Table */}
+              <div className="sa-card overflow-x-auto">
+                <table className="w-full border-collapse text-[13px]">
+                  <thead>
+                    <tr className="bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border-strong)] text-[var(--sa-text-secondary)]">
+                      <th className="px-3 py-2 text-left">Cheque No.</th>
+                      <th className="px-3 py-2 text-left">Cheque Book</th>
+                      <th className="px-3 py-2 text-left">Status</th>
+                      <th className="px-3 py-2 text-left">Date</th>
+                      <th className="px-3 py-2 text-left">Party / Voucher</th>
+                      <th className="px-3 py-2 text-right">Amount</th>
+                      <th className="px-3 py-2 text-left">Reason / Notes</th>
+                      <th className="px-3 py-2 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--sa-border)]">
+                    {chequeRegister.totalLeaves === 0 ? (
+                      <tr>
+                        <td colSpan={8} className="px-4 py-8 text-center space-y-2">
+                          <div className="text-[var(--sa-muted)]">
+                            No cheque book series configured for <strong>{activeBankLedger?.name}</strong> yet.
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setShowAddBookForm(true)}
+                            className="sa-btn-primary inline-flex items-center gap-1.5"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Add First Cheque Book Series</span>
+                          </button>
+                        </td>
+                      </tr>
+                    ) : filteredRegisterRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} className="px-4 py-8 text-center text-[var(--sa-muted)]">
+                          No cheque leaves match the current filter.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredRegisterRows.map((r) => (
+                        <tr key={`${r.bookId}_${r.chequeNo}`} className="hover:bg-[var(--sa-surface-hover)]">
+                          <td className="px-3 py-1.5 font-mono font-bold text-[var(--sa-text)] whitespace-nowrap">
+                            {r.chequeNo}
+                          </td>
+                          <td className="px-3 py-1.5 text-[12px] text-[var(--sa-muted)] whitespace-nowrap">
+                            {r.bookName} <span className="font-mono">({r.bookRangeLabel})</span>
+                          </td>
+                          <td className="px-3 py-1.5 whitespace-nowrap">
+                            {r.status === 'available' ? (
+                              <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-emerald-700 dark:text-emerald-400">
+                                <CheckCircle2 className="w-3.5 h-3.5" /> Available
+                              </span>
+                            ) : r.status === 'issued' ? (
+                              <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--sa-navy)] dark:text-[var(--sa-primary)]">
+                                Issued
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--sa-danger)]">
+                                <Ban className="w-3.5 h-3.5" /> Cancelled
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-3 py-1.5 font-mono text-[12px] whitespace-nowrap">
+                            {r.date ? formatDateDisplay(r.date, company.dateFormat) : '—'}
+                          </td>
+                          <td className="px-3 py-1.5">
+                            {r.voucher ? (
+                              <button
+                                type="button"
+                                onClick={() => onOpenVoucher(r.voucher!)}
+                                className="text-left hover:underline cursor-pointer"
+                              >
+                                <span className="font-semibold text-[var(--sa-text)]">
+                                  {r.partyName || r.voucher.voucherType}
+                                </span>{' '}
+                                <span className="font-mono text-[11.5px] text-[var(--sa-navy)] dark:text-[var(--sa-primary)]">
+                                  #{r.voucher.voucherNo}
+                                </span>
+                              </button>
+                            ) : (
+                              <span className="text-[var(--sa-muted)]">—</span>
+                            )}
+                          </td>
+                          <td className="px-3 py-1.5 text-right font-mono tabular-nums font-semibold whitespace-nowrap">
+                            {r.amountPaise ? fmt(r.amountPaise) : '—'}
+                          </td>
+                          <td className="px-3 py-1.5 text-[12px] text-[var(--sa-muted)]">
+                            {r.cancelReason || (r.voucher?.narration ? r.voucher.narration.slice(0, 50) : '—')}
+                          </td>
+                          <td className="px-3 py-1.5 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1">
+                              {r.status === 'available' && (
+                                <>
+                                  {onCreatePaymentVoucher && activeBankLedger && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onCreatePaymentVoucher(activeBankLedger.id)}
+                                      className="sa-btn py-0.5 px-2 text-[11.5px]"
+                                    >
+                                      Pay
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setCancelLeafTarget(r);
+                                      setCancelLeafReason('Spoilt / Damaged Leaf');
+                                    }}
+                                    className="sa-btn py-0.5 px-2 text-[11.5px] text-[var(--sa-danger)]"
+                                  >
+                                    Cancel Leaf
+                                  </button>
+                                </>
+                              )}
+                              {r.status === 'issued' && r.voucher && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    handleLoadVoucherForCheque(r.voucher!.id);
+                                    setTab('cheque_print');
+                                  }}
+                                  className="sa-btn py-0.5 px-2 text-[11.5px]"
+                                  title="Print cheque leaf"
+                                >
+                                  <Printer className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              {r.status === 'cancelled' && r.cancelSource === 'manual' && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleRestoreCancelledLeaf(r)}
+                                  className="sa-btn py-0.5 px-2 text-[11.5px]"
+                                >
+                                  <RotateCcw className="w-3 h-3" />
+                                  <span>Restore</span>
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+
+          {/* Cancel Cheque Leaf Modal */}
+          {cancelLeafTarget && (
+            <div
+              className="fixed inset-0 z-50 bg-slate-950/55 flex items-center justify-center p-4"
+              onClick={() => setCancelLeafTarget(null)}
+            >
+              <div
+                className="w-full max-w-sm bg-[var(--sa-surface)] border border-[var(--sa-border-strong)] rounded-[3px] shadow-2xl overflow-hidden"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="bg-[var(--sa-navy)] text-white px-4 py-2.5 flex items-center justify-between">
+                  <span className="font-display font-bold text-[14px]">
+                    Cancel Cheque #{cancelLeafTarget.chequeNo}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setCancelLeafTarget(null)}
+                    className="p-0.5 hover:bg-white/15 rounded-[2px] cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="p-4 space-y-2.5">
+                  <div className="text-[12.5px] text-[var(--sa-text-secondary)]">
+                    Marking leaf <strong>#{cancelLeafTarget.chequeNo}</strong> as Cancelled prevents auto-picking it on future Payment vouchers.
+                  </div>
+                  <label className="space-y-1 block">
+                    <span className="sa-form-label">Cancellation Reason</span>
+                    <input
+                      autoFocus
+                      className="sa-input w-full"
+                      value={cancelLeafReason}
+                      onChange={(e) => setCancelLeafReason(e.target.value)}
+                      placeholder="e.g. Spoilt / Printing Error / Stop Payment"
+                    />
+                  </label>
+                </div>
+                <div className="px-4 py-2.5 bg-[var(--sa-surface-alt)] border-t border-[var(--sa-border)] flex justify-end gap-2">
+                  <button type="button" onClick={() => setCancelLeafTarget(null)} className="sa-btn">
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingBook}
+                    onClick={() => void handleConfirmCancelLeaf()}
+                    className="sa-btn-danger"
+                  >
+                    {savingBook ? 'Saving...' : 'Mark Cancelled'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* TAB 1: CHEQUE PRINTING */}
       {tab === 'cheque_print' && (

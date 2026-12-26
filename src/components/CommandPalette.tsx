@@ -201,6 +201,22 @@ export function CommandPalette({
           run: () => onNavigate('voucher_entry', { voucherType: 'Material In', voucher: null, forceNewTab: true }),
         },
         {
+          id: 'act_rejections_in',
+          group: 'Quick Actions',
+          label: 'Rejections In Voucher',
+          subtitle: 'Record customer rejected/returned goods',
+          icon: 'stock',
+          run: () => onNavigate('voucher_entry', { voucherType: 'Rejections In', voucher: null, forceNewTab: true }),
+        },
+        {
+          id: 'act_rejections_out',
+          group: 'Quick Actions',
+          label: 'Rejections Out Voucher',
+          subtitle: 'Record rejected goods returned to supplier',
+          icon: 'stock',
+          run: () => onNavigate('voucher_entry', { voucherType: 'Rejections Out', voucher: null, forceNewTab: true }),
+        },
+        {
           id: 'act_ledger',
           group: 'Quick Actions',
           label: 'Create / Manage Ledgers',
@@ -216,6 +232,14 @@ export function CommandPalette({
           subtitle: 'Add inventory SKU with GST & opening stock',
           icon: 'stock',
           run: () => onNavigate('masters_create', { masterTab: 'stockItems', masterAutoNew: true }),
+        },
+        {
+          id: 'act_cheque_register',
+          group: 'Workspaces & Reports',
+          label: 'Cheque Register & Cheque Books',
+          subtitle: 'Manage cheque ranges & track Available / Issued / Cancelled leaves',
+          icon: 'report',
+          run: () => onNavigate('banking_cheques', { reportTab: 'cheque_register' }),
         },
         {
           id: 'rep_tb',

@@ -609,6 +609,8 @@ export async function saveVoucherAtomic(
     voucher.voucherType === 'Stock Journal' ||
     voucher.voucherType === 'Material In' ||
     voucher.voucherType === 'Material Out' ||
+    voucher.voucherType === 'Rejections In' ||
+    voucher.voucherType === 'Rejections Out' ||
     voucher.voucherType === 'Memorandum' ||
     voucher.voucherType === 'Optional';
 

@@ -1,4 +1,4 @@
-import type { CompanyDataset, Ledger, Voucher } from '../types/accounting';
+import type { ChequeBookRange, CompanyDataset, Ledger, Voucher } from '../types/accounting';
 import { isGroupDescendant } from './constants';
 
 export interface ChequeFieldPos {
@@ -315,3 +315,280 @@ export function extractPdcRows(dataset: CompanyDataset, todayIso: string): PdcRo
 
   return out.sort((a, b) => a.chequeDate.localeCompare(b.chequeDate));
 }
+
+// ============================================================================
+// Cheque Book Range Management & Cheque Register Helpers
+// ============================================================================
+
+export function parseChequeNoDigits(raw: string): { num: number; padLen: number } | null {
+  const clean = (raw || '').trim();
+  if (!/^\d{1,12}$/.test(clean)) return null;
+  const num = Number(clean);
+  if (!Number.isSafeInteger(num) || num < 0) return null;
+  return { num, padLen: clean.length };
+}
+
+export function formatChequeLeafNo(num: number, padLen: number): string {
+  return String(num).padStart(Math.max(1, padLen), '0');
+}
+
+export function normalizeChequeMatchKey(raw: string): string {
+  const clean = (raw || '').trim();
+  if (!clean) return '';
+  if (/^\d+$/.test(clean)) return `n:${Number(clean)}`;
+  return `s:${clean.toLowerCase()}`;
+}
+
+export function validateChequeBookRange(
+  fromStr: string,
+  toStr: string,
+  existingBooks: ChequeBookRange[] = [],
+  excludeBookId?: string
+): { ok: true; fromNumber: string; toNumber: string; count: number } | { ok: false; error: string } {
+  const f = parseChequeNoDigits(fromStr);
+  const t = parseChequeNoDigits(toStr);
+  if (!f || !t) {
+    return { ok: false, error: 'Enter numeric From and To cheque numbers (e.g. 000101 to 000200).' };
+  }
+  if (f.num > t.num) {
+    return { ok: false, error: 'From Cheque No. cannot be greater than To Cheque No.' };
+  }
+  const count = t.num - f.num + 1;
+  if (count > 1000) {
+    return { ok: false, error: 'Maximum 1,000 cheque leaves allowed per cheque book range.' };
+  }
+  const padLen = Math.max(f.padLen, t.padLen);
+  const fromNumber = formatChequeLeafNo(f.num, padLen);
+  const toNumber = formatChequeLeafNo(t.num, padLen);
+
+  for (const b of existingBooks) {
+    if (excludeBookId && b.id === excludeBookId) continue;
+    const bf = parseChequeNoDigits(b.fromNumber);
+    const bt = parseChequeNoDigits(b.toNumber);
+    if (!bf || !bt) continue;
+    if (f.num <= bt.num && t.num >= bf.num) {
+      return {
+        ok: false,
+        error: `Range overlaps with existing cheque book (${b.fromNumber}–${b.toNumber}).`,
+      };
+    }
+  }
+
+  return { ok: true, fromNumber, toNumber, count };
+}
+
+interface BankChequeUsageEntry {
+  chequeNo: string;
+  voucher: Voucher;
+  partyName: string;
+  amountPaise: number;
+  date: string;
+  isCancelledVoucher: boolean;
+}
+
+export function getBankChequeUsageMap(
+  bankLedgerId: string,
+  dataset: CompanyDataset,
+  excludeVoucherId?: string
+): Map<string, BankChequeUsageEntry> {
+  const map = new Map<string, BankChequeUsageEntry>();
+  if (!bankLedgerId) return map;
+
+  for (const v of dataset.vouchers) {
+    if (excludeVoucherId && v.id === excludeVoucherId) continue;
+    if (v.voucherType !== 'Payment' && v.voucherType !== 'Contra' && v.voucherType !== 'Receipt') {
+      continue;
+    }
+    const bankLine = v.entries.find((e) => e.ledgerId === bankLedgerId);
+    if (!bankLine) continue;
+    // Ignore inward Receipt cheques (received from customers), track outgoing Payment / Contra bank instruments
+    if (v.voucherType === 'Receipt') continue;
+
+    const chqLine = bankLine.chequeNo
+      ? bankLine
+      : v.entries.find((e) => Boolean(e.chequeNo));
+    const rawChq = (chqLine?.chequeNo || '').trim();
+    if (!rawChq) continue;
+
+    const key = normalizeChequeMatchKey(rawChq);
+    if (!key) continue;
+
+    const partyLine = v.entries.find((e) => e.ledgerId !== bankLedgerId);
+    const partyName =
+      v.partyLedgerName || partyLine?.ledgerName || (v.voucherType === 'Contra' ? 'Contra Transfer' : 'Party');
+    const amountPaise =
+      bankLine.amountPaise || partyLine?.amountPaise || Math.max(v.totalDebitPaise, v.totalCreditPaise);
+
+    const existing = map.get(key);
+    // Active voucher always wins over a cancelled voucher with same cheque number
+    if (!existing || (existing.isCancelledVoucher && !v.isCancelled)) {
+      map.set(key, {
+        chequeNo: rawChq,
+        voucher: v,
+        partyName,
+        amountPaise,
+        date: chqLine?.chequeDate || v.date,
+        isCancelledVoucher: Boolean(v.isCancelled),
+      });
+    }
+  }
+  return map;
+}
+
+export type ChequeLeafStatus = 'available' | 'issued' | 'cancelled';
+
+export interface ChequeRegisterLeafRow {
+  bookId: string;
+  bookName: string;
+  bookRangeLabel: string;
+  chequeNo: string;
+  numericNo: number;
+  status: ChequeLeafStatus;
+  voucher?: Voucher;
+  partyName?: string;
+  date?: string;
+  amountPaise?: number;
+  cancelReason?: string;
+  cancelSource?: 'manual' | 'voucher';
+}
+
+export interface ChequeRegisterSummary {
+  totalLeaves: number;
+  availableCount: number;
+  issuedCount: number;
+  cancelledCount: number;
+  nextAvailable: { chequeNo: string; bookId: string; bookName: string; remainingInBooks: number } | null;
+  rows: ChequeRegisterLeafRow[];
+}
+
+export function buildChequeRegister(
+  bankLedger: Ledger | undefined,
+  dataset: CompanyDataset,
+  excludeVoucherId?: string
+): ChequeRegisterSummary {
+  if (!bankLedger || !bankLedger.chequeBooks?.length) {
+    return {
+      totalLeaves: 0,
+      availableCount: 0,
+      issuedCount: 0,
+      cancelledCount: 0,
+      nextAvailable: null,
+      rows: [],
+    };
+  }
+
+  const usageMap = getBankChequeUsageMap(bankLedger.id, dataset, excludeVoucherId);
+  const rows: ChequeRegisterLeafRow[] = [];
+  let availableCount = 0;
+  let issuedCount = 0;
+  let cancelledCount = 0;
+  let nextAvailable: ChequeRegisterSummary['nextAvailable'] = null;
+
+  for (const book of bankLedger.chequeBooks) {
+    const f = parseChequeNoDigits(book.fromNumber);
+    const t = parseChequeNoDigits(book.toNumber);
+    if (!f || !t || f.num > t.num) continue;
+    const padLen = Math.max(f.padLen, t.padLen);
+    const count = Math.min(1000, t.num - f.num + 1);
+    const bookLabel = book.bookName?.trim() || `${book.fromNumber}–${book.toNumber}`;
+    const rangeLabel = `${book.fromNumber}–${book.toNumber}`;
+
+    const manualCancelledMap = new Map<string, { reason?: string; date?: string }>();
+    for (const c of book.cancelledCheques || []) {
+      const k = normalizeChequeMatchKey(c.chequeNo);
+      if (k) manualCancelledMap.set(k, { reason: c.reason, date: c.date });
+    }
+
+    for (let i = 0; i < count; i++) {
+      const num = f.num + i;
+      const chequeNo = formatChequeLeafNo(num, padLen);
+      const key = normalizeChequeMatchKey(chequeNo);
+      const used = usageMap.get(key);
+      const manualCancel = manualCancelledMap.get(key);
+
+      if (used && !used.isCancelledVoucher) {
+        issuedCount += 1;
+        rows.push({
+          bookId: book.id,
+          bookName: bookLabel,
+          bookRangeLabel: rangeLabel,
+          chequeNo,
+          numericNo: num,
+          status: 'issued',
+          voucher: used.voucher,
+          partyName: used.partyName,
+          date: used.date,
+          amountPaise: used.amountPaise,
+        });
+      } else if (manualCancel || (used && used.isCancelledVoucher)) {
+        cancelledCount += 1;
+        rows.push({
+          bookId: book.id,
+          bookName: bookLabel,
+          bookRangeLabel: rangeLabel,
+          chequeNo,
+          numericNo: num,
+          status: 'cancelled',
+          voucher: used?.voucher,
+          partyName: used?.partyName,
+          date: manualCancel?.date || used?.date,
+          amountPaise: used?.amountPaise,
+          cancelReason: manualCancel?.reason || (used ? `Voucher #${used.voucher.voucherNo} cancelled` : 'Cancelled leaf'),
+          cancelSource: manualCancel ? 'manual' : 'voucher',
+        });
+      } else {
+        availableCount += 1;
+        if (!nextAvailable && book.active !== false) {
+          nextAvailable = {
+            chequeNo,
+            bookId: book.id,
+            bookName: bookLabel,
+            remainingInBooks: 0,
+          };
+        }
+        rows.push({
+          bookId: book.id,
+          bookName: bookLabel,
+          bookRangeLabel: rangeLabel,
+          chequeNo,
+          numericNo: num,
+          status: 'available',
+        });
+      }
+    }
+  }
+
+  if (nextAvailable) {
+    nextAvailable.remainingInBooks = availableCount;
+  }
+
+  return {
+    totalLeaves: rows.length,
+    availableCount,
+    issuedCount,
+    cancelledCount,
+    nextAvailable,
+    rows,
+  };
+}
+
+export function getNextAvailableChequeNo(
+  bankLedger: Ledger | undefined,
+  dataset: CompanyDataset,
+  excludeVoucherId?: string
+): { chequeNo: string; bookId: string; bookName: string; remainingInBooks: number } | null {
+  return buildChequeRegister(bankLedger, dataset, excludeVoucherId).nextAvailable;
+}
+
+export function getChequeNoStatus(
+  bankLedger: Ledger | undefined,
+  chequeNo: string,
+  dataset: CompanyDataset,
+  excludeVoucherId?: string
+): ChequeRegisterLeafRow | null {
+  const key = normalizeChequeMatchKey(chequeNo);
+  if (!key || !bankLedger) return null;
+  const reg = buildChequeRegister(bankLedger, dataset, excludeVoucherId);
+  return reg.rows.find((r) => normalizeChequeMatchKey(r.chequeNo) === key) || null;
+}
+

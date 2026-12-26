@@ -14,6 +14,7 @@ import {
 import type {
   AccountGroup,
   BomComponent,
+  ChequeBookRange,
   Company,
   CompanyDataset,
   DrCr,
@@ -28,6 +29,7 @@ import type {
   VoucherKind,
 } from '../types/accounting';
 import { computeGodownSummary } from '../utils/accountingEngine';
+import { validateChequeBookRange } from '../utils/chequeLayouts';
 import { DEFAULT_GST_RATES, INDIAN_STATES, isGroupDescendant, VOUCHER_TYPES_META } from '../utils/constants';
 import { exportRowsToCSV, exportRowsToExcel } from '../utils/exportUtils';
 import { matchesCharKey, moveFocusNextOnEnter } from '../utils/keyboard';
@@ -94,7 +96,8 @@ interface MastersManagerProps {
 
 function getRowDetailsText(tab: MasterTab, r: Record<string, unknown>): string {
   if (tab === 'ledgers') {
-    return `${String(r.underGroupName || '')}${r.gstin ? ` · GSTIN ${String(r.gstin)}` : ''}`;
+    const chqCount = Array.isArray(r.chequeBooks) ? r.chequeBooks.length : 0;
+    return `${String(r.underGroupName || '')}${r.gstin ? ` · GSTIN ${String(r.gstin)}` : ''}${chqCount > 0 ? ` · ${chqCount} Chq Book${chqCount === 1 ? '' : 's'}` : ''}`;
   }
   if (tab === 'groups') {
     return `Under ${String(r.parentGroupName || 'Primary')} · ${String(r.nature || '')}`;
@@ -1292,18 +1295,60 @@ export function LedgerForm({
   const [tdsApplicable, setTdsApplicable] = useState(initial?.tdsApplicable ?? false);
   const [tdsSectionId, setTdsSectionId] = useState(initial?.tdsSectionId || '');
   const [costCenterApplicable, setCostCenterApplicable] = useState(initial?.costCenterApplicable ?? false);
+  const [chequeBooks, setChequeBooks] = useState<ChequeBookRange[]>(initial?.chequeBooks || []);
+  const [chqBookName, setChqBookName] = useState('');
+  const [chqFrom, setChqFrom] = useState('');
+  const [chqTo, setChqTo] = useState('');
+  const [chqBookDate, setChqBookDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [chqBookErr, setChqBookErr] = useState('');
   const [err, setErr] = useState('');
   const [saving, setSaving] = useState(false);
   const formRef = useRef<HTMLDivElement>(null);
 
   const isBankGroup = isGroupDescendant(underGroupId, 'grp_bank', groups);
 
+  const handleAddChequeBook = (): ChequeBookRange[] | null => {
+    setChqBookErr('');
+    const check = validateChequeBookRange(chqFrom, chqTo, chequeBooks);
+    if (check.ok === false) {
+      setChqBookErr(check.error);
+      return null;
+    }
+    const nextBook: ChequeBookRange = {
+      id: makeSafeId('chqb'),
+      bookName: chqBookName.trim() || `Book ${chequeBooks.length + 1}`,
+      fromNumber: check.fromNumber,
+      toNumber: check.toNumber,
+      receivedDate: chqBookDate || undefined,
+      active: true,
+      cancelledCheques: [],
+    };
+    const next = [...chequeBooks, nextBook];
+    setChequeBooks(next);
+    setChqBookName('');
+    setChqFrom('');
+    setChqTo('');
+    return next;
+  };
+
   const handleSubmit = async () => {
     setErr('');
+    setChqBookErr('');
     if (!name.trim()) return setErr('Ledger Name is required.');
     if (!underGroupId) return setErr('Select an Account Group.');
     if (gstin && !validateGSTIN(gstin)) return setErr('Invalid GSTIN format.');
     if (pan && !validatePAN(pan)) return setErr('Invalid PAN format.');
+
+    let finalChequeBooks = chequeBooks;
+    if (isBankGroup && (chqFrom.trim() || chqTo.trim())) {
+      const added = handleAddChequeBook();
+      if (!added) {
+        setErr('Please fix the Cheque Book range fields before saving.');
+        return;
+      }
+      finalChequeBooks = added;
+    }
+
     const grp = groups.find((g) => g.id === underGroupId);
     setSaving(true);
     try {
@@ -1339,6 +1384,7 @@ export function LedgerForm({
           tdsApplicable,
           tdsSectionId,
           costCenterApplicable,
+          ...(isBankGroup ? { chequeBooks: finalChequeBooks } : {}),
         },
         name.trim()
       );
@@ -1528,6 +1574,121 @@ export function LedgerForm({
               </div>
             </div>
           </div>
+
+          {isBankGroup && (
+            <div>
+              <div className="sa-classic-group-title">Cheque Book Series / Ranges</div>
+              <div className="space-y-2.5">
+                {chequeBooks.length > 0 ? (
+                  <div className="border border-[var(--sa-border)] rounded-[3px] overflow-hidden">
+                    <table className="w-full text-[12px] border-collapse">
+                      <thead>
+                        <tr className="bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border)] text-[var(--sa-text-secondary)]">
+                          <th className="px-2 py-1.5 text-left">Book</th>
+                          <th className="px-2 py-1.5 text-left">From – To</th>
+                          <th className="px-2 py-1.5 text-right">Leaves</th>
+                          <th className="px-2 py-1.5 text-center">Active</th>
+                          <th className="px-2 py-1.5 text-right w-8" />
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--sa-border)]">
+                        {chequeBooks.map((bk) => {
+                          const cnt = Math.max(0, Number(bk.toNumber) - Number(bk.fromNumber) + 1);
+                          return (
+                            <tr key={bk.id}>
+                              <td className="px-2 py-1.5 font-medium">
+                                {bk.bookName || 'Cheque Book'}
+                                {bk.receivedDate && (
+                                  <div className="text-[10.5px] font-mono text-[var(--sa-muted)]">
+                                    {bk.receivedDate}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="px-2 py-1.5 font-mono font-semibold">
+                                {bk.fromNumber} – {bk.toNumber}
+                              </td>
+                              <td className="px-2 py-1.5 text-right font-mono tabular-nums">{cnt}</td>
+                              <td className="px-2 py-1.5 text-center">
+                                <input
+                                  type="checkbox"
+                                  checked={bk.active !== false}
+                                  onChange={(e) =>
+                                    setChequeBooks((prev) =>
+                                      prev.map((x) => (x.id === bk.id ? { ...x, active: e.target.checked } : x))
+                                    )
+                                  }
+                                  className="accent-[var(--sa-navy)] w-3.5 h-3.5 cursor-pointer"
+                                />
+                              </td>
+                              <td className="px-2 py-1.5 text-right">
+                                <button
+                                  type="button"
+                                  title="Remove cheque book range"
+                                  onClick={() =>
+                                    setChequeBooks((prev) => prev.filter((x) => x.id !== bk.id))
+                                  }
+                                  className="p-0.5 text-[var(--sa-muted)] hover:text-[var(--sa-danger)] cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="text-[12px] text-[var(--sa-muted)]">
+                    No cheque book series saved yet. Add a range below for automatic Cheque No. picking on Payment vouchers.
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
+                  <input
+                    className="sa-input text-[12.5px]"
+                    placeholder="Book label (e.g. HDFC Main)"
+                    value={chqBookName}
+                    onChange={(e) => setChqBookName(e.target.value)}
+                  />
+                  <input
+                    type="date"
+                    className="sa-input text-[12.5px] font-mono"
+                    value={chqBookDate}
+                    onChange={(e) => setChqBookDate(e.target.value)}
+                    title="Issue / Received Date"
+                  />
+                  <input
+                    className="sa-input text-[12.5px] font-mono"
+                    placeholder="From Chq No. (e.g. 000101)"
+                    value={chqFrom}
+                    onChange={(e) => setChqFrom(e.target.value.replace(/\D/g, ''))}
+                  />
+                  <div className="flex gap-1.5">
+                    <input
+                      className="sa-input flex-1 text-[12.5px] font-mono"
+                      placeholder="To Chq No. (e.g. 000200)"
+                      value={chqTo}
+                      onChange={(e) => setChqTo(e.target.value.replace(/\D/g, ''))}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleAddChequeBook();
+                      }}
+                      className="sa-btn shrink-0 px-2.5 text-[12px]"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add Range</span>
+                    </button>
+                  </div>
+                </div>
+                {chqBookErr && (
+                  <div className="text-[12px] text-[var(--sa-danger)] font-medium">{chqBookErr}</div>
+                )}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Right Column: Mailing & Contact, Tax Details */}
