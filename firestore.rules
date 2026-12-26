@@ -337,5 +337,22 @@ service cloud.firestore {
           && canDeleteAccounting(companyId);
       }
     }
+
+    // Server-managed Super Admin & License Registry collections (Admin SDK only; blocked from all client access)
+    match /server_meta/{docId} {
+      allow read, write: if false;
+    }
+
+    match /server_licenses/{licenseId} {
+      allow read, write: if false;
+
+      match /companies/{companyId} {
+        allow read, write: if false;
+
+        match /{subCol}/{recordId} {
+          allow read, write: if false;
+        }
+      }
+    }
   }
 }

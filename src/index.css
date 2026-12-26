@@ -8,29 +8,29 @@
 }
 
 :root {
-  /* Smart Accounting Classic Desktop ERP — Maritime Royal Navy, Powder Steel-Blue, Porcelain Ledger & Emerald-Teal */
-  --sa-bg: #d1dce9;
-  --sa-surface: #f7f9fc;
-  --sa-surface-alt: #e3eaf4;
-  --sa-surface-hover: #d4e0ee;
-  --sa-border: #b7c5d8;
-  --sa-border-strong: #7c92af;
-  --sa-text: #0f1f35;
-  --sa-text-secondary: #1e334e;
-  --sa-muted: #475d7a;
+  /* Smart Accounting Clean-Desk ERP — Porcelain Canvas, Crisp Ledger White, Royal Navy & Emerald-Teal */
+  --sa-bg: #eef2f7;
+  --sa-surface: #ffffff;
+  --sa-surface-alt: #f4f7fb;
+  --sa-surface-hover: #e9eff7;
+  --sa-border: #dce3ed;
+  --sa-border-strong: #c2cddc;
+  --sa-text: #0f172a;
+  --sa-text-secondary: #1e293b;
+  --sa-muted: #52647d;
 
   /* Royal Financial Navy Primary + Heritage Emerald-Teal Accent */
-  --sa-navy: #132e53;
-  --sa-navy-hover: #1c4275;
-  --sa-accent: #0b6e63;
-  --sa-accent-hover: #085a51;
-  --sa-accent-soft: #d8efea;
-  --sa-accent-text: #07594f;
+  --sa-navy: #152c4e;
+  --sa-navy-hover: #1d3c6a;
+  --sa-accent: #0d7468;
+  --sa-accent-hover: #0a5e54;
+  --sa-accent-soft: #e6f5f2;
+  --sa-accent-text: #095e54;
 
   /* Crisp Desktop Blue Selection & Keyboard Focus */
-  --sa-select-bg: #cce0f8;
-  --sa-select-border: #1d4ed8;
-  --sa-select-text: #0c2344;
+  --sa-select-bg: #dbeafe;
+  --sa-select-border: #2563eb;
+  --sa-select-text: #0f294d;
 
   --sa-primary: #1d4ed8;
   --sa-danger: #b91c1c;
@@ -39,13 +39,13 @@
 }
 
 .dark {
-  /* Smart Classic Workspace — Classic Midnight Navy & Deep Teal Slate Palette */
-  --sa-bg: #0a1320;
-  --sa-surface: #111e31;
-  --sa-surface-alt: #182942;
-  --sa-surface-hover: #203656;
-  --sa-border: #2a3f5f;
-  --sa-border-strong: #45628b;
+  /* Smart Classic Workspace — Deep Slate & Teal Night Palette */
+  --sa-bg: #0b1220;
+  --sa-surface: #111a2c;
+  --sa-surface-alt: #172238;
+  --sa-surface-hover: #1e2d48;
+  --sa-border: #24324b;
+  --sa-border-strong: #36496b;
   --sa-text: #eef4fb;
   --sa-text-secondary: #cbd8ea;
   --sa-muted: #8ea6c6;
@@ -116,24 +116,24 @@ a:focus-visible,
   outline-offset: 1px;
 }
 
-/* Classic Accounting Software — Simple Flat Square Controls */
+/* Clean-Desk ERP Controls */
 .sa-input {
   background-color: var(--sa-surface);
-  border: 1px solid var(--sa-border);
-  border-radius: 1px;
-  padding: 3px 7px;
-  min-height: 30px;
-  font-size: 14px;
+  border: 1px solid var(--sa-border-strong);
+  border-radius: 4px;
+  padding: 4px 9px;
+  min-height: 31px;
+  font-size: 13.5px;
   line-height: 1.35;
   color: var(--sa-text);
-  transition: border-color 80ms ease, background-color 80ms ease;
+  transition: border-color 100ms ease, background-color 100ms ease;
 }
 
 .sa-input:focus {
   outline: none;
   border-color: var(--sa-select-border);
-  background-color: color-mix(in srgb, var(--sa-select-bg) 42%, var(--sa-surface));
-  box-shadow: none;
+  background-color: color-mix(in srgb, var(--sa-select-bg) 32%, var(--sa-surface));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--sa-select-border) 16%, transparent);
 }
 
 .sa-input::placeholder {
@@ -147,21 +147,21 @@ a:focus-visible,
   gap: 5px;
   background-color: var(--sa-surface);
   border: 1px solid var(--sa-border-strong);
-  border-radius: 2px;
-  padding: 4px 10px;
-  min-height: 30px;
+  border-radius: 4px;
+  padding: 4px 11px;
+  min-height: 31px;
   font-size: 13px;
   font-weight: 600;
   color: var(--sa-text);
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: background-color 80ms ease, border-color 80ms ease;
+  transition: background-color 100ms ease, border-color 100ms ease;
 }
 
 .sa-btn:hover:not(:disabled) {
   background-color: var(--sa-surface-hover);
-  border-color: var(--sa-text-secondary);
+  border-color: var(--sa-muted);
 }
 
 .sa-btn:disabled {
@@ -176,16 +176,16 @@ a:focus-visible,
   gap: 5px;
   background-color: var(--sa-navy);
   border: 1px solid var(--sa-navy);
-  border-radius: 2px;
+  border-radius: 4px;
   padding: 4px 12px;
-  min-height: 30px;
+  min-height: 31px;
   font-size: 13px;
   font-weight: 600;
   color: #ffffff;
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: background-color 80ms ease, border-color 80ms ease;
+  transition: background-color 100ms ease, border-color 100ms ease;
 }
 
 .sa-btn-primary:hover:not(:disabled) {
@@ -205,16 +205,16 @@ a:focus-visible,
   gap: 5px;
   background-color: var(--sa-accent);
   border: 1px solid var(--sa-accent);
-  border-radius: 2px;
+  border-radius: 4px;
   padding: 4px 12px;
-  min-height: 30px;
+  min-height: 31px;
   font-size: 13px;
   font-weight: 600;
   color: #ffffff;
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: background-color 80ms ease;
+  transition: background-color 100ms ease;
 }
 
 .dark .sa-btn-accent {
@@ -232,16 +232,16 @@ a:focus-visible,
   gap: 5px;
   background-color: var(--sa-danger);
   border: 1px solid var(--sa-danger);
-  border-radius: 2px;
+  border-radius: 4px;
   padding: 4px 12px;
-  min-height: 30px;
+  min-height: 31px;
   font-size: 13px;
   font-weight: 600;
   color: #ffffff;
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: background-color 80ms ease;
+  transition: background-color 100ms ease;
 }
 
 .sa-btn-danger:hover:not(:disabled) {
@@ -251,7 +251,8 @@ a:focus-visible,
 .sa-card {
   background-color: var(--sa-surface);
   border: 1px solid var(--sa-border);
-  border-radius: 2px;
+  border-radius: 6px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
 /* Remove nested double-box borders so Master/Company forms read like one clean sheet */
@@ -260,6 +261,7 @@ a:focus-visible,
   border-bottom: 1px solid color-mix(in srgb, var(--sa-border) 65%, transparent);
   border-radius: 0;
   background-color: transparent;
+  box-shadow: none;
 }
 
 .sa-card .sa-card:last-child {
@@ -268,13 +270,12 @@ a:focus-visible,
 
 .sa-section-head {
   background-color: var(--sa-surface-alt);
-  border-bottom: 1px solid var(--sa-border-strong);
-  padding: 7px 14px;
+  border-bottom: 1px solid var(--sa-border);
+  padding: 8px 14px;
   font-family: var(--font-display);
   font-size: 12.5px;
   font-weight: 700;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
+  letter-spacing: 0.01em;
   color: var(--sa-navy);
   display: flex;
   align-items: center;
@@ -293,24 +294,25 @@ a:focus-visible,
   border-bottom-color: var(--sa-border);
 }
 
-/* Classic unified navy table headers, zebra rows & cell hairlines across all reports & registers */
+/* Crisp light-slate table headers, subtle zebra rows & clean hairlines across all reports & registers */
 @media screen {
   .sa-main table:not(.sa-entry-table):not(.inv-simple-table):not(.inv-pro-table):not(.inv-pro-kv):not(.inv-pro-totals):not(.inv-pro-hsn) thead tr {
-    background-color: var(--sa-navy);
-    color: #f8fafc;
-    border-bottom: 1px solid var(--sa-navy) !important;
+    background-color: var(--sa-surface-alt);
+    color: var(--sa-text-secondary);
+    border-bottom: 1.5px solid var(--sa-border-strong) !important;
   }
 
   .dark .sa-main table:not(.sa-entry-table):not(.inv-simple-table):not(.inv-pro-table):not(.inv-pro-kv):not(.inv-pro-totals):not(.inv-pro-hsn) thead tr {
-    background-color: #1a2d47;
-    color: #f1f5f9;
-    border-bottom: 1px solid var(--sa-border-strong) !important;
+    background-color: #162339;
+    color: #e2e8f0;
+    border-bottom: 1.5px solid var(--sa-border-strong) !important;
   }
 
   .sa-main table:not(.sa-entry-table):not(.inv-simple-table):not(.inv-pro-table):not(.inv-pro-kv):not(.inv-pro-totals):not(.inv-pro-hsn) thead th {
     background-color: inherit;
-    color: #f8fafc !important;
-    border-right: 1px solid rgba(255, 255, 255, 0.14);
+    color: var(--sa-text-secondary) !important;
+    font-weight: 700;
+    border-right: 1px solid color-mix(in srgb, var(--sa-border) 55%, transparent);
   }
 
   .sa-main table:not(.sa-entry-table):not(.inv-simple-table):not(.inv-pro-table):not(.inv-pro-kv):not(.inv-pro-totals):not(.inv-pro-hsn) thead th:last-child {
@@ -318,19 +320,19 @@ a:focus-visible,
   }
 
   .sa-main table:not(.sa-entry-table):not(.inv-simple-table):not(.inv-pro-table):not(.inv-pro-kv):not(.inv-pro-totals):not(.inv-pro-hsn) thead th:hover {
-    background-color: rgba(255, 255, 255, 0.1);
+    background-color: var(--sa-surface-hover);
   }
 
   .sa-main table:not(.sa-entry-table):not(.inv-simple-table):not(.inv-pro-table):not(.inv-pro-kv):not(.inv-pro-totals):not(.inv-pro-hsn) tbody tr {
-    border-bottom-color: color-mix(in srgb, var(--sa-border) 62%, transparent);
+    border-bottom-color: color-mix(in srgb, var(--sa-border) 72%, transparent);
   }
 
   .sa-main table:not(.sa-entry-table):not(.inv-simple-table):not(.inv-pro-table):not(.inv-pro-kv):not(.inv-pro-totals):not(.inv-pro-hsn) tbody tr:nth-child(even):not(.sa-row-selected):not(.active) {
-    background-color: color-mix(in srgb, var(--sa-surface-alt) 42%, var(--sa-surface));
+    background-color: color-mix(in srgb, var(--sa-surface-alt) 48%, var(--sa-surface));
   }
 
   .sa-main table:not(.sa-entry-table):not(.inv-simple-table):not(.inv-pro-table):not(.inv-pro-kv):not(.inv-pro-totals):not(.inv-pro-hsn) tbody td {
-    border-right: 1px solid color-mix(in srgb, var(--sa-border) 38%, transparent);
+    border-right: 1px solid color-mix(in srgb, var(--sa-border) 32%, transparent);
   }
 
   .sa-main table:not(.sa-entry-table):not(.inv-simple-table):not(.inv-pro-table):not(.inv-pro-kv):not(.inv-pro-totals):not(.inv-pro-hsn) tbody td:last-child {
@@ -338,7 +340,7 @@ a:focus-visible,
   }
 }
 
-/* Unified Smart Accounting Classic Desktop Form System */
+/* Unified Smart Accounting Clean Desktop Form System */
 .sa-classic-sheet {
   width: 100%;
   max-width: 980px;
@@ -346,9 +348,9 @@ a:focus-visible,
   background-color: var(--sa-surface);
   border: 1px solid var(--sa-border-strong);
   border-top: 3px solid var(--sa-navy);
-  border-radius: 3px;
+  border-radius: 6px;
   overflow: hidden;
-  box-shadow: 0 2px 10px rgba(15, 31, 53, 0.07);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
 }
 
 .sa-classic-sheet-sm {
@@ -365,9 +367,9 @@ a:focus-visible,
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 9px 14px;
+  padding: 10px 16px;
   background-color: var(--sa-surface-alt);
-  border-bottom: 1px solid var(--sa-border-strong);
+  border-bottom: 1px solid var(--sa-border);
 }
 
 .sa-classic-title {
@@ -453,13 +455,14 @@ a:focus-visible,
   align-items: center;
   justify-content: center;
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
   line-height: 1;
-  padding: 2px 5px;
-  border-radius: 2px;
+  padding: 2px 6px;
+  border-radius: 4px;
   background-color: var(--sa-surface);
   border: 1px solid var(--sa-border-strong);
+  box-shadow: 0 1px 0 var(--sa-border-strong);
   color: var(--sa-text-secondary);
 }
 
@@ -665,22 +668,23 @@ a:focus-visible,
 }
 
 .sa-vch-table thead th {
-  background-color: var(--sa-navy);
-  color: #f8fafc;
-  border-top: 1px solid var(--sa-navy);
-  border-bottom: 1px solid var(--sa-navy);
+  background-color: var(--sa-surface-alt);
+  color: var(--sa-text-secondary);
+  border-top: 1px solid var(--sa-border);
+  border-bottom: 1.5px solid var(--sa-border-strong);
   border-right: none;
-  padding: 7px 10px;
+  padding: 8px 10px;
   font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
+  font-weight: 700;
+  letter-spacing: 0.01em;
   text-align: left;
   white-space: nowrap;
 }
 
 .dark .sa-vch-table thead th {
-  background-color: #1a2d47;
-  border-top-color: var(--sa-border-strong);
+  background-color: #162339;
+  color: #e2e8f0;
+  border-top-color: var(--sa-border);
   border-bottom-color: var(--sa-border-strong);
 }
 

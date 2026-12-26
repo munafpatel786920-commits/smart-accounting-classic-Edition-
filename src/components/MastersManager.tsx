@@ -7,6 +7,7 @@ import {
   Download,
   FileSpreadsheet,
   History,
+  Layers,
   Pencil,
   Plus,
   Search,
@@ -38,6 +39,7 @@ import { matchesCharKey, moveFocusNextOnEnter } from '../utils/keyboard';
 import { formatMoney, fromMinor, makeSafeId, toMinor, validateGSTIN, validatePAN } from '../utils/money';
 import { sanitizeRateHistory, sortRateHistory } from '../utils/stockPriceHistory';
 import { DesktopContextMenu, SortableTh, type ContextMenuItem } from './DesktopControls';
+import { MultiLedgerSheet } from './MultiLedgerSheet';
 import { SmartConfirmDialog } from './SmartDialogs';
 
 export type MasterTab =
@@ -87,6 +89,7 @@ interface MastersManagerProps {
   mode: 'create' | 'alter' | 'chart';
   initialTab?: MasterTab;
   autoOpenCreate?: boolean;
+  initialMultiLedgerMode?: 'create' | 'alter';
   isActive?: boolean;
   company: Company;
   dataset: CompanyDataset;
@@ -137,6 +140,7 @@ export function MastersManager({
   mode,
   initialTab = 'ledgers',
   autoOpenCreate = false,
+  initialMultiLedgerMode,
   isActive = true,
   company,
   dataset,
@@ -153,7 +157,10 @@ export function MastersManager({
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [selIdx, setSelIdx] = useState(0);
   const [editing, setEditing] = useState<Record<string, unknown> | null>(
-    mode === 'create' && autoOpenCreate ? {} : null
+    mode === 'create' && autoOpenCreate && !initialMultiLedgerMode ? {} : null
+  );
+  const [multiLedgerMode, setMultiLedgerMode] = useState<'create' | 'alter' | null>(
+    initialMultiLedgerMode ?? null
   );
   const [deleteTarget, setDeleteTarget] = useState<{ subCol: string; id: string; name: string } | null>(null);
   const [notice, setNotice] = useState('');
@@ -163,9 +170,10 @@ export function MastersManager({
 
   useEffect(() => {
     setTab(initialTab);
-    setEditing(mode === 'create' && autoOpenCreate ? {} : null);
+    setMultiLedgerMode(initialMultiLedgerMode ?? null);
+    setEditing(mode === 'create' && autoOpenCreate && !initialMultiLedgerMode ? {} : null);
     setFilterVal('ALL');
-  }, [initialTab, mode, autoOpenCreate]);
+  }, [initialTab, mode, autoOpenCreate, initialMultiLedgerMode]);
 
   const rawRows = useMemo(
     () => (dataset[tab as keyof CompanyDataset] || []) as unknown as Record<string, unknown>[],
@@ -238,7 +246,7 @@ export function MastersManager({
 
   // Global desktop toolbar actions
   useEffect(() => {
-    if (!isActive || showChart) return;
+    if (!isActive || showChart || multiLedgerMode !== null) return;
     const onNew = () => {
       if (editing === null) setEditing({});
     };
@@ -271,7 +279,14 @@ export function MastersManager({
   useEffect(() => {
     if (!isActive) return;
     const h = (e: KeyboardEvent) => {
-      if (deleteTarget || editing !== null || ctxMenu) return;
+      if (deleteTarget || editing !== null || multiLedgerMode !== null || ctxMenu) return;
+
+      if (e.altKey && !e.ctrlKey && !e.metaKey && matchesCharKey(e, 'm') && (tab === 'ledgers' || showChart)) {
+        e.preventDefault();
+        e.stopPropagation();
+        setMultiLedgerMode('create');
+        return;
+      }
 
       if (e.key === 'Escape' && !showChart) {
         if (search) {
@@ -322,7 +337,7 @@ export function MastersManager({
     };
     window.addEventListener('keydown', h, true);
     return () => window.removeEventListener('keydown', h, true);
-  }, [ctxMenu, deleteTarget, editing, isActive, onBack, rows, search, selIdx, selectedRow, showChart, tab]);
+  }, [ctxMenu, deleteTarget, editing, isActive, multiLedgerMode, onBack, rows, search, selIdx, selectedRow, showChart, tab]);
 
   const handleSortCol = (key: string) => {
     const k = key as SortKey;
@@ -392,16 +407,24 @@ export function MastersManager({
       <div className="px-4 py-2.5 border-b border-[var(--sa-border)] bg-[var(--sa-surface)] flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div>
           <h1 className="font-display text-lg font-bold text-[var(--sa-text)]">
-            {showChart ? 'Chart of Accounts' : `Masters — ${activeTabLabel}`}
+            {multiLedgerMode === 'create'
+              ? 'Multi-Ledger Creation'
+              : multiLedgerMode === 'alter'
+              ? 'Multi-Ledger Alteration'
+              : showChart
+              ? 'Chart of Accounts'
+              : `Masters — ${activeTabLabel}`}
           </h1>
           <div className="text-[13px] text-[var(--sa-muted)]">
-            {showChart
+            {multiLedgerMode
+              ? `${dataset.groups.length} account groups · ${dataset.ledgers.length} existing ledgers`
+              : showChart
               ? `${dataset.groups.length} account groups · ${dataset.ledgers.length} ledgers`
               : `${rows.length} of ${rawRows.length} record${rawRows.length === 1 ? '' : 's'}`}
           </div>
         </div>
-        <div className="flex items-center gap-1.5">
-          {!showChart && editing === null && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {!showChart && editing === null && multiLedgerMode === null && (
             <>
               <button type="button" onClick={() => exportMasterRows('xlsx')} className="sa-btn">
                 <FileSpreadsheet className="w-4 h-4" />
@@ -411,6 +434,26 @@ export function MastersManager({
                 <Download className="w-4 h-4" />
                 <span>CSV</span>
               </button>
+              {tab === 'ledgers' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setMultiLedgerMode('alter')}
+                    className="sa-btn"
+                  >
+                    <Pencil className="w-4 h-4" />
+                    <span>Multi-Alter</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMultiLedgerMode('create')}
+                    className="sa-btn border-[var(--sa-accent)] text-[var(--sa-accent-text)] bg-[var(--sa-accent-soft)]"
+                  >
+                    <Layers className="w-4 h-4" />
+                    <span>Multi-Create (Alt+M)</span>
+                  </button>
+                </>
+              )}
               <button type="button" onClick={() => setEditing({})} className="sa-btn-primary">
                 <Plus className="w-4 h-4" />
                 <span>New Record</span>
@@ -429,17 +472,32 @@ export function MastersManager({
         </div>
       )}
 
-      {showChart ? (
+      {multiLedgerMode !== null ? (
+        <MultiLedgerSheet
+          initialMode={multiLedgerMode}
+          company={company}
+          groups={dataset.groups}
+          ledgers={dataset.ledgers}
+          onSaveMaster={onSaveMaster}
+          onSavedSummary={(msg) => {
+            setNotice(msg);
+            setMultiLedgerMode(null);
+          }}
+          onCancel={() => setMultiLedgerMode(null)}
+        />
+      ) : showChart ? (
         <ChartOfAccountsView
           company={company}
           groups={dataset.groups}
           ledgers={dataset.ledgers}
-          isActive={isActive && editing === null && !deleteTarget}
+          isActive={isActive && editing === null && multiLedgerMode === null && !deleteTarget}
           onBack={onBack}
           onAlterLedger={(l) => {
             setTab('ledgers');
             setEditing(l as unknown as Record<string, unknown>);
           }}
+          onMultiCreate={() => setMultiLedgerMode('create')}
+          onMultiAlter={() => setMultiLedgerMode('alter')}
           onViewLedger={onOpenLedgerReport}
         />
       ) : (
@@ -856,6 +914,8 @@ function ChartOfAccountsView({
   isActive = true,
   onBack,
   onAlterLedger,
+  onMultiCreate,
+  onMultiAlter,
   onViewLedger,
 }: {
   company: Company;
@@ -864,6 +924,8 @@ function ChartOfAccountsView({
   isActive?: boolean;
   onBack?: () => void;
   onAlterLedger: (l: Ledger) => void;
+  onMultiCreate?: () => void;
+  onMultiAlter?: () => void;
   onViewLedger?: (ledgerId: string) => void;
 }) {
   const [filter, setFilter] = useState('');
@@ -1005,7 +1067,23 @@ function ChartOfAccountsView({
           <option value="Income">Income</option>
           <option value="Expenses">Expenses</option>
         </select>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {onMultiAlter && (
+            <button type="button" onClick={onMultiAlter} className="sa-btn">
+              <Pencil className="w-3.5 h-3.5" />
+              <span>Multi-Alter Ledgers</span>
+            </button>
+          )}
+          {onMultiCreate && (
+            <button
+              type="button"
+              onClick={onMultiCreate}
+              className="sa-btn border-[var(--sa-accent)] text-[var(--sa-accent-text)] bg-[var(--sa-accent-soft)]"
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>Multi-Create Ledgers (Alt+M)</span>
+            </button>
+          )}
           <button type="button" onClick={() => setCollapsed(new Set())} className="sa-btn">
             Expand All
           </button>

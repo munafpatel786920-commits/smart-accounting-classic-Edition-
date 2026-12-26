@@ -17,9 +17,13 @@ import {
   persistentMultipleTabManager,
   type Firestore,
 } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
+import firebaseConfig from '../firebase-custom-config.json';
 
 const app = initializeApp(firebaseConfig);
+const targetDatabaseId =
+  firebaseConfig.firestoreDatabaseId && firebaseConfig.firestoreDatabaseId !== '(default)'
+    ? firebaseConfig.firestoreDatabaseId
+    : undefined;
 
 let firestoreInstance: Firestore;
 try {
@@ -30,10 +34,12 @@ try {
         tabManager: persistentMultipleTabManager(),
       }),
     },
-    firebaseConfig.firestoreDatabaseId
+    targetDatabaseId
   );
 } catch {
-  firestoreInstance = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  firestoreInstance = targetDatabaseId
+    ? getFirestore(app, targetDatabaseId)
+    : getFirestore(app);
 }
 
 let authInstance: Auth;

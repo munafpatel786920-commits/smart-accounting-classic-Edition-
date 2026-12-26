@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -7,6 +7,8 @@ import {
   LogIn,
   Maximize2,
   Minimize2,
+  Play,
+  ShieldCheck,
   UserCheck,
   X,
 } from 'lucide-react';
@@ -27,60 +29,68 @@ type GatewayView = 'gateway' | 'activate' | 'login' | 'modules' | 'shortcuts';
 type ShowcaseTabId = 'countries' | 'billing' | 'inventory' | 'reports' | 'keyboard';
 
 interface GatewayOption {
-  id: 'activate' | 'login' | 'modules' | 'shortcuts';
+  id: 'activate' | 'login' | 'free' | 'modules' | 'shortcuts';
   hotkey: string;
   label: string;
   sublabel: string;
+  badge?: string;
 }
 
 const GATEWAY_OPTIONS: GatewayOption[] = [
   {
-    id: 'activate',
-    hotkey: 'A',
-    label: 'Activate New License',
-    sublabel: 'Key, ID & password',
-  },
-  {
     id: 'login',
     hotkey: 'L',
     label: 'License Login',
-    sublabel: 'Sign in to books',
+    sublabel: 'Sign in with your User ID & Password to open cloud books',
+    badge: 'Primary',
+  },
+  {
+    id: 'activate',
+    hotkey: 'A',
+    label: 'Activate New License',
+    sublabel: 'First-time setup using Activation Key, custom ID & password',
+  },
+  {
+    id: 'free',
+    hotkey: 'W',
+    label: 'Start Free Workspace',
+    sublabel: 'Offline trial preview without activation (date locked to today)',
   },
   {
     id: 'modules',
     hotkey: 'F',
-    label: 'Suite Modules',
-    sublabel: 'Vouchers & reports',
+    label: 'Suite Modules & Capabilities',
+    sublabel: 'Review vouchers, multi-godown inventory, GST/VAT & payroll tools',
   },
   {
     id: 'shortcuts',
     hotkey: 'S',
-    label: 'Shortcut Keys',
-    sublabel: 'Desktop controls',
+    label: 'Desktop Shortcut Keys',
+    sublabel: 'Keyboard navigation controls for rapid voucher entry',
   },
 ];
 
 const AD_CAPABILITIES = [
   {
-    index: '01.',
+    index: '01',
     title: 'Multi-Country Tax & Currencies',
     detail:
       '22+ country presets (India, UAE, Saudi, UK, US, EU, Singapore) with auto Currency, GST/VAT/Sales Tax & FY rules.',
   },
   {
-    index: '02.',
+    index: '02',
     title: 'Billing & Slab Price Lists',
     detail:
       'Pick a Price Level on Sales bills and auto-fill quantity-slab Rates and Discount % with GST, VAT, or Sales Tax.',
   },
   {
-    index: '03.',
+    index: '03',
     title: 'Multi-Godown & BOM Inventory',
     detail:
       'Bill directly from any Godown, view warehouse-wise closing stock, and convert raw materials via Bill of Materials.',
   },
   {
-    index: '04.',
+    index: '04',
     title: 'Instant Statutory & Cloud Books',
     detail:
       'Live Trial Balance, P&L, Balance Sheet, GSTR/VAT summaries, TDS, BRS & desktop keyboard speed per license.',
@@ -181,12 +191,12 @@ const SHOWCASE_TABS: {
 ];
 
 const DESKTOP_SHORTCUTS = [
-  { key: 'A', desc: 'Open Activate New License form' },
   { key: 'L', desc: 'Open License Login (ID & Password)' },
+  { key: 'A', desc: 'Open Activate New License form' },
+  { key: 'W', desc: 'Launch Free Workspace preview' },
   { key: 'F / S', desc: 'Browse suite modules or shortcut guide' },
-  { key: '← / →', desc: 'Move focus across gateway options' },
-  { key: 'Enter', desc: 'Activate the highlighted gateway option' },
-  { key: 'Esc', desc: 'Return to gateway options' },
+  { key: '↑ / ↓', desc: 'Move selection across gateway options' },
+  { key: 'Enter / Esc', desc: 'Open highlighted item or return to Gateway' },
 ];
 
 interface LoginScreenProps {
@@ -321,11 +331,18 @@ export function LoginScreen({
     }
   };
 
-  const activateOption = useCallback((optId: GatewayOption['id']) => {
-    setError('');
-    setNotice('');
-    setView(optId);
-  }, []);
+  const activateOption = useCallback(
+    (optId: GatewayOption['id']) => {
+      setError('');
+      setNotice('');
+      if (optId === 'free') {
+        onStartFreeWorkspace();
+        return;
+      }
+      setView(optId);
+    },
+    [onStartFreeWorkspace]
+  );
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -347,10 +364,10 @@ export function LoginScreen({
 
       if (inInput || view !== 'gateway' || loading) return;
 
-      if (e.key === 'ArrowRight') {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
         e.preventDefault();
         setActiveIndex((i) => (i + 1) % GATEWAY_OPTIONS.length);
-      } else if (e.key === 'ArrowLeft') {
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
         e.preventDefault();
         setActiveIndex((i) => (i - 1 + GATEWAY_OPTIONS.length) % GATEWAY_OPTIONS.length);
       } else if (e.key === 'Enter') {
@@ -375,9 +392,9 @@ export function LoginScreen({
   const activeShowcase = SHOWCASE_TABS.find((t) => t.id === showcaseTab) || SHOWCASE_TABS[0];
 
   return (
-    <div className="h-[100dvh] w-screen overflow-hidden flex flex-col bg-[#D5DCE4] dark:bg-[#0B1220] text-[var(--sa-text)]">
-      {/* Top Classic Workspace Title Bar */}
-      <header className="h-10 px-4 sm:px-5 bg-[var(--sa-navy)] text-white border-b border-black/30 flex items-center justify-between gap-4 shrink-0 z-30">
+    <div className="h-[100dvh] w-screen overflow-hidden flex flex-col bg-[#e6ecf4] dark:bg-[#09101d] text-[var(--sa-text)]">
+      {/* Top Classic ERP Title Bar */}
+      <header className="h-10 px-4 sm:px-5 bg-[#152c4e] dark:bg-[#0f1d33] text-white border-b border-black/30 flex items-center justify-between gap-4 shrink-0 z-30">
         <div className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
           <BrandMark size={24} />
           <span className="font-display font-bold text-[14.5px] tracking-wide text-white whitespace-nowrap shrink-0">
@@ -385,7 +402,7 @@ export function LoginScreen({
           </span>
         </div>
 
-        <nav className="hidden lg:flex items-center gap-5 text-[12.5px] font-medium text-white/85">
+        <nav className="hidden lg:flex items-center gap-5 text-[12px] font-semibold text-white/80">
           <button
             type="button"
             onClick={() => {
@@ -393,8 +410,8 @@ export function LoginScreen({
               setNotice('');
               setView('gateway');
             }}
-            className={`hover:text-white cursor-pointer whitespace-nowrap shrink-0 ${
-              view === 'gateway' ? 'text-white underline underline-offset-4' : ''
+            className={`hover:text-white cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+              view === 'gateway' ? 'text-white underline underline-offset-4 decoration-[#5eead4]' : ''
             }`}
           >
             Gateway
@@ -404,23 +421,10 @@ export function LoginScreen({
             onClick={() => {
               setError('');
               setNotice('');
-              setView('activate');
-            }}
-            className={`hover:text-white cursor-pointer whitespace-nowrap shrink-0 ${
-              view === 'activate' ? 'text-white underline underline-offset-4' : ''
-            }`}
-          >
-            Activate New License
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setError('');
-              setNotice('');
               setView('login');
             }}
-            className={`hover:text-white cursor-pointer whitespace-nowrap shrink-0 ${
-              view === 'login' ? 'text-white underline underline-offset-4' : ''
+            className={`hover:text-white cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+              view === 'login' ? 'text-white underline underline-offset-4 decoration-[#5eead4]' : ''
             }`}
           >
             License Login
@@ -430,10 +434,23 @@ export function LoginScreen({
             onClick={() => {
               setError('');
               setNotice('');
+              setView('activate');
+            }}
+            className={`hover:text-white cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+              view === 'activate' ? 'text-white underline underline-offset-4 decoration-[#5eead4]' : ''
+            }`}
+          >
+            Activate License
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setError('');
+              setNotice('');
               setView('modules');
             }}
-            className={`hover:text-white cursor-pointer whitespace-nowrap shrink-0 ${
-              view === 'modules' ? 'text-white underline underline-offset-4' : ''
+            className={`hover:text-white cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+              view === 'modules' ? 'text-white underline underline-offset-4 decoration-[#5eead4]' : ''
             }`}
           >
             Suite Modules
@@ -445,8 +462,8 @@ export function LoginScreen({
               setNotice('');
               setView('shortcuts');
             }}
-            className={`hover:text-white cursor-pointer whitespace-nowrap shrink-0 ${
-              view === 'shortcuts' ? 'text-white underline underline-offset-4' : ''
+            className={`hover:text-white cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+              view === 'shortcuts' ? 'text-white underline underline-offset-4 decoration-[#5eead4]' : ''
             }`}
           >
             Shortcuts
@@ -458,7 +475,7 @@ export function LoginScreen({
             type="button"
             data-fullscreen-toggle="true"
             onClick={() => void toggleFullscreen()}
-            className="h-7 px-2.5 rounded-[2px] hover:bg-white/15 inline-flex items-center gap-1.5 text-[12px] text-white/95 cursor-pointer whitespace-nowrap shrink-0"
+            className="h-7 px-2.5 rounded-[3px] hover:bg-white/10 inline-flex items-center gap-1.5 text-[11.5px] font-medium text-white/90 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
             title={isFullscreen ? 'Exit Full Screen' : 'Full Screen'}
             aria-label={isFullscreen ? 'Exit Full Screen' : 'Full Screen'}
           >
@@ -473,48 +490,52 @@ export function LoginScreen({
               setNotice('');
               setView('login');
             }}
-            className="h-7 px-3 rounded-[2px] bg-[var(--sa-accent)] hover:bg-[var(--sa-accent-hover)] text-white text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+            className="h-7 px-3 rounded-[3px] bg-[#0d7468] hover:bg-[#0a5e54] text-white text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
           >
             <LogIn className="w-3.5 h-3.5" />
-            <span>Login</span>
+            <span>Sign In</span>
           </button>
         </div>
       </header>
 
-      {/* Main Full-Screen Split Showcase & Desktop Gateway Workspace */}
+      {/* Main Classic Split Workspace */}
       <main className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden px-3 sm:px-4 py-2.5 flex flex-col gap-2.5">
         <div className="w-full flex-1 min-h-0 flex flex-col gap-2.5">
-          {/* Primary Row: Left App Advertising + Interactive Showcase | Right Workspace Access */}
-          <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
-            {/* Left Advertising & Product Showcase Panel (6 cols) */}
-            <section className="lg:col-span-6 min-h-0 bg-[var(--sa-surface)] border border-[var(--sa-border-strong)] rounded-[2px] p-4 xl:p-5 flex flex-col justify-between gap-2.5">
-              <div className="flex-1 min-h-0 flex flex-col justify-between gap-2.5">
-                <div className="space-y-1.5">
-                  <div className="text-[11.5px] font-semibold text-[var(--sa-accent-text)] flex flex-wrap items-center gap-2">
-                    <span>Global Software</span>
-                    <span aria-hidden="true">·</span>
-                    <span>Multi-Country Cloud Accounting ERP</span>
-                  </div>
+          {/* Primary Row: Left Accounting Ledger Specification Sheet | Right Desktop Gateway Window */}
+          <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-stretch">
+            {/* Left Sheet: Classic Product & Capability Specification (6 cols) */}
+            <section className="lg:col-span-6 min-h-0 bg-[var(--sa-surface)] border border-[#b9c7da] dark:border-[#2c3d59] rounded-[3px] overflow-hidden flex flex-col shadow-2xs">
+              <div className="bg-[#eef3fa] dark:bg-[#18253b] border-b border-[#b9c7da] dark:border-[#324666] px-4 py-1.5 flex items-center justify-between gap-2 shrink-0">
+                <span className="text-[11.5px] font-bold uppercase tracking-wide text-[#152c4e] dark:text-[#e2eaf6]">
+                  Global Software · Accounting ERP Overview
+                </span>
+                <span className="font-mono text-[11px] font-semibold text-[var(--sa-accent-text)]">
+                  Multi-Country Edition
+                </span>
+              </div>
 
-                  <h1 className="font-display text-[22px] xl:text-[26px] leading-[1.15] font-bold tracking-tight text-[var(--sa-text)] [text-wrap:balance]">
+              <div className="p-4 xl:p-5 flex-1 min-h-0 flex flex-col justify-between gap-3 overflow-y-auto">
+                <div className="space-y-2 shrink-0">
+                  <h1 className="font-display text-[21px] xl:text-[24px] leading-[1.18] font-bold tracking-tight text-[#152c4e] dark:text-white [text-wrap:balance]">
                     Multi-Country GST, VAT &amp; Inventory Built for Speed
                   </h1>
-
-                  <p className="text-[13px] text-[var(--sa-text-secondary)] leading-snug">
-                    Smart Accounting (Classic Edition) supports 22+ country presets with auto local Currency, GST/VAT/Sales Tax, Price List slabs, multi-godown stock, and BOM production in one place.
+                  <p className="text-[12.5px] text-[var(--sa-text-secondary)] leading-relaxed">
+                    Smart Accounting (Classic Edition) unifies 22+ country tax &amp; currency presets, quantity-slab Price Lists, multi-godown billing, BOM production, and statutory reports inside one keyboard-first desktop ledger.
                   </p>
                 </div>
 
-                {/* 4 Core Capabilities */}
-                <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {AD_CAPABILITIES.map((cap) => (
+                {/* Hairline 2x2 Capability Grid (No card-in-card nesting) */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 border border-[#cfdbe9] dark:border-[#2c3d59] divide-y sm:divide-y-0 sm:divide-x divide-[#cfdbe9] dark:divide-[#2c3d59]">
+                  {AD_CAPABILITIES.map((cap, idx) => (
                     <div
                       key={cap.index}
-                      className="p-2.5 rounded-[2px] border border-[var(--sa-border)] bg-[var(--sa-surface-alt)]/45 flex flex-col justify-center space-y-0.5"
+                      className={`px-3 py-2.5 flex flex-col justify-center gap-0.5 ${
+                        idx >= 2 ? 'sm:border-t sm:border-[#cfdbe9] dark:sm:border-[#2c3d59]' : ''
+                      } ${idx % 2 === 1 ? 'bg-[#fafcff] dark:bg-[#121c2e]' : ''}`}
                     >
-                      <div className="text-[12.5px] font-bold text-[var(--sa-text)]">
-                        <span className="font-mono text-[var(--sa-accent-text)] mr-1">
-                          {cap.index}
+                      <div className="text-[12px] font-bold text-[#152c4e] dark:text-[#e2eaf6] flex items-baseline gap-1.5">
+                        <span className="font-mono text-[11px] font-bold text-[var(--sa-accent-text)]">
+                          {cap.index}.
                         </span>
                         <span>{cap.title}</span>
                       </div>
@@ -525,24 +546,26 @@ export function LoginScreen({
                   ))}
                 </div>
 
-                {/* Compact Interactive Product Showcase Tabs */}
-                <div className="border border-[var(--sa-border)] rounded-[2px] bg-[var(--sa-surface-alt)]/55 overflow-hidden shrink-0">
-                  <div className="px-2.5 py-1.5 border-b border-[var(--sa-border)] bg-[var(--sa-surface-alt)] flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[11.5px] font-bold text-[var(--sa-text)]">
-                      Inside Suite
+                {/* Inside Suite Segmented Inspector (Clean hairline strip) */}
+                <div className="border border-[#cfdbe9] dark:border-[#2c3d59] shrink-0">
+                  <div className="px-3 py-1.5 border-b border-[#cfdbe9] dark:border-[#2c3d59] bg-[#f4f7fb] dark:bg-[#162238] flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#152c4e] dark:text-[#cbd8ea]">
+                      Suite Architecture
                     </span>
-                    <div className="flex flex-wrap items-center gap-1">
-                      {SHOWCASE_TABS.map((tab) => {
+                    <div className="inline-flex border border-[#b9c7da] dark:border-[#36496b] rounded-[3px] overflow-hidden bg-[var(--sa-surface)]">
+                      {SHOWCASE_TABS.map((tab, i) => {
                         const active = tab.id === showcaseTab;
                         return (
                           <button
                             key={tab.id}
                             type="button"
                             onClick={() => setShowcaseTab(tab.id)}
-                            className={`px-2 py-0.5 text-[11px] font-semibold rounded-[2px] cursor-pointer whitespace-nowrap transition-colors ${
+                            className={`px-2 py-0.5 text-[10.5px] font-bold cursor-pointer whitespace-nowrap transition-colors ${
+                              i > 0 ? 'border-l border-[#d3deec] dark:border-[#2c3d59]' : ''
+                            } ${
                               active
-                                ? 'bg-[var(--sa-navy)] text-white'
-                                : 'text-[var(--sa-text-secondary)] hover:bg-[var(--sa-surface)] hover:text-[var(--sa-text)]'
+                                ? 'bg-[#152c4e] dark:bg-[#0d7468] text-white'
+                                : 'text-[var(--sa-text-secondary)] hover:bg-[var(--sa-surface-hover)]'
                             }`}
                           >
                             {tab.label}
@@ -551,8 +574,8 @@ export function LoginScreen({
                       })}
                     </div>
                   </div>
-                  <div className="px-3 py-2 space-y-1">
-                    <div className="text-[12.5px] font-bold text-[var(--sa-text)] truncate">
+                  <div className="px-3 py-2 space-y-1.5 bg-[var(--sa-surface)]">
+                    <div className="text-[12px] font-bold text-[#152c4e] dark:text-[#e2eaf6] truncate">
                       {activeShowcase.headline}
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-0.5">
@@ -573,543 +596,534 @@ export function LoginScreen({
                 </div>
               </div>
 
-              <div className="pt-2 border-t border-[var(--sa-border)] space-y-1 shrink-0">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-[var(--sa-muted)]">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span>Multi-Country (GST · VAT · Tax)</span>
-                    <span aria-hidden="true">·</span>
-                    <span>Multi-Currency</span>
-                    <span aria-hidden="true">·</span>
-                    <span>Excel &amp; Print</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={onStartFreeWorkspace}
-                    disabled={loading}
-                    className="sa-btn-primary px-3.5 py-1.5 text-[12.5px] whitespace-nowrap"
-                  >
-                    <span>Start Free Workspace</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
+              {/* Left Sheet Footer Action Bar */}
+              <div className="px-4 py-2 border-t-2 border-[#b9c7da] dark:border-[#324666] bg-[#eef3fa] dark:bg-[#18253b] flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <div className="text-[11.5px] text-[var(--sa-muted)]">
+                  Free preview without activation · Date locked to today
                 </div>
-                <div className="text-[11px] text-[var(--sa-muted)]">
-                  Free preview without activation · Voucher date locked to today (activate license for custom dates)
-                </div>
+                <button
+                  type="button"
+                  onClick={onStartFreeWorkspace}
+                  disabled={loading}
+                  className="h-7 px-3 rounded-[3px] bg-[#0d7468] hover:bg-[#0a5e54] text-white text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                >
+                  <Play className="w-3 h-3" />
+                  <span>Start Free Workspace</span>
+                </button>
               </div>
             </section>
 
             {/* Right Classic Desktop Gateway Dialog (6 cols) */}
-            <section className="lg:col-span-6 min-h-0 bg-[var(--sa-surface)] border border-[var(--sa-border-strong)] rounded-[2px] shadow-md overflow-hidden flex flex-col">
-            {/* Classic Window Title Strip */}
-            <div className="h-7 px-3 bg-[#7EB6EA] dark:bg-[#1E3A5F] text-[#0F172A] dark:text-white border-b border-[var(--sa-border-strong)] flex items-center justify-between shrink-0">
-              <span className="text-[12px] font-bold tracking-wide">
-                {view === 'gateway'
-                  ? 'Workspace Access'
-                  : view === 'activate'
-                    ? 'Workspace Access — Activate New License'
-                    : view === 'login'
-                      ? 'Workspace Access — License Login'
-                      : view === 'modules'
-                        ? 'Workspace Access — Suite Modules'
-                        : 'Workspace Access — Keyboard Shortcuts'}
-              </span>
-              {view !== 'gateway' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setError('');
-                    setNotice('');
-                    setView('gateway');
-                  }}
-                  aria-label="Back to gateway options"
-                  className="p-0.5 rounded-[2px] hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-
-            {/* Dialog Body */}
-            <div className="p-4 xl:p-5 flex-1 min-h-0 flex flex-col justify-between gap-2.5 overflow-y-auto">
-              <div className="flex-1 flex flex-col">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[var(--sa-border)] shrink-0">
-                  <div className="flex items-center gap-2.5">
-                    <BrandMark size={34} />
-                    <div>
-                      <h2 className="font-display text-[15.5px] font-bold text-[var(--sa-text)] [text-wrap:balance]">
-                        Smart Accounting (Classic Edition)
-                      </h2>
-                      <p className="text-[12px] text-[var(--sa-muted)]">
-                        Global Software · Activate your license key or sign in
-                      </p>
-                    </div>
-                  </div>
-                  {view !== 'gateway' && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setError('');
-                        setNotice('');
-                        setView('gateway');
-                      }}
-                      className="sa-btn self-start sm:self-auto py-1 px-2.5 text-[12px]"
-                    >
-                      <ArrowLeft className="w-3.5 h-3.5" />
-                      <span>Back (Esc)</span>
-                    </button>
-                  )}
+            <section className="lg:col-span-6 min-h-0 bg-[var(--sa-surface)] border border-[#b9c7da] dark:border-[#2c3d59] rounded-[3px] shadow-2xs overflow-hidden flex flex-col">
+              {/* Authoritative Financial Navy Window Title Bar */}
+              <div className="bg-[#152c4e] dark:bg-[#132238] text-white border-b border-black/25 px-3.5 py-1.5 flex items-center justify-between shrink-0">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#5eead4] shrink-0" />
+                  <span className="text-[11.5px] font-bold uppercase tracking-wider">
+                    {view === 'gateway'
+                      ? 'Gateway of Smart Accounting'
+                      : view === 'activate'
+                        ? 'Gateway — Activate New License'
+                        : view === 'login'
+                          ? 'Gateway — License Sign In'
+                          : view === 'modules'
+                            ? 'Gateway — Suite Modules'
+                            : 'Gateway — Keyboard Shortcuts'}
+                  </span>
                 </div>
-
-                {error && (
-                  <div
-                    role="alert"
-                    className="mt-2.5 rounded-[2px] border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 px-3 py-1.5 text-[12.5px] font-medium shrink-0"
+                {view !== 'gateway' ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setError('');
+                      setNotice('');
+                      setView('gateway');
+                    }}
+                    aria-label="Back to gateway options"
+                    className="px-1.5 py-0.5 rounded-[2px] hover:bg-white/15 text-[11px] font-mono inline-flex items-center gap-1 cursor-pointer"
                   >
-                    {error}
-                  </div>
+                    <span>Esc</span>
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                ) : (
+                  <span className="font-mono text-[10.5px] text-white/75">
+                    Press A / L / W / F / S
+                  </span>
                 )}
+              </div>
 
-                {notice && (
-                  <div className="mt-2.5 rounded-[2px] border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 px-3 py-1.5 text-[12.5px] font-medium shrink-0">
-                    {notice}
-                  </div>
-                )}
-
-                <div className="flex-1 flex flex-col justify-center">
-
-                {view === 'gateway' && (
-                  <div className="pt-3.5 text-center space-y-3.5">
-                    <div className="space-y-0.5">
-                      <p className="text-[13.5px] font-medium text-[var(--sa-text)]">
-                        Select an access option to activate your license or open your company books.
-                      </p>
-                      <p className="text-[12px] text-[var(--sa-muted)]">
-                        Click a button, use Left/Right arrows + Enter, or press a shortcut key:
-                      </p>
-                    </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-left">
-                      {GATEWAY_OPTIONS.map((opt, idx) => {
-                        const isActive = idx === activeIndex;
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            disabled={loading}
-                            onMouseEnter={() => setActiveIndex(idx)}
-                            onFocus={() => setActiveIndex(idx)}
-                            onClick={() => {
-                              setActiveIndex(idx);
-                              activateOption(opt.id);
-                            }}
-                            className={`px-2.5 py-2 rounded-[2px] border transition-colors cursor-pointer flex flex-col justify-between min-h-[62px] focus-visible:outline-none ${
-                              isActive
-                                ? 'border-[#D97706] ring-1 ring-[#D97706] bg-[#FFFBEB] dark:bg-[#1E293B] text-[var(--sa-text)]'
-                                : 'border-[var(--sa-border-strong)] bg-[var(--sa-surface-alt)]/50 hover:bg-[var(--sa-surface-hover)] text-[var(--sa-text)]'
-                            }`}
-                          >
-                            <div className="flex items-start gap-1 text-[12.5px] font-semibold leading-snug">
-                              <span className="font-mono font-bold text-[#0369A1] dark:text-[#38BDF8] shrink-0">
-                                {opt.hotkey}:
-                              </span>
-                              <span>{opt.label}</span>
-                            </div>
-                            <div className="text-[11px] text-[var(--sa-muted)] mt-0.5">
-                              {opt.sublabel}
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    <div className="pt-1 flex flex-wrap items-center justify-center gap-2">
-                      <button
-                        type="button"
-                        disabled={loading}
-                        onClick={() => activateOption('activate')}
-                        className="sa-btn-primary px-4 py-1.5 text-[13px]"
-                      >
-                        <KeyRound className="w-4 h-4" />
-                        <span>Activate New License</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={loading}
-                        onClick={() => activateOption('login')}
-                        className="sa-btn px-3.5 py-1.5 text-[12.5px] font-semibold"
-                      >
-                        <LogIn className="w-4 h-4" />
-                        <span>License Login</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={loading}
-                        onClick={onStartFreeWorkspace}
-                        className="sa-btn px-3.5 py-1.5 text-[12.5px] font-semibold"
-                        title="Open free preview without sign-in (voucher date locked to today)"
-                      >
-                        Start Free Workspace
-                      </button>
-                    </div>
-
-                    <div className="pt-2 border-t border-[var(--sa-border)] text-[12px] text-[var(--sa-text-secondary)]">
-                      <span className="font-medium">For license key visit : </span>
-                      <a
-                        href="https://global-software-solutions-website.ai.studio"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="font-semibold text-[var(--sa-accent-text)] hover:underline break-all"
-                      >
-                        https://global-software-solutions-website.ai.studio
-                      </a>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-left">
-                      <div className="px-2.5 py-2 rounded-[2px] border border-[var(--sa-border)] bg-[var(--sa-surface-alt)]/55">
-                        <div className="font-mono text-[11px] font-bold text-[var(--sa-accent-text)]">
-                          STEP 01
-                        </div>
-                        <div className="text-[12px] font-bold text-[var(--sa-text)]">
-                          Get Activation Key
-                        </div>
-                        <div className="text-[11px] text-[var(--sa-muted)]">
-                          Issued key via WhatsApp or portal
-                        </div>
-                      </div>
-                      <div className="px-2.5 py-2 rounded-[2px] border border-[var(--sa-border)] bg-[var(--sa-surface-alt)]/55">
-                        <div className="font-mono text-[11px] font-bold text-[var(--sa-accent-text)]">
-                          STEP 02
-                        </div>
-                        <div className="text-[12px] font-bold text-[var(--sa-text)]">
-                          Set ID &amp; Password
-                        </div>
-                        <div className="text-[11px] text-[var(--sa-muted)]">
-                          Activate once with your custom ID
-                        </div>
-                      </div>
-                      <div className="px-2.5 py-2 rounded-[2px] border border-[var(--sa-border)] bg-[var(--sa-surface-alt)]/55">
-                        <div className="font-mono text-[11px] font-bold text-[var(--sa-accent-text)]">
-                          STEP 03
-                        </div>
-                        <div className="text-[12px] font-bold text-[var(--sa-text)]">
-                          Manage Books
-                        </div>
-                        <div className="text-[11px] text-[var(--sa-muted)]">
-                          Billing, inventory &amp; GST reports
-                        </div>
+              {/* Dialog Body */}
+              <div className="p-4 xl:p-5 flex-1 min-h-0 flex flex-col justify-between gap-3 overflow-y-auto">
+                <div className="flex-1 flex flex-col">
+                  {/* Classic Company/Software Identity Strip */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-[#cfdbe9] dark:border-[#2c3d59] shrink-0">
+                    <div className="flex items-center gap-2.5">
+                      <BrandMark size={34} />
+                      <div>
+                        <h2 className="font-display text-[15px] font-bold text-[#152c4e] dark:text-white leading-tight">
+                          Smart Accounting (Classic Edition)
+                        </h2>
+                        <p className="text-[11.5px] text-[var(--sa-muted)]">
+                          License Authentication &amp; Cloud Ledger Access
+                        </p>
                       </div>
                     </div>
-                  </div>
-                )}
-
-                {view === 'activate' && (
-                  <div className="pt-3 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[12px] font-semibold text-[var(--sa-text-secondary)]">
-                        Enter your Activation Key to set up your Login ID &amp; Password
-                      </span>
+                    {view !== 'gateway' && (
                       <button
                         type="button"
                         onClick={() => {
                           setError('');
                           setNotice('');
-                          setView('login');
+                          setView('gateway');
                         }}
-                        className="text-[12px] font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer whitespace-nowrap shrink-0"
+                        className="sa-btn self-start sm:self-auto !min-h-[28px] !py-1 !px-2.5 text-[11.5px]"
                       >
-                        Already Activated? Login
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                        <span>Back (Esc)</span>
                       </button>
-                    </div>
-
-                    <form onSubmit={handleActivateSubmit} className="space-y-2 select-text">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        <div>
-                          <label
-                            className="block text-[12px] font-semibold text-[var(--sa-text-secondary)] mb-0.5"
-                            htmlFor="act-key"
-                          >
-                            Activation Key
-                          </label>
-                          <div className="relative">
-                            <KeyRound className="w-3.5 h-3.5 text-[var(--sa-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                            <input
-                              id="act-key"
-                              type="text"
-                              autoFocus
-                              required
-                              value={activationKey}
-                              onChange={(e) => setActivationKey(e.target.value.toUpperCase())}
-                              placeholder="SA-XXXX-XXXX-XXXX"
-                              className="sa-input w-full !pl-8 font-mono uppercase"
-                            />
-                          </div>
-                        </div>
-
-                        <div>
-                          <label
-                            className="block text-[12px] font-semibold text-[var(--sa-text-secondary)] mb-0.5"
-                            htmlFor="act-user-id"
-                          >
-                            User ID (Login ID)
-                          </label>
-                          <div className="relative">
-                            <UserCheck className="w-3.5 h-3.5 text-[var(--sa-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                            <input
-                              id="act-user-id"
-                              type="text"
-                              required
-                              value={activateUserId}
-                              onChange={(e) => setActivateUserId(e.target.value)}
-                              placeholder="Choose ID (e.g. ganesh_traders)"
-                              className="sa-input w-full !pl-8"
-                            />
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        <div>
-                          <label
-                            className="block text-[12px] font-semibold text-[var(--sa-text-secondary)] mb-0.5"
-                            htmlFor="act-pass"
-                          >
-                            Password
-                          </label>
-                          <div className="relative">
-                            <KeyRound className="w-3.5 h-3.5 text-[var(--sa-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                            <input
-                              id="act-pass"
-                              type="password"
-                              required
-                              value={activatePassword}
-                              onChange={(e) => setActivatePassword(e.target.value)}
-                              placeholder="Min 6 characters"
-                              className="sa-input w-full !pl-8"
-                            />
-                          </div>
-                        </div>
-
-                        <div>
-                          <label
-                            className="block text-[12px] font-semibold text-[var(--sa-text-secondary)] mb-0.5"
-                            htmlFor="act-retype"
-                          >
-                            Retype Password
-                          </label>
-                          <div className="relative">
-                            <KeyRound className="w-3.5 h-3.5 text-[var(--sa-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                            <input
-                              id="act-retype"
-                              type="password"
-                              required
-                              value={activateRetypePassword}
-                              onChange={(e) => setActivateRetypePassword(e.target.value)}
-                              placeholder="Re-enter password"
-                              className="sa-input w-full !pl-8"
-                            />
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-[11.5px] text-[var(--sa-muted)]">
-                          After activation, sign in using your ID &amp; password
-                        </span>
-                        <button
-                          type="submit"
-                          disabled={loading}
-                          className="sa-btn-primary px-4"
-                        >
-                          {loading ? 'Activating...' : 'Activate License'}
-                        </button>
-                      </div>
-                    </form>
-
-                    <div className="pt-2 border-t border-[var(--sa-border)] text-[12px] text-[var(--sa-text-secondary)]">
-                      <span className="font-medium">For license key visit : </span>
-                      <a
-                        href="https://global-software-solutions-website.ai.studio"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="font-semibold text-[var(--sa-accent-text)] hover:underline break-all"
-                      >
-                        https://global-software-solutions-website.ai.studio
-                      </a>
-                    </div>
+                    )}
                   </div>
-                )}
 
-                {view === 'login' && (
-                  <div className="pt-3.5 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[12px] font-semibold text-[var(--sa-text-secondary)]">
-                        Sign in with your activated License ID and Password
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setError('');
-                          setNotice('');
-                          setView('activate');
-                        }}
-                        className="text-[12px] font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer whitespace-nowrap shrink-0"
-                      >
-                        Activate New License
-                      </button>
+                  {error && (
+                    <div
+                      role="alert"
+                      className="mt-2.5 rounded-[3px] border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 px-3 py-1.5 text-[12px] font-medium shrink-0"
+                    >
+                      {error}
                     </div>
+                  )}
 
-                    <form onSubmit={handleLicenseLoginSubmit} className="space-y-2.5 select-text">
-                      <div>
-                        <label
-                          className="block text-[12px] font-semibold text-[var(--sa-text-secondary)] mb-0.5"
-                          htmlFor="login-user-id"
-                        >
-                          User ID (Login ID)
-                        </label>
-                        <div className="relative">
-                          <UserCheck className="w-3.5 h-3.5 text-[var(--sa-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                          <input
-                            id="login-user-id"
-                            type="text"
-                            autoFocus
-                            required
-                            value={loginUserId}
-                            onChange={(e) => setLoginUserId(e.target.value)}
-                            placeholder="Enter your activated Login ID"
-                            className="sa-input w-full !pl-8"
-                          />
-                        </div>
-                      </div>
-
-                      <div>
-                        <label
-                          className="block text-[12px] font-semibold text-[var(--sa-text-secondary)] mb-0.5"
-                          htmlFor="login-password"
-                        >
-                          Password
-                        </label>
-                        <div className="relative">
-                          <KeyRound className="w-3.5 h-3.5 text-[var(--sa-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                          <input
-                            id="login-password"
-                            type="password"
-                            required
-                            value={loginPassword}
-                            onChange={(e) => setLoginPassword(e.target.value)}
-                            placeholder="Enter your password"
-                            className="sa-input w-full !pl-8"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="pt-1 flex justify-end">
-                        <button
-                          type="submit"
-                          disabled={loading}
-                          className="sa-btn-primary px-5"
-                        >
-                          {loading ? 'Signing In...' : 'Sign In to Workspace'}
-                        </button>
-                      </div>
-                    </form>
-
-                    <div className="pt-2.5 border-t border-[var(--sa-border)] flex flex-col gap-1 text-[12px] text-[var(--sa-text-secondary)]">
-                      <div>
-                        <span className="font-medium">For license key visit : </span>
-                        <a
-                          href="https://global-software-solutions-website.ai.studio"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="font-semibold text-[var(--sa-accent-text)] hover:underline break-all"
-                        >
-                          https://global-software-solutions-website.ai.studio
-                        </a>
-                      </div>
-                      <div className="text-[11.5px] text-[var(--sa-muted)]">
-                        New license? Click <span className="font-semibold text-[var(--sa-text)]">Activate New License</span> above or preview with <span className="font-semibold text-[var(--sa-text)]">Start Free Workspace</span>.
-                      </div>
+                  {notice && (
+                    <div className="mt-2.5 rounded-[3px] border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 px-3 py-1.5 text-[12px] font-medium shrink-0">
+                      {notice}
                     </div>
-                  </div>
-                )}
+                  )}
 
-                {view === 'modules' && (
-                  <div className="pt-3 space-y-2.5">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {AD_CAPABILITIES.map((mod) => (
-                        <div
-                          key={mod.index}
-                          className="p-2.5 border border-[var(--sa-border)] rounded-[2px] bg-[var(--sa-surface-alt)]/50 space-y-0.5"
-                        >
-                          <div className="flex items-center gap-1.5 text-[12.5px] font-bold text-[var(--sa-text)]">
-                            <Layers className="w-3.5 h-3.5 text-[var(--sa-accent-text)] shrink-0" />
-                            <span>{mod.title}</span>
+                  <div className="flex-1 flex flex-col justify-center">
+                    {view === 'gateway' && (
+                      <div className="pt-3 space-y-3">
+                        {/* Classic Vertical Software Menu List */}
+                        <div className="border border-[#b9c7da] dark:border-[#2c3d59] rounded-[3px] overflow-hidden">
+                          <div className="bg-[#f4f7fb] dark:bg-[#162238] border-b border-[#cfdbe9] dark:border-[#2c3d59] px-3 py-1.5 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#152c4e] dark:text-[#cbd8ea]">
+                            <span>Select Access Mode</span>
+                            <span className="font-mono font-normal text-[var(--sa-muted)] normal-case">
+                              ↑ ↓ + Enter or Hotkey
+                            </span>
                           </div>
-                          <p className="text-[11.5px] text-[var(--sa-muted)] leading-snug">
-                            {mod.detail}
-                          </p>
+                          <div className="divide-y divide-[#e3eaf3] dark:divide-[#24324b]">
+                            {GATEWAY_OPTIONS.map((opt, idx) => {
+                              const isActive = idx === activeIndex;
+                              return (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  disabled={loading}
+                                  onMouseEnter={() => setActiveIndex(idx)}
+                                  onFocus={() => setActiveIndex(idx)}
+                                  onClick={() => {
+                                    setActiveIndex(idx);
+                                    activateOption(opt.id);
+                                  }}
+                                  className={`w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-3 cursor-pointer transition-colors focus-visible:outline-none ${
+                                    isActive
+                                      ? 'bg-[#152c4e] dark:bg-[#0f766e] text-white'
+                                      : 'bg-[var(--sa-surface)] hover:bg-[#eaf1fa] dark:hover:bg-[#182740] text-[var(--sa-text)]'
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-3 min-w-0">
+                                    <span
+                                      className={`w-6 h-6 rounded-[2px] font-mono text-[12px] font-bold inline-flex items-center justify-center shrink-0 border ${
+                                        isActive
+                                          ? 'bg-white/15 border-white/30 text-[#5eead4]'
+                                          : 'bg-[#eef3fa] dark:bg-[#162238] border-[#c5d1e0] dark:border-[#324666] text-[#0b6e63] dark:text-[#2dd4bf]'
+                                      }`}
+                                    >
+                                      {opt.hotkey}
+                                    </span>
+                                    <div className="min-w-0">
+                                      <div className="text-[13px] font-bold leading-tight truncate">
+                                        {opt.label}
+                                      </div>
+                                      <div
+                                        className={`text-[11px] truncate ${
+                                          isActive ? 'text-white/80' : 'text-[var(--sa-muted)]'
+                                        }`}
+                                      >
+                                        {opt.sublabel}
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <ArrowRight
+                                    className={`w-4 h-4 shrink-0 ${
+                                      isActive ? 'text-[#5eead4]' : 'text-[var(--sa-muted)]'
+                                    }`}
+                                  />
+                                </button>
+                              );
+                            })}
+                          </div>
                         </div>
-                      ))}
-                    </div>
-                    <div className="flex justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => activateOption('activate')}
-                        className="sa-btn-primary"
-                      >
-                        <span>Activate New License</span>
-                        <ArrowRight className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                )}
 
-                {view === 'shortcuts' && (
-                  <div className="pt-3 space-y-2.5">
-                    <div className="border border-[var(--sa-border)] rounded-[2px] divide-y divide-[var(--sa-border)]">
-                      {DESKTOP_SHORTCUTS.map((sc) => (
-                        <div
-                          key={sc.key}
-                          className="px-3 py-1.5 flex items-center justify-between gap-4 text-[12.5px]"
-                        >
-                          <span className="text-[var(--sa-text-secondary)]">{sc.desc}</span>
-                          <span className="font-mono font-bold text-[var(--sa-navy)] dark:text-[#5eead4] shrink-0 tabular-nums">
-                            {sc.key}
+                        {/* Hairline Onboarding Steps Ledger Bar */}
+                        <div className="border border-[#cfdbe9] dark:border-[#2c3d59] grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[#cfdbe9] dark:divide-[#2c3d59] bg-[#fafcff] dark:bg-[#121c2e]">
+                          <div className="px-3 py-2">
+                            <div className="font-mono text-[10.5px] font-bold text-[var(--sa-accent-text)]">
+                              01. LICENSE KEY
+                            </div>
+                            <div className="text-[11.5px] font-semibold text-[var(--sa-text)]">
+                              Obtain activation key
+                            </div>
+                          </div>
+                          <div className="px-3 py-2">
+                            <div className="font-mono text-[10.5px] font-bold text-[var(--sa-accent-text)]">
+                              02. ACTIVATE ONCE
+                            </div>
+                            <div className="text-[11.5px] font-semibold text-[var(--sa-text)]">
+                              Set your ID &amp; password
+                            </div>
+                          </div>
+                          <div className="px-3 py-2">
+                            <div className="font-mono text-[10.5px] font-bold text-[var(--sa-accent-text)]">
+                              03. OPEN LEDGERS
+                            </div>
+                            <div className="text-[11.5px] font-semibold text-[var(--sa-text)]">
+                              Manage billing &amp; GST
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="text-[11.5px] text-[var(--sa-text-secondary)] flex flex-wrap items-center justify-between gap-2">
+                          <span>
+                            <span className="font-medium text-[var(--sa-muted)]">For license key visit: </span>
+                            <a
+                              href="https://global-software-solutions-website.ai.studio"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="font-semibold text-[var(--sa-accent-text)] hover:underline break-all"
+                            >
+                              https://global-software-solutions-website.ai.studio
+                            </a>
                           </span>
                         </div>
-                      ))}
-                    </div>
-                    <div className="flex justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => activateOption('login')}
-                        className="sa-btn-primary"
-                      >
-                        <span>Go to License Login</span>
-                        <ArrowRight className="w-4 h-4" />
-                      </button>
-                    </div>
+                      </div>
+                    )}
+
+                    {view === 'activate' && (
+                      <div className="pt-3 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[12px] font-semibold text-[var(--sa-text-secondary)]">
+                            Enter your Activation Key to set up your Login ID &amp; Password
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setError('');
+                              setNotice('');
+                              setView('login');
+                            }}
+                            className="text-[12px] font-bold text-[var(--sa-accent-text)] hover:underline cursor-pointer whitespace-nowrap shrink-0"
+                          >
+                            Already Activated? Login ›
+                          </button>
+                        </div>
+
+                        <form onSubmit={handleActivateSubmit} className="space-y-2.5 select-text">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <div>
+                              <label
+                                className="block text-[11.5px] font-bold text-[#152c4e] dark:text-[#cbd8ea] mb-1"
+                                htmlFor="act-key"
+                              >
+                                Activation Key
+                              </label>
+                              <div className="relative">
+                                <KeyRound className="w-3.5 h-3.5 text-[var(--sa-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                <input
+                                  id="act-key"
+                                  type="text"
+                                  autoFocus
+                                  required
+                                  value={activationKey}
+                                  onChange={(e) => setActivationKey(e.target.value.toUpperCase())}
+                                  placeholder="SA-XXXX-XXXX-XXXX"
+                                  className="sa-input w-full !pl-8 font-mono uppercase"
+                                />
+                              </div>
+                            </div>
+
+                            <div>
+                              <label
+                                className="block text-[11.5px] font-bold text-[#152c4e] dark:text-[#cbd8ea] mb-1"
+                                htmlFor="act-user-id"
+                              >
+                                User ID (Login ID)
+                              </label>
+                              <div className="relative">
+                                <UserCheck className="w-3.5 h-3.5 text-[var(--sa-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                <input
+                                  id="act-user-id"
+                                  type="text"
+                                  required
+                                  value={activateUserId}
+                                  onChange={(e) => setActivateUserId(e.target.value)}
+                                  placeholder="Choose ID (e.g. ganesh_traders)"
+                                  className="sa-input w-full !pl-8"
+                                />
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <div>
+                              <label
+                                className="block text-[11.5px] font-bold text-[#152c4e] dark:text-[#cbd8ea] mb-1"
+                                htmlFor="act-pass"
+                              >
+                                Password
+                              </label>
+                              <div className="relative">
+                                <KeyRound className="w-3.5 h-3.5 text-[var(--sa-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                <input
+                                  id="act-pass"
+                                  type="password"
+                                  required
+                                  value={activatePassword}
+                                  onChange={(e) => setActivatePassword(e.target.value)}
+                                  placeholder="Min 6 characters"
+                                  className="sa-input w-full !pl-8"
+                                />
+                              </div>
+                            </div>
+
+                            <div>
+                              <label
+                                className="block text-[11.5px] font-bold text-[#152c4e] dark:text-[#cbd8ea] mb-1"
+                                htmlFor="act-retype"
+                              >
+                                Retype Password
+                              </label>
+                              <div className="relative">
+                                <KeyRound className="w-3.5 h-3.5 text-[var(--sa-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                <input
+                                  id="act-retype"
+                                  type="password"
+                                  required
+                                  value={activateRetypePassword}
+                                  onChange={(e) => setActivateRetypePassword(e.target.value)}
+                                  placeholder="Re-enter password"
+                                  className="sa-input w-full !pl-8"
+                                />
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[11.5px] text-[var(--sa-muted)]">
+                              After activation, sign in using your ID &amp; password
+                            </span>
+                            <button
+                              type="submit"
+                              disabled={loading}
+                              className="sa-btn-primary px-4"
+                            >
+                              {loading ? 'Activating...' : 'Activate License'}
+                            </button>
+                          </div>
+                        </form>
+
+                        <div className="pt-2 border-t border-[#cfdbe9] dark:border-[#2c3d59] text-[11.5px] text-[var(--sa-text-secondary)]">
+                          <span className="font-medium text-[var(--sa-muted)]">For license key visit: </span>
+                          <a
+                            href="https://global-software-solutions-website.ai.studio"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-semibold text-[var(--sa-accent-text)] hover:underline break-all"
+                          >
+                            https://global-software-solutions-website.ai.studio
+                          </a>
+                        </div>
+                      </div>
+                    )}
+
+                    {view === 'login' && (
+                      <div className="pt-3.5 space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[12px] font-semibold text-[var(--sa-text-secondary)]">
+                            Sign in with your activated License ID and Password
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setError('');
+                              setNotice('');
+                              setView('activate');
+                            }}
+                            className="text-[12px] font-bold text-[var(--sa-accent-text)] hover:underline cursor-pointer whitespace-nowrap shrink-0"
+                          >
+                            Activate New License ›
+                          </button>
+                        </div>
+
+                        <form onSubmit={handleLicenseLoginSubmit} className="space-y-2.5 select-text">
+                          <div>
+                            <label
+                              className="block text-[11.5px] font-bold text-[#152c4e] dark:text-[#cbd8ea] mb-1"
+                              htmlFor="login-user-id"
+                            >
+                              User ID (Login ID)
+                            </label>
+                            <div className="relative">
+                              <UserCheck className="w-3.5 h-3.5 text-[var(--sa-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                              <input
+                                id="login-user-id"
+                                type="text"
+                                autoFocus
+                                required
+                                value={loginUserId}
+                                onChange={(e) => setLoginUserId(e.target.value)}
+                                placeholder="Enter your activated Login ID"
+                                className="sa-input w-full !pl-8"
+                              />
+                            </div>
+                          </div>
+
+                          <div>
+                            <label
+                              className="block text-[11.5px] font-bold text-[#152c4e] dark:text-[#cbd8ea] mb-1"
+                              htmlFor="login-password"
+                            >
+                              Password
+                            </label>
+                            <div className="relative">
+                              <KeyRound className="w-3.5 h-3.5 text-[var(--sa-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                              <input
+                                id="login-password"
+                                type="password"
+                                required
+                                value={loginPassword}
+                                onChange={(e) => setLoginPassword(e.target.value)}
+                                placeholder="Enter your password"
+                                className="sa-input w-full !pl-8"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={onStartFreeWorkspace}
+                              disabled={loading}
+                              className="text-[11.5px] font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer"
+                            >
+                              Open Free Preview Instead ›
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={loading}
+                              className="sa-btn-primary px-5"
+                            >
+                              {loading ? 'Signing In...' : 'Sign In to Workspace'}
+                            </button>
+                          </div>
+                        </form>
+
+                        <div className="pt-2.5 border-t border-[#cfdbe9] dark:border-[#2c3d59] flex flex-col gap-1 text-[11.5px] text-[var(--sa-text-secondary)]">
+                          <div>
+                            <span className="font-medium text-[var(--sa-muted)]">For license key visit: </span>
+                            <a
+                              href="https://global-software-solutions-website.ai.studio"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="font-semibold text-[var(--sa-accent-text)] hover:underline break-all"
+                            >
+                              https://global-software-solutions-website.ai.studio
+                            </a>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {view === 'modules' && (
+                      <div className="pt-3 space-y-2.5">
+                        <div className="border border-[#cfdbe9] dark:border-[#2c3d59] divide-y divide-[#e3eaf3] dark:divide-[#24324b]">
+                          {AD_CAPABILITIES.map((mod, idx) => (
+                            <div
+                              key={mod.index}
+                              className={`px-3 py-2 flex items-start gap-2.5 ${idx % 2 === 1 ? 'bg-[#fafcff] dark:bg-[#121c2e]' : ''}`}
+                            >
+                              <Layers className="w-3.5 h-3.5 text-[var(--sa-accent-text)] mt-0.5 shrink-0" />
+                              <div>
+                                <div className="text-[12.5px] font-bold text-[#152c4e] dark:text-white">
+                                  {mod.title}
+                                </div>
+                                <p className="text-[11.5px] text-[var(--sa-muted)] leading-snug">
+                                  {mod.detail}
+                                </p>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => activateOption('activate')}
+                            className="sa-btn-primary"
+                          >
+                            <span>Activate New License</span>
+                            <ArrowRight className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {view === 'shortcuts' && (
+                      <div className="pt-3 space-y-2.5">
+                        <div className="border border-[#cfdbe9] dark:border-[#2c3d59] divide-y divide-[#e3eaf3] dark:divide-[#24324b]">
+                          {DESKTOP_SHORTCUTS.map((sc, idx) => (
+                            <div
+                              key={sc.key}
+                              className={`px-3 py-1.5 flex items-center justify-between gap-4 text-[12px] ${idx % 2 === 1 ? 'bg-[#fafcff] dark:bg-[#121c2e]' : ''}`}
+                            >
+                              <span className="text-[var(--sa-text-secondary)] font-medium">{sc.desc}</span>
+                              <span className="font-mono font-bold text-[#152c4e] dark:text-[#5eead4] shrink-0 tabular-nums">
+                                {sc.key}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => activateOption('login')}
+                            className="sa-btn-primary"
+                          >
+                            <span>Go to License Login</span>
+                            <ArrowRight className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
-                )}
                 </div>
               </div>
 
-              <div className="mt-2 pt-2 border-t border-[var(--sa-border)] text-[11.5px] text-[var(--sa-muted)] flex flex-wrap items-center justify-between gap-2 shrink-0">
+              {/* Right Dialog Status Footer */}
+              <div className="px-4 py-2 border-t-2 border-[#b9c7da] dark:border-[#324666] bg-[#eef3fa] dark:bg-[#18253b] text-[11.5px] text-[var(--sa-muted)] flex flex-wrap items-center justify-between gap-2 shrink-0">
                 <span>Isolated per-license cloud books</span>
-                <span>Admin · Accountant · Staff roles</span>
-              </div>
+                <span className="font-semibold text-[#152c4e] dark:text-[#cbd8ea]">Admin · Accountant · Staff roles</span>
               </div>
             </section>
           </div>
 
-          {/* Bottom Compact Product Highlights Strip (Fits inside single viewport) */}
-          <section className="shrink-0 grid grid-cols-2 lg:grid-cols-4 border border-[var(--sa-border-strong)] rounded-[2px] bg-[var(--sa-surface)] divide-y sm:divide-y-0 sm:divide-x divide-[var(--sa-border)]">
+          {/* Bottom Classic Financial Suite Summary Strip */}
+          <section className="shrink-0 grid grid-cols-2 lg:grid-cols-4 border border-[#b9c7da] dark:border-[#2c3d59] rounded-[3px] bg-[var(--sa-surface)] divide-y sm:divide-y-0 sm:divide-x divide-[#cfdbe9] dark:divide-[#2c3d59] shadow-2xs">
             {SUITE_HIGHLIGHTS.map((item) => (
               <div key={item.label} className="px-3.5 py-2 flex items-center gap-3">
-                <div className="font-mono text-[14.5px] font-bold text-[var(--sa-navy)] dark:text-[#5eead4] tabular-nums shrink-0">
+                <div className="font-mono text-[13.5px] font-bold text-[#152c4e] dark:text-[#5eead4] tabular-nums shrink-0">
                   {item.metric}
                 </div>
                 <div className="min-w-0">
-                  <div className="text-[12.5px] font-bold text-[var(--sa-text)] truncate">
+                  <div className="text-[12px] font-bold text-[var(--sa-text)] truncate">
                     {item.label}
                   </div>
                   <p className="text-[11px] text-[var(--sa-muted)] truncate" title={item.note}>
@@ -1122,8 +1136,8 @@ export function LoginScreen({
         </div>
       </main>
 
-      {/* Bottom Desktop Strip */}
-      <footer className="min-h-8 px-4 sm:px-6 py-1 bg-[var(--sa-surface)] border-t border-[var(--sa-border-strong)] flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11.5px] text-[var(--sa-muted)] shrink-0">
+      {/* Bottom Classic ERP Status & Copyright Bar */}
+      <footer className="min-h-8 px-4 sm:px-6 py-1 bg-[var(--sa-surface)] border-t border-[#b9c7da] dark:border-[#2c3d59] flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11.5px] text-[var(--sa-muted)] shrink-0">
         <div className="flex items-center gap-3 min-w-0">
           {view !== 'gateway' ? (
             <button
@@ -1135,11 +1149,11 @@ export function LoginScreen({
               }}
               className="font-semibold text-[var(--sa-text)] hover:underline cursor-pointer whitespace-nowrap"
             >
-              <span className="font-mono text-[#0369A1] dark:text-[#38BDF8]">Esc:</span> Back to Gateway
+              <span className="font-mono text-[#0b6e63] dark:text-[#5eead4]">Esc:</span> Back to Gateway
             </button>
           ) : (
             <span className="whitespace-nowrap">
-              <span className="font-mono font-semibold text-[var(--sa-text)]">← → / Enter:</span> Select gateway option
+              <span className="font-mono font-semibold text-[#152c4e] dark:text-[#5eead4]">↑ ↓ / Enter:</span> Select gateway option
             </span>
           )}
           <span className="hidden md:inline" aria-hidden="true">·</span>
@@ -1151,7 +1165,7 @@ export function LoginScreen({
           <span className="text-[var(--sa-text)]">Copyright &copy; 2026 Global Software</span>
           <span aria-hidden="true">·</span>
           <span>
-            Contact for support :{' '}
+            Contact for support:{' '}
             <a
               href="mailto:patelmunaf90@gmail.com"
               className="font-semibold text-[var(--sa-accent-text)] hover:underline"

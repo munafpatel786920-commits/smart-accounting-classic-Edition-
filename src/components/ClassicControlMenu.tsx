@@ -1,8 +1,20 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, CornerDownLeft, Search, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
+import {
+  BarChart3,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  CornerDownLeft,
+  Landmark,
+  Layers,
+  ReceiptText,
+  Search,
+  X,
+} from 'lucide-react';
 import type { ScreenId, VoucherKind } from '../types/accounting';
 import type { NavOptions } from '../types/workspace';
 import { matchesCharKey } from '../utils/keyboard';
+import { loadRecentReports } from './DesktopControls';
 
 export interface ControlMenuActionCallbacks {
   onNavigate: (screen: ScreenId, opts?: NavOptions) => void;
@@ -49,6 +61,7 @@ const CONTROL_MENU_TREE: MenuNode[] = [
     subtitle: 'Ledgers, Groups, Stock, Units, Godowns, Employees',
     children: [
       { id: 'cm_ledger', label: 'Ledger', hotkey: 'l', section: 'Accounting', keywords: 'account party customer supplier bank cash', run: (cb) => cb.onNavigate('masters_create', { masterTab: 'ledgers', masterAutoNew: true }) },
+      { id: 'cm_multi_ledger', label: 'Multi-Create Ledgers', hotkey: 'm', shortcut: 'Alt+M', section: 'Accounting', keywords: 'bulk batch multiple ledgers excel import tally', run: (cb) => cb.onNavigate('masters_create', { masterTab: 'ledgers', multiLedgerMode: 'create' }) },
       { id: 'cm_group', label: 'Account Group', hotkey: 'g', section: 'Accounting', keywords: 'ledger group parent', run: (cb) => cb.onNavigate('masters_create', { masterTab: 'groups', masterAutoNew: true }) },
       { id: 'cm_cc', label: 'Cost Centre', hotkey: 'c', section: 'Accounting', keywords: 'branch department project', run: (cb) => cb.onNavigate('masters_create', { masterTab: 'costCentres', masterAutoNew: true }) },
       { id: 'cm_budget', label: 'Budget', hotkey: 'b', section: 'Accounting', run: (cb) => cb.onNavigate('masters_create', { masterTab: 'budgets', masterAutoNew: true }) },
@@ -71,6 +84,7 @@ const CONTROL_MENU_TREE: MenuNode[] = [
     children: [
       { id: 'am_coa', label: 'Chart of Accounts', hotkey: 'h', section: 'Overview', keywords: 'hierarchy tree coa', run: (cb) => cb.onNavigate('chart_of_accounts') },
       { id: 'am_ledger', label: 'Ledgers', hotkey: 'l', section: 'Accounting', keywords: 'account party edit', run: (cb) => cb.onNavigate('masters_create', { masterTab: 'ledgers' }) },
+      { id: 'am_multi_ledger', label: 'Multi-Alter Ledgers', hotkey: 'm', section: 'Accounting', keywords: 'bulk edit multiple ledgers opening balance group', run: (cb) => cb.onNavigate('masters_create', { masterTab: 'ledgers', multiLedgerMode: 'alter' }) },
       { id: 'am_group', label: 'Account Groups', hotkey: 'g', section: 'Accounting', run: (cb) => cb.onNavigate('masters_create', { masterTab: 'groups' }) },
       { id: 'am_cc', label: 'Cost Centres', hotkey: 'c', section: 'Accounting', run: (cb) => cb.onNavigate('masters_create', { masterTab: 'costCentres' }) },
       { id: 'am_budget', label: 'Budgets', hotkey: 'b', section: 'Accounting', run: (cb) => cb.onNavigate('masters_create', { masterTab: 'budgets' }) },
@@ -92,16 +106,61 @@ const CONTROL_MENU_TREE: MenuNode[] = [
     keywords: 'hierarchy tree coa accounts groups ledgers',
     run: (cb) => cb.onNavigate('chart_of_accounts'),
   },
+  {
+    id: 'multi_ledger_root',
+    label: 'Multi-Create Ledgers',
+    hotkey: 'k',
+    shortcut: 'Alt+M',
+    section: 'Masters',
+    keywords: 'bulk batch multiple ledgers excel import tally',
+    run: (cb) => cb.onNavigate('masters_create', { masterTab: 'ledgers', multiLedgerMode: 'create' }),
+  },
 
   // TRANSACTIONS
   {
+    id: 'v_sales_root',
+    label: 'Sales Invoice',
+    hotkey: '1',
+    shortcut: 'F8',
+    section: 'Transactions',
+    keywords: 'bill gst invoice sell',
+    run: (cb) => cb.onOpenVoucher('Sales'),
+  },
+  {
+    id: 'v_purchase_root',
+    label: 'Purchase Invoice',
+    hotkey: '2',
+    shortcut: 'F9',
+    section: 'Transactions',
+    keywords: 'buy supplier bill',
+    run: (cb) => cb.onOpenVoucher('Purchase'),
+  },
+  {
     id: 'vouchers',
-    label: 'Vouchers',
+    label: 'Payment Entry',
     hotkey: 'v',
     shortcut: 'F5',
     section: 'Transactions',
     keywords: 'payment voucher entry transaction cash bank expense bill',
     run: (cb) => cb.onOpenVoucher('Payment'),
+  },
+  {
+    id: 'v_receipt_root',
+    label: 'Receipt Entry',
+    hotkey: '3',
+    shortcut: 'F6',
+    section: 'Transactions',
+    keywords: 'receive collection income',
+    run: (cb) => cb.onOpenVoucher('Receipt'),
+  },
+  {
+    id: 'v_journal_root',
+    label: 'Journal Entry',
+    hotkey: 'j',
+    shortcut: 'F7',
+    section: 'Transactions',
+    keywords: 'adjustment jv',
+    run: (cb) => cb.onOpenVoucher('Journal'),
   },
   {
     id: 'day_book',
@@ -112,11 +171,19 @@ const CONTROL_MENU_TREE: MenuNode[] = [
     run: (cb) => cb.onNavigate('day_book'),
   },
   {
+    id: 'payroll_entry',
+    label: 'Payroll Entry',
+    hotkey: 'l',
+    section: 'Transactions',
+    keywords: 'salary attendance wages',
+    run: (cb) => cb.onNavigate('payroll_entry'),
+  },
+  {
     id: 'banking',
-    label: 'Banking',
+    label: 'Banking & Cheques',
     hotkey: 'n',
     section: 'Utilities',
-    subtitle: 'Auto BRS, Cheque Register, Cheque Print, Deposit Slip, PDC',
+    subtitle: 'Cheque Register, Cheque Print, Deposit Slip, Bank/Cash Book',
     children: [
       { id: 'bk_brs', label: 'Bank Reconciliation (Auto BRS)', hotkey: 'r', shortcut: 'Ctrl+B', section: 'Reconciliation', keywords: 'brs reconcile auto statement csv excel import', run: (cb) => cb.onNavigate('bank_reconciliation') },
       { id: 'bk_chq_reg', label: 'Cheque Register & Cheque Books', hotkey: 'g', section: 'Cheques & Print', keywords: 'cheque register book range series available issued cancelled leaf', run: (cb) => cb.onNavigate('banking_cheques', { reportTab: 'cheque_register' }) },
@@ -126,12 +193,31 @@ const CONTROL_MENU_TREE: MenuNode[] = [
     ],
   },
   {
-    id: 'payroll_entry',
-    label: 'Payroll Entry',
-    hotkey: 'l',
-    section: 'Transactions',
-    keywords: 'salary attendance wages',
-    run: (cb) => cb.onNavigate('payroll_entry'),
+    id: 'brs_root',
+    label: 'Bank Reconciliation (BRS)',
+    hotkey: 'q',
+    shortcut: 'Ctrl+B',
+    section: 'Utilities',
+    keywords: 'brs reconcile auto statement csv excel import',
+    run: (cb) => cb.onNavigate('bank_reconciliation'),
+  },
+  {
+    id: 'features_root',
+    label: 'Feature Controls',
+    hotkey: 'x',
+    shortcut: 'F11',
+    section: 'System',
+    keywords: 'gst stock inventory payroll bill wise cost centre features',
+    run: (cb) => cb.onNavigate('company_features'),
+  },
+  {
+    id: 'settings_root',
+    label: 'Settings & Shortcuts',
+    hotkey: 'w',
+    shortcut: 'F12',
+    section: 'System',
+    keywords: 'theme dark light keys preferences configure',
+    run: (cb) => cb.onNavigate('settings'),
   },
 
   // REPORTS
@@ -174,6 +260,14 @@ const CONTROL_MENU_TREE: MenuNode[] = [
     section: 'Reports',
     keywords: 'debit credit summary',
     run: (cb) => cb.onNavigate('report_trial_balance'),
+  },
+  {
+    id: 'ledger_stmt_root',
+    label: 'Ledger Statement',
+    hotkey: 'e',
+    section: 'Reports',
+    keywords: 'party ledger account statement passbook balance',
+    run: (cb) => cb.onNavigate('report_ledger'),
   },
   {
     id: 'stock_sum',
@@ -287,13 +381,8 @@ const CONTROL_MENU_TREE: MenuNode[] = [
   },
 ];
 
-// Keep individual voucher types discoverable when typing in the inline '/' menu filter.
+// Keep secondary voucher types discoverable when typing in the inline '/' menu filter.
 const EXTRA_SEARCH_LEAVES: MenuLeaf[] = [
-  { id: 'v_sales', label: 'Sales Invoice', hotkey: 's', shortcut: 'F8', section: 'Vouchers', keywords: 'bill gst invoice sell', run: (cb) => cb.onOpenVoucher('Sales') },
-  { id: 'v_purchase', label: 'Purchase Invoice', hotkey: 'p', shortcut: 'F9', section: 'Vouchers', keywords: 'buy supplier bill', run: (cb) => cb.onOpenVoucher('Purchase') },
-  { id: 'v_payment', label: 'Payment Entry', hotkey: 'y', shortcut: 'F5', section: 'Vouchers', keywords: 'pay cash bank expense', run: (cb) => cb.onOpenVoucher('Payment') },
-  { id: 'v_receipt', label: 'Receipt Entry', hotkey: 'r', shortcut: 'F6', section: 'Vouchers', keywords: 'receive collection income', run: (cb) => cb.onOpenVoucher('Receipt') },
-  { id: 'v_journal', label: 'Journal Entry', hotkey: 'j', shortcut: 'F7', section: 'Vouchers', keywords: 'adjustment jv', run: (cb) => cb.onOpenVoucher('Journal') },
   { id: 'v_contra', label: 'Contra Entry', hotkey: 'c', shortcut: 'F4', section: 'Vouchers', keywords: 'transfer deposit withdraw', run: (cb) => cb.onOpenVoucher('Contra') },
   { id: 'v_cn', label: 'Credit Note', hotkey: 'n', section: 'Vouchers', keywords: 'sales return', run: (cb) => cb.onOpenVoucher('Credit Note') },
   { id: 'v_dn', label: 'Debit Note', hotkey: 'e', section: 'Vouchers', keywords: 'purchase return', run: (cb) => cb.onOpenVoucher('Debit Note') },
@@ -313,8 +402,8 @@ const EXTRA_SEARCH_LEAVES: MenuLeaf[] = [
 function renderMnemonic(label: string, hotkey: string, selected: boolean) {
   const idx = label.toLowerCase().indexOf(hotkey.toLowerCase());
   const accentCls = selected
-    ? 'font-extrabold underline decoration-2 underline-offset-[3px] text-teal-100'
-    : 'font-extrabold underline decoration-2 underline-offset-[3px] text-[var(--sa-accent-text)]';
+    ? 'font-extrabold underline decoration-2 underline-offset-[3px] text-[#5eead4]'
+    : 'font-extrabold underline decoration-2 underline-offset-[3px] text-[#0b6e63] dark:text-[#2dd4bf]';
   if (idx === -1) {
     return (
       <span>
@@ -351,31 +440,52 @@ interface ClassicControlMenuProps {
   callbacks: ControlMenuActionCallbacks;
 }
 
-const EMBEDDED_COLUMNS: { title: string; subtitle: string; ids: string[] }[] = [
+interface ColumnGroupDef {
+  subTitle?: string;
+  ids: string[];
+}
+
+const EMBEDDED_COLUMNS: {
+  title: string;
+  subtitle: string;
+  icon: ComponentType<{ className?: string }>;
+  fullSpan?: boolean;
+  groups: ColumnGroupDef[];
+}[] = [
   {
-    title: 'Masters',
-    subtitle: 'Accounts & inventory setup',
-    ids: ['create_master', 'alter_master', 'coa_root'],
+    title: 'Masters & Accounts',
+    subtitle: 'Chart of accounts & ledger setup',
+    icon: Layers,
+    groups: [
+      { ids: ['create_master', 'alter_master', 'coa_root', 'multi_ledger_root'] },
+    ],
   },
   {
-    title: 'Transactions',
-    subtitle: 'Daily entries & payroll',
-    ids: ['vouchers', 'day_book', 'payroll_entry'],
+    title: 'Transactions & Vouchers',
+    subtitle: 'Daily billing, entries & payroll',
+    icon: ReceiptText,
+    groups: [
+      { ids: ['v_sales_root', 'v_purchase_root', 'vouchers', 'v_receipt_root', 'v_journal_root', 'day_book', 'payroll_entry'] },
+    ],
   },
   {
-    title: 'Utilities',
-    subtitle: 'Banking & data tools',
-    ids: ['banking', 'utilities'],
+    title: 'Banking, Company & Utilities',
+    subtitle: 'BRS, company controls & data tools',
+    icon: Landmark,
+    groups: [
+      { ids: ['banking', 'brs_root', 'company', 'features_root', 'settings_root', 'utilities'] },
+    ],
   },
   {
-    title: 'Reports',
-    subtitle: 'Statements, tax & analytics',
-    ids: ['bs', 'pnl', 'tb', 'stock_sum', 'ratios', 'outstandings', 'taxation', 'more_reports', 'dashboard_overview'],
-  },
-  {
-    title: 'System',
-    subtitle: 'Company & period controls',
-    ids: ['company'],
+    title: 'Reports & Statutory Compliance',
+    subtitle: 'Financial statements, books, GST & analysis',
+    icon: BarChart3,
+    fullSpan: true,
+    groups: [
+      { subTitle: 'Final Accounts', ids: ['bs', 'pnl', 'tb'] },
+      { subTitle: 'Books & Inventory', ids: ['ledger_stmt_root', 'stock_sum', 'outstandings'] },
+      { subTitle: 'Taxation & Analytics', ids: ['taxation', 'ratios', 'more_reports', 'dashboard_overview'] },
+    ],
   },
 ];
 
@@ -388,10 +498,14 @@ export function ClassicControlMenu({
   callbacks,
 }: ClassicControlMenuProps) {
   const [groupId, setGroupId] = useState<string | null>(null);
-  const [selIdx, setSelIdx] = useState(variant === 'embedded' ? 3 : 0);
-  const [rootLastIdx, setRootLastIdx] = useState(variant === 'embedded' ? 3 : 0);
+  const [selIdx, setSelIdx] = useState(variant === 'embedded' ? 4 : 0);
+  const [rootLastIdx, setRootLastIdx] = useState(variant === 'embedded' ? 4 : 0);
   const [query, setQuery] = useState('');
   const [showFilter, setShowFilter] = useState(variant === 'drawer');
+  const recentScreens = useMemo(
+    () => (variant === 'embedded' ? loadRecentReports().slice(0, 5) : []),
+    [variant, isActive]
+  );
 
   const filterRef = useRef<HTMLInputElement>(null);
   const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -418,18 +532,34 @@ export function ClassicControlMenu({
   // Ordered flat list matches visual column order at root so keyboard arrows move naturally.
   const orderedColumns = useMemo(() => {
     const byId = new Map<string, MenuNode>(CONTROL_MENU_TREE.map((n) => [n.id, n]));
-    const cols: { title: string; subtitle: string; items: { node: MenuNode; flatIdx: number }[] }[] = [];
+    const cols: {
+      title: string;
+      subtitle: string;
+      fullSpan?: boolean;
+      icon: ComponentType<{ className?: string }>;
+      groups: { subTitle?: string; items: { node: MenuNode; flatIdx: number }[] }[];
+    }[] = [];
     let idx = 0;
     for (const def of EMBEDDED_COLUMNS) {
-      const items: { node: MenuNode; flatIdx: number }[] = [];
-      for (const id of def.ids) {
-        const node = byId.get(id);
-        if (node) {
-          items.push({ node, flatIdx: idx });
-          idx += 1;
+      const groups: { subTitle?: string; items: { node: MenuNode; flatIdx: number }[] }[] = [];
+      for (const grp of def.groups) {
+        const items: { node: MenuNode; flatIdx: number }[] = [];
+        for (const id of grp.ids) {
+          const node = byId.get(id);
+          if (node) {
+            items.push({ node, flatIdx: idx });
+            idx += 1;
+          }
         }
+        groups.push({ subTitle: grp.subTitle, items });
       }
-      cols.push({ title: def.title, subtitle: def.subtitle, items });
+      cols.push({
+        title: def.title,
+        subtitle: def.subtitle,
+        fullSpan: def.fullSpan,
+        icon: def.icon,
+        groups,
+      });
     }
     return cols;
   }, []);
@@ -438,7 +568,9 @@ export function ClassicControlMenu({
     if (activeGroup) return activeGroup.children;
     const flat: MenuNode[] = [];
     for (const col of orderedColumns) {
-      for (const item of col.items) flat.push(item.node);
+      for (const grp of col.groups) {
+        for (const item of grp.items) flat.push(item.node);
+      }
     }
     return flat;
   }, [activeGroup, orderedColumns]);
@@ -493,7 +625,7 @@ export function ClassicControlMenu({
   const visibleCount = isSearching ? searchHits.length : currentNodes.length;
 
   useEffect(() => {
-    setSelIdx(query.trim().length > 0 ? 0 : variant === 'embedded' && !groupId ? 3 : 0);
+    setSelIdx(query.trim().length > 0 ? 0 : variant === 'embedded' && !groupId ? 4 : 0);
   }, [query, variant, groupId]);
 
   useEffect(() => {
@@ -601,10 +733,31 @@ export function ClassicControlMenu({
       return true;
     }
 
-    // Left / Right
+    // Left / Right (with wrap-around to opposite edge column)
     const sign = dir === 'right' ? 1 : -1;
     const directional = candidates.filter((c) => (c.cx - currMidX) * sign > 8);
-    if (directional.length === 0) return false;
+    if (directional.length === 0) {
+      // Only wrap horizontally at root/search (inside submenu, ArrowLeft steps back when at edge)
+      if (activeGroup && dir === 'left') return false;
+      const nonSameCol = candidates.filter((c) => !horizOverlap(curr, c.rect));
+      if (nonSameCol.length === 0) return false;
+      nonSameCol.sort((a, b) => {
+        const dyA = Math.abs(a.cy - currMidY);
+        const dyB = Math.abs(b.cy - currMidY);
+        return (
+          (dir === 'right' ? a.cx - b.cx : b.cx - a.cx) * 0.25 +
+          (dyA - dyB)
+        );
+      });
+      // Pick closest vertically among candidates in the farthest opposite column
+      const extremeX = dir === 'right'
+        ? Math.min(...nonSameCol.map((c) => c.cx))
+        : Math.max(...nonSameCol.map((c) => c.cx));
+      const edgePool = nonSameCol.filter((c) => Math.abs(c.cx - extremeX) < 40);
+      edgePool.sort((a, b) => Math.abs(a.cy - currMidY) - Math.abs(b.cy - currMidY));
+      setSelIdx((edgePool[0] || nonSameCol[0]).idx);
+      return true;
+    }
 
     const sameRow = directional.filter(
       (c) => Math.abs(c.cy - currMidY) <= Math.max(curr.height, c.rect.height) * 0.85
@@ -769,6 +922,7 @@ export function ClassicControlMenu({
   const renderCommandRow = (node: MenuNode, flatIdx: number, showDesc = false, compact = false) => {
     const selected = flatIdx === selIdx;
     const group = isMenuGroup(node);
+
     return (
       <button
         key={node.id}
@@ -781,12 +935,12 @@ export function ClassicControlMenu({
         title={group && node.subtitle ? node.subtitle : undefined}
         onMouseEnter={() => setSelIdx(flatIdx)}
         onClick={() => activateNode(node, flatIdx)}
-        className={`w-full rounded-[2px] flex items-center justify-between gap-2 text-left cursor-pointer transition-colors duration-100 ${
-          compact ? 'sa-desk-cmd-row' : 'px-3 py-2'
+        className={`w-full rounded-[4px] flex items-center justify-between gap-2 text-left cursor-pointer transition-colors duration-100 ${
+          compact ? 'sa-desk-cmd-row' : 'px-3 py-1.5'
         } ${
           selected
-            ? 'bg-[var(--sa-accent)] dark:bg-[#0f766e] text-white'
-            : 'text-[var(--sa-text)] hover:bg-[var(--sa-surface-hover)]/80'
+            ? 'bg-[#152c4e] dark:bg-[#0f766e] text-white'
+            : 'text-[var(--sa-text)] hover:bg-[#e8eff8] dark:hover:bg-[#1a2942]'
         }`}
       >
         <div className="min-w-0">
@@ -794,19 +948,25 @@ export function ClassicControlMenu({
             {renderMnemonic(node.label, node.hotkey, selected)}
           </div>
           {showDesc && group && node.subtitle && (
-            <div className={`${compact ? 'sa-desk-cmd-sub ' : ''}text-[11px] truncate mt-0.5 ${selected ? 'text-teal-100/90' : 'text-[var(--sa-muted)]'}`}>
+            <div className={`${compact ? 'sa-desk-cmd-sub ' : ''}text-[11px] truncate mt-0.5 ${selected ? 'text-slate-200' : 'text-[var(--sa-muted)]'}`}>
               {node.subtitle}
             </div>
           )}
         </div>
         <span className="flex items-center gap-1.5 shrink-0">
           {!group && node.shortcut && (
-            <span className={`font-mono text-[10.5px] ${selected ? 'text-teal-100' : 'text-[var(--sa-muted)]'}`}>
+            <span
+              className={`font-mono text-[10.5px] px-1.5 py-0.5 rounded-[3px] border ${
+                selected
+                  ? 'border-white/25 bg-white/15 text-[#5eead4]'
+                  : 'border-[var(--sa-border)] bg-[var(--sa-surface-alt)] text-[var(--sa-muted)]'
+              }`}
+            >
               {node.shortcut}
             </span>
           )}
           {group && (
-            <ChevronRight className={`w-3.5 h-3.5 ${selected ? 'text-teal-100' : 'text-[var(--sa-muted)]'}`} />
+            <ChevronRight className={`w-3.5 h-3.5 ${selected ? 'text-[#5eead4]' : 'text-[var(--sa-muted)]'}`} />
           )}
         </span>
       </button>
@@ -833,9 +993,9 @@ export function ClassicControlMenu({
               role="menuitem"
               onMouseEnter={() => setSelIdx(idx)}
               onClick={() => runLeaf(hit.leaf)}
-              className={`w-full px-3 py-2 rounded-[3px] flex items-center justify-between gap-2 text-left cursor-pointer transition-colors duration-150 ${
+              className={`w-full px-3 py-2 rounded-[4px] flex items-center justify-between gap-2 text-left cursor-pointer transition-colors duration-150 ${
                 selected
-                  ? 'bg-[#0d6e66] dark:bg-[#0f766e] text-white'
+                  ? 'bg-[var(--sa-accent)] dark:bg-[#0f766e] text-white'
                   : 'text-[var(--sa-text)] hover:bg-[var(--sa-surface-hover)] border border-transparent'
               }`}
             >
@@ -848,7 +1008,13 @@ export function ClassicControlMenu({
                 </div>
               </div>
               {hit.shortcut && (
-                <span className={`font-mono text-[11px] shrink-0 ${selected ? 'text-teal-100' : 'text-[var(--sa-muted)]'}`}>
+                <span
+                  className={`font-mono text-[10.5px] px-1.5 py-0.5 rounded-[3px] border shrink-0 ${
+                    selected
+                      ? 'border-white/30 bg-white/15 text-white'
+                      : 'border-[var(--sa-border)] bg-[var(--sa-surface-alt)] text-[var(--sa-muted)]'
+                  }`}
+                >
                   {hit.shortcut}
                 </span>
               )}
@@ -912,15 +1078,15 @@ export function ClassicControlMenu({
 
   const renderNavigatorSurface = (isDrawer: boolean) => (
     <div
-      className={`w-full h-full min-h-0 flex flex-col bg-[var(--sa-surface)] overflow-hidden ${
+      className={`w-full h-full min-h-0 flex flex-col bg-[#eef2f7] dark:bg-[#0b1322] overflow-hidden ${
         isDrawer
-          ? 'max-w-none max-h-none border border-[var(--sa-border-strong)] border-t-[3px] border-t-[var(--sa-navy)] rounded-[4px] shadow-[0_24px_60px_rgba(15,23,42,0.32)]'
+          ? 'max-w-none max-h-none border border-[var(--sa-border-strong)] border-t-[3px] border-t-[var(--sa-navy)] rounded-[6px] shadow-[0_24px_60px_rgba(15,23,42,0.28)]'
           : 'border-0 rounded-none'
       }`}
     >
       {/* Integrated Search Header */}
-      <div className="px-4 sm:px-6 py-3 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border)] flex items-center gap-3 shrink-0">
-        <Search className="w-4 h-4 text-[var(--sa-accent-text)] shrink-0" />
+      <div className="px-4 sm:px-6 py-2.5 bg-[var(--sa-surface)] border-b border-[var(--sa-border)] flex items-center gap-3 shrink-0">
+        <Search className="w-4 h-4 text-[#0d7468] dark:text-[#2dd4bf] shrink-0" />
         <input
           ref={filterRef}
           type="text"
@@ -931,7 +1097,7 @@ export function ClassicControlMenu({
           }}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={`Jump to any voucher, master, or report${companyName ? ` in ${companyName}` : ''}…`}
-          className="w-full bg-transparent text-[15px] font-medium text-[var(--sa-text)] placeholder:text-[var(--sa-muted)] focus:outline-none"
+          className="w-full bg-transparent text-[14.5px] font-medium text-[var(--sa-text)] placeholder:text-[var(--sa-muted)] focus:outline-none"
         />
         {query && (
           <button
@@ -946,57 +1112,123 @@ export function ClassicControlMenu({
             <X className="w-4 h-4" />
           </button>
         )}
-        <span className="hidden sm:inline font-mono text-[11px] text-[var(--sa-muted)] whitespace-nowrap shrink-0">
-          {isDrawer ? 'Alt+Q' : '/ · Alt+Q'}
+        <span className="hidden sm:inline-flex items-center gap-1 whitespace-nowrap shrink-0">
+          {!isDrawer && <span className="sa-kbd">/</span>}
+          <span className="sa-kbd">Alt+Q</span>
         </span>
         {isDrawer && onClose && (
           <button
             type="button"
             onClick={onClose}
             title="Close (Esc)"
-            className="h-7 w-7 rounded-[3px] hover:bg-[var(--sa-surface-hover)] text-[var(--sa-muted)] hover:text-[var(--sa-text)] inline-flex items-center justify-center cursor-pointer shrink-0"
+            className="h-7 w-7 rounded-[4px] hover:bg-[var(--sa-surface-hover)] text-[var(--sa-muted)] hover:text-[var(--sa-text)] inline-flex items-center justify-center cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         )}
       </div>
 
-      {/* Full-Screen Responsive Command Grid */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-4 sm:py-5" role="menu" aria-label="Command Navigator">
+      {/* Recent Quick-Jump Strip (Embedded Smart Desk root only) */}
+      {!isDrawer && !isSearching && !activeGroup && recentScreens.length > 0 && (
+        <div className="px-4 sm:px-6 py-1.5 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border)] flex items-center gap-2 overflow-x-auto no-scrollbar shrink-0">
+          <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)] shrink-0">
+            <Clock className="w-3.5 h-3.5 text-[#0d7468] dark:text-[#2dd4bf]" />
+            <span>Recent:</span>
+          </span>
+          <div className="flex items-center gap-1 divide-x divide-[var(--sa-border)]">
+            {recentScreens.map((rec) => (
+              <button
+                key={rec.screen}
+                type="button"
+                onClick={() => patchedCallbacks.onNavigate(rec.screen)}
+                className="px-2.5 py-0.5 rounded-[4px] text-[12px] font-medium text-[var(--sa-text-secondary)] hover:text-[#152c4e] dark:hover:text-[#5eead4] hover:bg-[#e4ecf7] dark:hover:bg-[#1a2942] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              >
+                {rec.title}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Professional Accounting ERP Command Desk */}
+      <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-4" role="menu" aria-label="Command Navigator">
         {isSearching ? (
-          renderSearchGrid('grid-cols-1 sm:grid-cols-2 lg:grid-cols-3')
+          <div className="sa-card p-4">
+            {renderSearchGrid('grid-cols-1 sm:grid-cols-2 lg:grid-cols-3')}
+          </div>
         ) : activeGroup ? (
-          renderSubmenuPanel('grid-cols-1 sm:grid-cols-2 lg:grid-cols-3')
+          <div className="sa-card p-5 border-t-2 border-t-[#152c4e]">
+            {renderSubmenuPanel('grid-cols-1 sm:grid-cols-2 lg:grid-cols-3')}
+          </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 items-stretch">
             {orderedColumns.map((col) => {
-              const isWide = col.items.length > 5;
+              const isFullSpan = Boolean(col.fullSpan);
+              const Icon = col.icon;
               return (
-                <div key={col.title} className={`min-w-0 ${isWide ? 'sm:col-span-2 lg:col-span-2' : ''}`}>
-                  <div className="px-3 pb-1.5 mb-1.5 border-b border-[var(--sa-border-strong)]/70 flex items-baseline justify-between gap-2">
-                    <span className="text-[12.5px] font-bold uppercase tracking-[0.04em] text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)]">
-                      {col.title}
+                <section
+                  key={col.title}
+                  className={`min-w-0 bg-[var(--sa-surface)] border border-[var(--sa-border)] border-t-2 border-t-[#152c4e] dark:border-t-[#0f766e] rounded-[6px] shadow-[0_1px_2px_rgba(15,23,42,0.05)] overflow-hidden flex flex-col ${
+                    isFullSpan ? 'sm:col-span-2 lg:col-span-3' : ''
+                  }`}
+                >
+                  <div className="px-3.5 py-2 bg-[#f3f6fb] dark:bg-[#162238] border-b border-[var(--sa-border)] flex items-center justify-between gap-2 shrink-0">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Icon className="w-4 h-4 shrink-0 text-[#0d7468] dark:text-[#2dd4bf]" />
+                      <span className="font-display text-[13px] font-bold tracking-[0.01em] truncate text-[#152c4e] dark:text-[#e2e8f0]">
+                        {col.title}
+                      </span>
+                    </div>
+                    <span className="text-[11px] font-medium truncate text-[var(--sa-muted)]">
+                      {col.subtitle}
                     </span>
-                    <span className="text-[11px] text-[var(--sa-muted)] truncate">{col.subtitle}</span>
                   </div>
-                  <div className={isWide ? 'grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-0.5' : 'space-y-0.5'}>
-                    {col.items.map(({ node, flatIdx }) => renderCommandRow(node, flatIdx, false))}
+                  <div
+                    className={`p-2 flex-1 ${
+                      isFullSpan
+                        ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-3'
+                        : 'space-y-0.5'
+                    }`}
+                  >
+                    {col.groups.map((grp, gIdx) => (
+                      <div key={grp.subTitle || gIdx} className="min-w-0 space-y-0.5">
+                        {grp.subTitle && (
+                          <div className="px-3 pt-1 pb-1 mb-1 border-b border-[var(--sa-border)] text-[11px] font-bold tracking-[0.03em] text-[#0b6e63] dark:text-[#5eead4]">
+                            {grp.subTitle}
+                          </div>
+                        )}
+                        {grp.items.map(({ node, flatIdx }) => renderCommandRow(node, flatIdx, false, false))}
+                      </div>
+                    ))}
                   </div>
-                </div>
+                </section>
               );
             })}
           </div>
         )}
       </div>
 
-      <div className="px-4 sm:px-6 py-2 bg-[var(--sa-surface-alt)] border-t border-[var(--sa-border)] text-[11px] font-mono text-[var(--sa-muted)] flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <span>↑↓ Move · ←→ Columns · Underlined letter jumps</span>
+      <div className="px-4 sm:px-6 py-2 bg-[var(--sa-surface-alt)] border-t border-[var(--sa-border)] text-[11.5px] text-[var(--sa-muted)] flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <span className="inline-flex items-center gap-2 flex-wrap">
+          <span className="inline-flex items-center gap-1"><span className="sa-kbd">↑↓</span> Move</span>
+          <span className="inline-flex items-center gap-1"><span className="sa-kbd">←→</span> Columns</span>
+          <span>Underlined letter jumps</span>
+        </span>
         <span className="inline-flex items-center gap-3">
           <span className="inline-flex items-center gap-1">
             <CornerDownLeft className="w-3 h-3" />
             <span>Open</span>
           </span>
-          <span>{isDrawer ? 'Esc Back / Close' : activeGroup || isSearching ? 'Esc Back' : '/ Search'}</span>
+          <span className="inline-flex items-center gap-1">
+            <span className="sa-kbd">Esc</span>
+            <span>{isDrawer ? 'Back / Close' : activeGroup || isSearching ? 'Back' : ''}</span>
+            {!isDrawer && !activeGroup && !isSearching && (
+              <>
+                <span className="sa-kbd">/</span>
+                <span>Search</span>
+              </>
+            )}
+          </span>
         </span>
       </div>
     </div>

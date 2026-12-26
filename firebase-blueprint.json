@@ -112,6 +112,39 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "companyId", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ServerAdminConfig": {
+      "title": "ServerAdminConfig",
+      "description": "Server-only Super Admin configuration and runtime session secret (never readable from client SDK).",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "passwordHash": { "type": "string", "maxLength": 256 },
+        "passwordSalt": { "type": "string", "maxLength": 128 },
+        "claimedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email"]
+    },
+    "CustomerLicense": {
+      "title": "CustomerLicense",
+      "description": "Server-managed customer license record with hashed credentials and activation key.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "activationKey": { "type": "string", "maxLength": 64 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "contactEmail": { "type": "string", "maxLength": 160 },
+        "contactPhone": { "type": "string", "maxLength": 40 },
+        "planName": { "type": "string", "maxLength": 60 },
+        "maxCompanies": { "type": "integer" },
+        "allowCustomDates": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["pending", "active", "suspended"] },
+        "expiresAt": { "type": "string", "maxLength": 12 },
+        "userId": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "activationKey", "customerName", "planName", "maxCompanies", "allowCustomDates", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -140,6 +173,10 @@
     "/companies/{companyId}/bankReconciliations/{recordId}": { "schema": "CompanyRecord", "description": "Bank reconciliation entries." },
     "/companies/{companyId}/budgets/{recordId}": { "schema": "CompanyRecord", "description": "Budgets." },
     "/companies/{companyId}/auditLogs/{recordId}": { "schema": "CompanyRecord", "description": "Voucher & master audit logs." },
-    "/companies/{companyId}/backups/{recordId}": { "schema": "CompanyRecord", "description": "Backup metadata log." }
+    "/companies/{companyId}/backups/{recordId}": { "schema": "CompanyRecord", "description": "Backup metadata log." },
+    "/server_meta/{docId}": { "schema": "ServerAdminConfig", "description": "Server-only Super Admin config and session secret (client access denied)." },
+    "/server_licenses/{licenseId}": { "schema": "CustomerLicense", "description": "Server-only customer license registry (client access denied)." },
+    "/server_licenses/{licenseId}/companies/{companyId}": { "schema": "Company", "description": "Licensed customer companies managed by server backend (client access denied)." },
+    "/server_licenses/{licenseId}/companies/{companyId}/{subCol}/{recordId}": { "schema": "CompanyRecord", "description": "Licensed customer accounting masters and vouchers managed by server backend (client access denied)." }
   }
 }

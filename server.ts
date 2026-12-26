@@ -18,48 +18,22 @@ import {
   VOUCHER_TYPES_META,
 } from './src/utils/constants.ts';
 import { makeSafeId, todayIso } from './src/utils/money.ts';
-
-type LicenseStatus = 'pending' | 'active' | 'suspended';
-
-interface CustomerLicenseRecord {
-  id: string;
-  activationKey: string;
-  customerName: string;
-  contactEmail?: string;
-  contactPhone?: string;
-  planName: string;
-  maxCompanies: number;
-  allowCustomDates: boolean;
-  status: LicenseStatus;
-  expiresAt: string; // YYYY-MM-DD or '' for lifetime
-  userId?: string;
-  userIdLower?: string;
-  passwordHash?: string;
-  passwordSalt?: string;
-  notes?: string;
-  createdAt: string;
-  updatedAt: string;
-  activatedAt?: string;
-  lastLoginAt?: string;
-}
-
-interface AdminConfigRecord {
-  email: string;
-  passwordHash?: string;
-  passwordSalt?: string;
-  claimedAt?: string;
-}
-
-interface CustomerWorkspaceStore {
-  companies: Company[];
-  datasets: Record<string, CompanyDataset>;
-}
-
-interface ServerDb {
-  adminConfig: AdminConfigRecord;
-  licenses: CustomerLicenseRecord[];
-  workspaces: Record<string, CustomerWorkspaceStore>;
-}
+import {
+  deleteCompanyRemote,
+  deleteLicenseRemote,
+  loadFullDbFromFirestore,
+  loadOrCreateSessionSecretRemote,
+  makeEmptyDataset,
+  pushFullDbToFirestore,
+  saveAdminConfigRemote,
+  saveCompanyRemote,
+  saveDatasetRecordsRemote,
+  saveLicenseRemote,
+  type AdminConfigRecord,
+  type CustomerLicenseRecord,
+  type CustomerWorkspaceStore,
+  type ServerDb,
+} from './serverFirestore.ts';
 
 interface SessionPayload {
   sub: string;
@@ -79,7 +53,7 @@ const DB_FILE = path.resolve(DATA_DIR, 'smart-accounting-db.json');
 const DEFAULT_SUPER_ADMIN_EMAIL = (process.env.SUPER_ADMIN_EMAIL || 'patelmunaf90@gmail.com')
   .trim()
   .toLowerCase();
-const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+let SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
 
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
@@ -113,22 +87,27 @@ const ALLOWED_SUBCOLS = new Set([
   'members',
 ]);
 
+let cachedDb: ServerDb | null = null;
+let remoteHydrated = false;
+let needsFullPush = false;
+let lastHydrateAttemptAt = 0;
+let hydrateInFlight: Promise<void> | null = null;
+let writeChain: Promise<void> = Promise.resolve();
+
 function ensureDbDir(): void {
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
   }
 }
 
-function readDb(): ServerDb {
+function readLocalDbFile(): ServerDb {
   ensureDbDir();
   if (!fs.existsSync(DB_FILE)) {
-    const initial: ServerDb = {
+    return {
       adminConfig: { email: DEFAULT_SUPER_ADMIN_EMAIL },
       licenses: [],
       workspaces: {},
     };
-    writeDb(initial);
-    return initial;
   }
   try {
     const raw = fs.readFileSync(DB_FILE, 'utf8');
@@ -152,11 +131,105 @@ function readDb(): ServerDb {
   }
 }
 
-function writeDb(db: ServerDb): void {
+function writeLocalDbFile(db: ServerDb): void {
   ensureDbDir();
   const tmpFile = path.resolve(DATA_DIR, `smart-accounting-db.${process.pid}.tmp`);
   fs.writeFileSync(tmpFile, JSON.stringify(db, null, 2), 'utf8');
   fs.renameSync(tmpFile, DB_FILE);
+}
+
+function hasAnyStoredAccountData(db: ServerDb): boolean {
+  return Boolean(db.adminConfig.passwordHash || db.adminConfig.claimedAt || db.licenses.length > 0);
+}
+
+async function initOrHydrateStore(): Promise<void> {
+  if (hydrateInFlight) return hydrateInFlight;
+  hydrateInFlight = (async () => {
+    lastHydrateAttemptAt = Date.now();
+    if (!cachedDb) {
+      cachedDb = readLocalDbFile();
+    }
+
+    if (!process.env.SESSION_SECRET) {
+      SESSION_SECRET = await loadOrCreateSessionSecretRemote(SESSION_SECRET);
+    }
+
+    const remoteResult = await loadFullDbFromFirestore(DEFAULT_SUPER_ADMIN_EMAIL);
+    if (!remoteResult) {
+      if (hasAnyStoredAccountData(cachedDb)) {
+        needsFullPush = true;
+      }
+      return;
+    }
+
+    const { db: remoteDb, hasRemoteData } = remoteResult;
+    if (needsFullPush && hasAnyStoredAccountData(cachedDb)) {
+      const pushed = await pushFullDbToFirestore(cachedDb);
+      if (pushed) {
+        needsFullPush = false;
+        remoteHydrated = true;
+      }
+      return;
+    }
+
+    if (hasRemoteData) {
+      cachedDb = remoteDb;
+      writeLocalDbFile(cachedDb);
+      remoteHydrated = true;
+      needsFullPush = false;
+      return;
+    }
+
+    if (hasAnyStoredAccountData(cachedDb)) {
+      const migrated = await pushFullDbToFirestore(cachedDb);
+      if (migrated) {
+        remoteHydrated = true;
+        needsFullPush = false;
+      } else {
+        needsFullPush = true;
+      }
+      return;
+    }
+
+    remoteHydrated = true;
+    needsFullPush = false;
+  })().finally(() => {
+    hydrateInFlight = null;
+  });
+  return hydrateInFlight;
+}
+
+function enqueueRemoteSync(task: () => Promise<boolean>, snapshotDb: ServerDb): Promise<void> {
+  const run = async () => {
+    if (needsFullPush) {
+      const pushed = await pushFullDbToFirestore(snapshotDb);
+      if (pushed) {
+        needsFullPush = false;
+        remoteHydrated = true;
+        return;
+      }
+    }
+    const ok = await task();
+    if (!ok) {
+      needsFullPush = true;
+    } else {
+      remoteHydrated = true;
+    }
+  };
+  writeChain = writeChain.then(run, run);
+  return writeChain;
+}
+
+function readDb(): ServerDb {
+  if (!cachedDb) {
+    cachedDb = readLocalDbFile();
+  }
+  return cachedDb;
+}
+
+function writeDb(db: ServerDb): void {
+  cachedDb = db;
+  writeLocalDbFile(db);
 }
 
 function hashPassword(password: string): { salt: string; hash: string } {
@@ -258,35 +331,6 @@ function sanitizeLicense(lic: CustomerLicenseRecord, companiesCount = 0) {
     updatedAt: lic.updatedAt,
     activatedAt: lic.activatedAt || '',
     lastLoginAt: lic.lastLoginAt || '',
-  };
-}
-
-function makeEmptyDataset(): CompanyDataset {
-  return {
-    groups: [],
-    ledgers: [],
-    voucherTypes: [],
-    vouchers: [],
-    stockGroups: [],
-    stockCategories: [],
-    units: [],
-    godowns: [],
-    stockItems: [],
-    costCategories: [],
-    costCentres: [],
-    currencies: [],
-    priceLists: [],
-    employees: [],
-    payHeads: [],
-    payrollCategories: [],
-    attendanceTypes: [],
-    payrollRecords: [],
-    tdsSections: [],
-    bankReconciliations: [],
-    budgets: [],
-    auditLogs: [],
-    backups: [],
-    members: [],
   };
 }
 
@@ -533,9 +577,18 @@ function getEffectiveAdminEmail(db: ServerDb): string {
 }
 
 async function startServer(): Promise<void> {
+  await initOrHydrateStore();
+
   const app = express();
   app.set('trust proxy', true);
   app.use(express.json({ limit: '6mb' }));
+
+  app.use('/api', async (_req, _res, next) => {
+    if (!remoteHydrated && Date.now() - lastHydrateAttemptAt > 15_000) {
+      await initOrHydrateStore();
+    }
+    next();
+  });
 
   // --- Super Admin Endpoints ---
   app.get('/api/super-admin/status', (_req, res) => {
@@ -549,7 +602,7 @@ async function startServer(): Promise<void> {
     });
   });
 
-  app.post('/api/super-admin/claim', (req, res) => {
+  app.post('/api/super-admin/claim', async (req, res) => {
     const envPassword = (process.env.SUPER_ADMIN_PASSWORD || '').trim();
     const db = readDb();
     if (envPassword || (db.adminConfig.passwordHash && db.adminConfig.passwordSalt)) {
@@ -583,6 +636,7 @@ async function startServer(): Promise<void> {
       claimedAt: new Date().toISOString(),
     };
     writeDb(db);
+    await enqueueRemoteSync(() => saveAdminConfigRemote(db.adminConfig), db);
 
     const token = createSignedToken({
       sub: 'super_admin',
@@ -648,7 +702,7 @@ async function startServer(): Promise<void> {
     res.json({ licenses: items });
   });
 
-  app.post('/api/super-admin/licenses', requireSuperAdmin, (req: AuthedRequest, res) => {
+  app.post('/api/super-admin/licenses', requireSuperAdmin, async (req: AuthedRequest, res) => {
     const customerName = String(req.body?.customerName || '').trim().slice(0, 120);
     if (!customerName) {
       res.status(400).json({ error: 'Customer / Business name is required.' });
@@ -702,10 +756,11 @@ async function startServer(): Promise<void> {
 
     db.licenses.push(created);
     writeDb(db);
+    await enqueueRemoteSync(() => saveLicenseRemote(created), db);
     res.status(201).json({ license: sanitizeLicense(created, 0) });
   });
 
-  app.patch('/api/super-admin/licenses/:id', requireSuperAdmin, (req: AuthedRequest, res) => {
+  app.patch('/api/super-admin/licenses/:id', requireSuperAdmin, async (req: AuthedRequest, res) => {
     const { id } = req.params;
     if (!SAFE_ID_RE.test(id)) {
       res.status(400).json({ error: 'Invalid license ID.' });
@@ -776,10 +831,11 @@ async function startServer(): Promise<void> {
 
     db.licenses[idx] = next;
     writeDb(db);
+    await enqueueRemoteSync(() => saveLicenseRemote(next), db);
     res.json({ license: sanitizeLicense(next, db.workspaces[next.id]?.companies?.length || 0) });
   });
 
-  app.delete('/api/super-admin/licenses/:id', requireSuperAdmin, (req: AuthedRequest, res) => {
+  app.delete('/api/super-admin/licenses/:id', requireSuperAdmin, async (req: AuthedRequest, res) => {
     const { id } = req.params;
     if (!SAFE_ID_RE.test(id)) {
       res.status(400).json({ error: 'Invalid license ID.' });
@@ -794,11 +850,12 @@ async function startServer(): Promise<void> {
     db.licenses.splice(idx, 1);
     delete db.workspaces[id];
     writeDb(db);
+    await enqueueRemoteSync(() => deleteLicenseRemote(id), db);
     res.json({ deleted: true });
   });
 
   // --- Customer License Activation & Sign In ---
-  app.post('/api/licenses/activate', (req, res) => {
+  app.post('/api/licenses/activate', async (req, res) => {
     const activationKey = String(req.body?.activationKey || '').trim().toUpperCase().replace(/\s+/g, '');
     const userId = String(req.body?.userId || '').trim();
     const password = String(req.body?.password || '');
@@ -855,7 +912,7 @@ async function startServer(): Promise<void> {
 
     const { salt, hash } = hashPassword(password);
     const nowIso = new Date().toISOString();
-    db.licenses[idx] = {
+    const updatedLic: CustomerLicenseRecord = {
       ...lic,
       userId,
       userIdLower,
@@ -865,8 +922,10 @@ async function startServer(): Promise<void> {
       activatedAt: nowIso,
       updatedAt: nowIso,
     };
+    db.licenses[idx] = updatedLic;
     ensureWorkspace(db, lic.id);
     writeDb(db);
+    await enqueueRemoteSync(() => saveLicenseRemote(updatedLic), db);
 
     res.json({
       activated: true,
@@ -876,7 +935,7 @@ async function startServer(): Promise<void> {
     });
   });
 
-  app.post('/api/auth/login', (req, res) => {
+  app.post('/api/auth/login', async (req, res) => {
     const userId = String(req.body?.userId || '').trim();
     const password = String(req.body?.password || '');
     if (!userId || !password) {
@@ -961,9 +1020,11 @@ async function startServer(): Promise<void> {
     }
 
     const nowIso = new Date().toISOString();
-    db.licenses[idx] = { ...lic, lastLoginAt: nowIso, updatedAt: nowIso };
+    const updatedLic = { ...lic, lastLoginAt: nowIso, updatedAt: nowIso };
+    db.licenses[idx] = updatedLic;
     ensureWorkspace(db, lic.id);
     writeDb(db);
+    await enqueueRemoteSync(() => saveLicenseRemote(updatedLic), db);
 
     const token = createSignedToken({ sub: lic.id, role: 'customer', email: lic.contactEmail || '' });
     res.json({
@@ -1006,7 +1067,7 @@ async function startServer(): Promise<void> {
     res.json({ companies });
   });
 
-  app.post('/api/workspace/companies', requireLicenseUser, (req: AuthedRequest, res) => {
+  app.post('/api/workspace/companies', requireLicenseUser, async (req: AuthedRequest, res) => {
     const lic = req.license!;
     const input = req.body as Partial<Company>;
     const name = String(input?.name || '').trim().slice(0, 160);
@@ -1055,8 +1116,7 @@ async function startServer(): Promise<void> {
       updatedAt: nowIso,
     };
 
-    ws.companies.push(created);
-    ws.datasets[companyId] = buildSeededDataset(
+    const seededDataset = buildSeededDataset(
       companyId,
       lic.id,
       lic.customerName || lic.userId || 'Admin',
@@ -1067,11 +1127,14 @@ async function startServer(): Promise<void> {
         currencySymbol: created.currencySymbol,
       }
     );
+    ws.companies.push(created);
+    ws.datasets[companyId] = seededDataset;
     writeDb(db);
+    await enqueueRemoteSync(() => saveCompanyRemote(lic.id, created, seededDataset), db);
     res.status(201).json({ company: created });
   });
 
-  app.patch('/api/workspace/companies/:companyId', requireLicenseUser, (req: AuthedRequest, res) => {
+  app.patch('/api/workspace/companies/:companyId', requireLicenseUser, async (req: AuthedRequest, res) => {
     const lic = req.license!;
     const { companyId } = req.params;
     if (!SAFE_ID_RE.test(companyId)) {
@@ -1091,18 +1154,20 @@ async function startServer(): Promise<void> {
     delete updates.id;
     delete updates.ownerId;
     delete updates.createdAt;
-    ws.companies[idx] = {
+    const updatedCompany: Company = {
       ...ws.companies[idx],
       ...updates,
       id: ws.companies[idx].id,
       ownerId: ws.companies[idx].ownerId,
       updatedAt: new Date().toISOString(),
     };
+    ws.companies[idx] = updatedCompany;
     writeDb(db);
-    res.json({ company: ws.companies[idx] });
+    await enqueueRemoteSync(() => saveCompanyRemote(lic.id, updatedCompany), db);
+    res.json({ company: updatedCompany });
   });
 
-  app.delete('/api/workspace/companies/:companyId', requireLicenseUser, (req: AuthedRequest, res) => {
+  app.delete('/api/workspace/companies/:companyId', requireLicenseUser, async (req: AuthedRequest, res) => {
     const lic = req.license!;
     const { companyId } = req.params;
     if (!SAFE_ID_RE.test(companyId)) {
@@ -1114,10 +1179,11 @@ async function startServer(): Promise<void> {
     ws.companies = ws.companies.filter((c) => c.id !== companyId);
     delete ws.datasets[companyId];
     writeDb(db);
+    await enqueueRemoteSync(() => deleteCompanyRemote(lic.id, companyId), db);
     res.json({ deleted: true });
   });
 
-  app.get('/api/workspace/companies/:companyId/dataset', requireLicenseUser, (req: AuthedRequest, res) => {
+  app.get('/api/workspace/companies/:companyId/dataset', requireLicenseUser, async (req: AuthedRequest, res) => {
     const lic = req.license!;
     const { companyId } = req.params;
     if (!SAFE_ID_RE.test(companyId)) {
@@ -1132,7 +1198,7 @@ async function startServer(): Promise<void> {
       return;
     }
     if (!ws.datasets[companyId] || ws.datasets[companyId].groups.length === 0) {
-      ws.datasets[companyId] = buildSeededDataset(
+      const seededDataset = buildSeededDataset(
         companyId,
         lic.id,
         lic.customerName || lic.userId || 'Admin',
@@ -1143,12 +1209,14 @@ async function startServer(): Promise<void> {
           currencySymbol: company.currencySymbol,
         }
       );
+      ws.datasets[companyId] = seededDataset;
       writeDb(db);
+      await enqueueRemoteSync(() => saveCompanyRemote(lic.id, company, seededDataset), db);
     }
     res.json({ dataset: sortDataset(ws.datasets[companyId]) });
   });
 
-  app.post('/api/workspace/companies/:companyId/records/:subCol', requireLicenseUser, (req: AuthedRequest, res) => {
+  app.post('/api/workspace/companies/:companyId/records/:subCol', requireLicenseUser, async (req: AuthedRequest, res) => {
     const lic = req.license!;
     const { companyId, subCol } = req.params;
     if (!SAFE_ID_RE.test(companyId) || !ALLOWED_SUBCOLS.has(subCol)) {
@@ -1194,9 +1262,13 @@ async function startServer(): Promise<void> {
     if (existingIdx >= 0) list[existingIdx] = savedRecord;
     else list.push(savedRecord);
 
+    const remoteWrites: { subCol: string; docId: string; data: Record<string, unknown> }[] = [
+      { subCol, docId: recordId, data: savedRecord },
+    ];
+
     const nextAudit = [...ds.auditLogs];
     if (auditSummary?.summary) {
-      nextAudit.push({
+      const auditEntry = {
         id: makeSafeId('aud'),
         companyId,
         createdBy: lic.id,
@@ -1209,6 +1281,12 @@ async function startServer(): Promise<void> {
         timestampIso: nowIso,
         createdAt: nowIso,
         updatedAt: nowIso,
+      };
+      nextAudit.push(auditEntry);
+      remoteWrites.push({
+        subCol: 'auditLogs',
+        docId: auditEntry.id,
+        data: auditEntry as unknown as Record<string, unknown>,
       });
     }
 
@@ -1218,13 +1296,14 @@ async function startServer(): Promise<void> {
       auditLogs: nextAudit,
     };
     writeDb(db);
+    await enqueueRemoteSync(() => saveDatasetRecordsRemote(lic.id, companyId, remoteWrites), db);
     res.json({ id: recordId, dataset: sortDataset(ws.datasets[companyId]) });
   });
 
   app.delete(
     '/api/workspace/companies/:companyId/records/:subCol/:recordId',
     requireLicenseUser,
-    (req: AuthedRequest, res) => {
+    async (req: AuthedRequest, res) => {
       const lic = req.license!;
       const { companyId, subCol, recordId } = req.params;
       if (!SAFE_ID_RE.test(companyId) || !ALLOWED_SUBCOLS.has(subCol) || !SAFE_ID_RE.test(recordId)) {
@@ -1244,10 +1323,11 @@ async function startServer(): Promise<void> {
         ? (ds[key] as unknown as Record<string, unknown>[]).filter((item) => item[matchField] !== recordId)
         : [];
       const nextAudit = [...ds.auditLogs];
+      const remoteWrites: { subCol: string; docId: string; data: Record<string, unknown> }[] = [];
       const auditSummary = req.body?.auditSummary as { entityType: string; summary: string } | undefined;
       if (auditSummary?.summary) {
         const nowIso = new Date().toISOString();
-        nextAudit.push({
+        const auditEntry = {
           id: makeSafeId('aud'),
           companyId,
           createdBy: lic.id,
@@ -1260,6 +1340,12 @@ async function startServer(): Promise<void> {
           timestampIso: nowIso,
           createdAt: nowIso,
           updatedAt: nowIso,
+        };
+        nextAudit.push(auditEntry);
+        remoteWrites.push({
+          subCol: 'auditLogs',
+          docId: auditEntry.id,
+          data: auditEntry as unknown as Record<string, unknown>,
         });
       }
 
@@ -1269,11 +1355,18 @@ async function startServer(): Promise<void> {
         auditLogs: nextAudit,
       };
       writeDb(db);
+      await enqueueRemoteSync(
+        () =>
+          saveDatasetRecordsRemote(lic.id, companyId, remoteWrites, [
+            { subCol, docId: recordId },
+          ]),
+        db
+      );
       res.json({ dataset: sortDataset(ws.datasets[companyId]) });
     }
   );
 
-  app.post('/api/workspace/companies/:companyId/vouchers', requireLicenseUser, (req: AuthedRequest, res) => {
+  app.post('/api/workspace/companies/:companyId/vouchers', requireLicenseUser, async (req: AuthedRequest, res) => {
     const lic = req.license!;
     const { companyId } = req.params;
     if (!SAFE_ID_RE.test(companyId)) {
@@ -1333,13 +1426,15 @@ async function startServer(): Promise<void> {
     const isEdit = existingIdx >= 0;
     let finalVoucherNo = String(voucher.voucherNo || '');
     const nextVoucherTypes: VoucherTypeConfig[] = [...ds.voucherTypes];
+    let updatedVoucherType: VoucherTypeConfig | null = null;
 
     if (!isEdit && autoCfg && !finalVoucherNo.trim()) {
       const vtIdx = nextVoucherTypes.findIndex((vt) => vt.id === autoCfg.voucherTypeId);
       const nextNum = vtIdx >= 0 ? Number(nextVoucherTypes[vtIdx].nextNumber || 1) : 1;
       finalVoucherNo = `${autoCfg.prefix}${String(nextNum).padStart(4, '0')}`;
       if (vtIdx >= 0) {
-        nextVoucherTypes[vtIdx] = { ...nextVoucherTypes[vtIdx], nextNumber: nextNum + 1 };
+        updatedVoucherType = { ...nextVoucherTypes[vtIdx], nextNumber: nextNum + 1 };
+        nextVoucherTypes[vtIdx] = updatedVoucherType;
       }
     }
     if (!finalVoucherNo.trim()) {
@@ -1382,23 +1477,22 @@ async function startServer(): Promise<void> {
     if (isEdit) nextVouchers[existingIdx] = saved;
     else nextVouchers.push(saved);
 
-    const nextAudit = [
-      ...ds.auditLogs,
-      {
-        id: makeSafeId('aud'),
-        companyId,
-        createdBy: lic.id,
-        action: isEdit ? 'ALTER_VOUCHER' : 'CREATE_VOUCHER',
-        entityType: voucher.voucherType,
-        entityId: voucherId,
-        summary: `${isEdit ? 'Altered' : 'Created'} ${voucher.voucherType} #${finalVoucherNo} (${voucher.date})`,
-        userEmail: lic.contactEmail || '',
-        userName: lic.customerName || lic.userId || 'User',
-        timestampIso: nowIso,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      },
-    ];
+    const auditEntry = {
+      id: makeSafeId('aud'),
+      companyId,
+      createdBy: lic.id,
+      action: isEdit ? 'ALTER_VOUCHER' : 'CREATE_VOUCHER',
+      entityType: voucher.voucherType,
+      entityId: voucherId,
+      summary: `${isEdit ? 'Altered' : 'Created'} ${voucher.voucherType} #${finalVoucherNo} (${voucher.date})`,
+      userEmail: lic.contactEmail || '',
+      userName: lic.customerName || lic.userId || 'User',
+      timestampIso: nowIso,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    const nextAudit = [...ds.auditLogs, auditEntry];
 
     ws.datasets[companyId] = {
       ...ds,
@@ -1407,10 +1501,23 @@ async function startServer(): Promise<void> {
       auditLogs: nextAudit,
     };
     writeDb(db);
+
+    const remoteWrites: { subCol: string; docId: string; data: Record<string, unknown> }[] = [
+      { subCol: 'vouchers', docId: voucherId, data: saved as unknown as Record<string, unknown> },
+      { subCol: 'auditLogs', docId: auditEntry.id, data: auditEntry as unknown as Record<string, unknown> },
+    ];
+    if (updatedVoucherType) {
+      remoteWrites.push({
+        subCol: 'voucherTypes',
+        docId: updatedVoucherType.id,
+        data: updatedVoucherType as unknown as Record<string, unknown>,
+      });
+    }
+    await enqueueRemoteSync(() => saveDatasetRecordsRemote(lic.id, companyId, remoteWrites), db);
     res.json({ saved, dataset: sortDataset(ws.datasets[companyId]) });
   });
 
-  app.post('/api/workspace/companies/:companyId/restore', requireLicenseUser, (req: AuthedRequest, res) => {
+  app.post('/api/workspace/companies/:companyId/restore', requireLicenseUser, async (req: AuthedRequest, res) => {
     const lic = req.license!;
     const { companyId } = req.params;
     if (!SAFE_ID_RE.test(companyId)) {
@@ -1450,6 +1557,7 @@ async function startServer(): Promise<void> {
     let restoredCount = 0;
     const nowIso = new Date().toISOString();
     const nextDs = { ...ds };
+    const remoteWrites: { subCol: string; docId: string; data: Record<string, unknown> }[] = [];
 
     for (const col of cols) {
       const items = payload[col];
@@ -1462,14 +1570,16 @@ async function startServer(): Promise<void> {
         const row = raw as Record<string, unknown>;
         const recId =
           typeof row.id === 'string' && SAFE_ID_RE.test(row.id) ? row.id : makeSafeId(col.slice(0, 3));
-        map.set(recId, {
+        const restoredRow = {
           ...row,
           id: recId,
           companyId,
           createdBy: lic.id,
           createdAt: row.createdAt || nowIso,
           updatedAt: nowIso,
-        });
+        };
+        map.set(recId, restoredRow);
+        remoteWrites.push({ subCol: col, docId: recId, data: restoredRow });
         restoredCount++;
       }
       (nextDs as Record<string, unknown>)[key] = Array.from(map.values());
@@ -1477,6 +1587,7 @@ async function startServer(): Promise<void> {
 
     ws.datasets[companyId] = nextDs;
     writeDb(db);
+    await enqueueRemoteSync(() => saveDatasetRecordsRemote(lic.id, companyId, remoteWrites), db);
     res.json({ restoredCount, dataset: sortDataset(ws.datasets[companyId]) });
   });
 

@@ -178,6 +178,8 @@ function computeTabTitle(screen: ScreenId, opts?: NavOptions): string {
   }
   if (screen === 'masters_create' || screen === 'masters_alter' || screen === 'chart_of_accounts') {
     if (screen === 'chart_of_accounts') return 'Chart of Accounts';
+    if (opts?.multiLedgerMode === 'create') return 'Multi-Create Ledgers';
+    if (opts?.multiLedgerMode === 'alter') return 'Multi-Alter Ledgers';
     const mMap: Record<string, string> = {
       ledgers: 'Ledgers',
       groups: 'Account Groups',
@@ -791,7 +793,11 @@ function AccountingApp() {
               return t.reportTab === opts?.reportTab;
             }
             if (next === 'masters_create' || next === 'masters_alter') {
-              return t.masterTab === (opts?.masterTab || 'ledgers') && !opts?.masterAutoNew;
+              return (
+                t.masterTab === (opts?.masterTab || 'ledgers') &&
+                !opts?.masterAutoNew &&
+                (t.multiLedgerMode ?? null) === (opts?.multiLedgerMode ?? null)
+              );
             }
             if (next === 'company_form') {
               return (t.companyEditId ?? null) === (resolvedEditId ?? null);
@@ -822,6 +828,7 @@ function AccountingApp() {
           ledgerId: opts?.ledgerId,
           masterTab: opts?.masterTab || 'ledgers',
           masterAutoNew: opts?.masterAutoNew,
+          multiLedgerMode: opts?.multiLedgerMode,
           companyEditId: resolvedEditId,
           dirty: false,
         };
@@ -2123,6 +2130,7 @@ function AccountingApp() {
                         }
                         initialTab={(tab.masterTab as MasterTab) || 'ledgers'}
                         autoOpenCreate={Boolean(tab.masterAutoNew)}
+                        initialMultiLedgerMode={tab.multiLedgerMode}
                         isActive={isTabActive}
                         company={activeCompany}
                         dataset={dataset}

@@ -12,6 +12,7 @@ export interface WorkspaceTab {
   ledgerId?: string;
   masterTab?: string;
   masterAutoNew?: boolean;
+  multiLedgerMode?: 'create' | 'alter';
   companyEditId?: string | null;
   dirty?: boolean;
 }
@@ -39,6 +40,7 @@ export interface NavOptions {
   ledgerId?: string;
   masterTab?: string;
   masterAutoNew?: boolean;
+  multiLedgerMode?: 'create' | 'alter';
   companyEditId?: string | null;
   forceNewTab?: boolean;
 }
