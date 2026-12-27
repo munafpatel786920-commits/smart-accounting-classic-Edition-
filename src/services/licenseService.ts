@@ -38,6 +38,8 @@ export interface SuperAdminStatus {
   emailHint: string;
   envConfigured: boolean;
   needsClaim: boolean;
+  remoteSyncStatus?: 'unknown' | 'connected' | 'permission_denied' | 'disabled' | 'error';
+  projectId?: string;
 }
 
 async function apiJson<T>(

@@ -21,6 +21,7 @@ import { makeSafeId, todayIso } from './src/utils/money.ts';
 import {
   deleteCompanyRemote,
   deleteLicenseRemote,
+  getFirestoreSyncInfo,
   loadFullDbFromFirestore,
   loadOrCreateSessionSecretRemote,
   makeEmptyDataset,
@@ -595,16 +596,32 @@ async function startServer(): Promise<void> {
     const db = readDb();
     const envPassword = (process.env.SUPER_ADMIN_PASSWORD || '').trim();
     const hasClaimedHash = Boolean(db.adminConfig.passwordHash && db.adminConfig.passwordSalt);
+    const syncInfo = getFirestoreSyncInfo();
+    const permissionBlocked =
+      syncInfo.status === 'permission_denied' && !envPassword && !hasClaimedHash;
     res.json({
       emailHint: getEffectiveAdminEmail(db),
       envConfigured: Boolean(envPassword),
-      needsClaim: !envPassword && !hasClaimedHash,
+      needsClaim: !envPassword && !hasClaimedHash && !permissionBlocked,
+      remoteSyncStatus: syncInfo.status,
+      projectId: syncInfo.projectId,
     });
   });
 
   app.post('/api/super-admin/claim', async (req, res) => {
     const envPassword = (process.env.SUPER_ADMIN_PASSWORD || '').trim();
     const db = readDb();
+    const syncInfo = getFirestoreSyncInfo();
+    if (
+      syncInfo.status === 'permission_denied' &&
+      !envPassword &&
+      !(db.adminConfig.passwordHash && db.adminConfig.passwordSalt)
+    ) {
+      res.status(503).json({
+        error: `Deployed server does not have Firestore access (PERMISSION_DENIED) on project "${syncInfo.projectId || 'Firebase'}". Grant roles/datastore.user to your deployed Cloud Run service account in GCP IAM, or configure SUPER_ADMIN_PASSWORD.`,
+      });
+      return;
+    }
     if (envPassword || (db.adminConfig.passwordHash && db.adminConfig.passwordSalt)) {
       res.status(409).json({ error: 'Super Admin access is already configured. Please sign in.' });
       return;
@@ -665,11 +682,17 @@ async function startServer(): Promise<void> {
     }
 
     const envPassword = (process.env.SUPER_ADMIN_PASSWORD || '').trim();
+    const syncInfo = getFirestoreSyncInfo();
     let ok = false;
     if (envPassword) {
       ok = verifyEnvSecret(password, envPassword);
     } else if (db.adminConfig.passwordHash && db.adminConfig.passwordSalt) {
       ok = verifyScryptPassword(password, db.adminConfig.passwordSalt, db.adminConfig.passwordHash);
+    } else if (syncInfo.status === 'permission_denied') {
+      res.status(503).json({
+        error: `Deployed server cannot read Super Admin credentials from Firestore (PERMISSION_DENIED on "${syncInfo.projectId || 'Firebase'}"). Grant roles/datastore.user to your deployed Cloud Run service account in IAM, or set SUPER_ADMIN_PASSWORD.`,
+      });
+      return;
     } else {
       res.status(409).json({
         error: 'Super Admin password is not set yet. Complete initial setup first.',
@@ -981,6 +1004,13 @@ async function startServer(): Promise<void> {
           role: 'super_admin',
           token,
           admin: { email: expectedAdminEmail },
+        });
+        return;
+      }
+      const syncInfo = getFirestoreSyncInfo();
+      if (syncInfo.status === 'permission_denied') {
+        res.status(503).json({
+          error: `Deployed server cannot read Super Admin credentials from Firestore (PERMISSION_DENIED on "${syncInfo.projectId || 'Firebase'}"). Grant roles/datastore.user to your deployed Cloud Run service account in IAM, or set SUPER_ADMIN_PASSWORD.`,
         });
         return;
       }

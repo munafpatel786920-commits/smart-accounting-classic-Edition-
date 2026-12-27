@@ -462,6 +462,18 @@ export function SuperAdminPanel({
                   </div>
                 )}
 
+                {statusInfo?.remoteSyncStatus === 'permission_denied' && !authError && (
+                  <div
+                    role="alert"
+                    className="rounded-[2px] border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 px-3 py-2 text-[12px] font-medium"
+                  >
+                    Deployed server cannot access Firestore (PERMISSION_DENIED on project{' '}
+                    <span className="font-mono font-bold">{statusInfo.projectId || 'Firebase'}</span>). Grant{' '}
+                    <span className="font-mono font-bold">roles/datastore.user</span> to your deployed Cloud Run service account in GCP IAM, or configure{' '}
+                    <span className="font-mono font-bold">SUPER_ADMIN_PASSWORD</span>.
+                  </div>
+                )}
+
                 {authError && (
                   <div
                     role="alert"
@@ -602,6 +614,17 @@ export function SuperAdminPanel({
                 </div>
               </div>
             </section>
+
+            {statusInfo?.remoteSyncStatus === 'permission_denied' && (
+              <div
+                role="alert"
+                className="rounded-[2px] border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 px-3 py-2 text-[12.5px] font-medium"
+              >
+                Cloud Firestore sync is blocked on this deployed runtime (PERMISSION_DENIED on{' '}
+                <span className="font-mono font-bold">{statusInfo.projectId || 'Firebase'}</span>). Grant{' '}
+                <span className="font-mono font-bold">roles/datastore.user</span> to your deployed Cloud Run service account in GCP IAM so issued licenses persist across deployments.
+              </div>
+            )}
 
             {panelError && (
               <div

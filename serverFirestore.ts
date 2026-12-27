@@ -82,9 +82,18 @@ const SUBCOL_KEYS: (keyof CompanyDataset)[] = [
   'members',
 ];
 
+export type FirestoreSyncStatus =
+  | 'unknown'
+  | 'connected'
+  | 'permission_denied'
+  | 'disabled'
+  | 'error';
+
 let cachedFirestore: Firestore | null | undefined;
 let firestoreDisabledReason: string | null = null;
 let warnedPermission = false;
+let lastSyncStatus: FirestoreSyncStatus = 'unknown';
+let lastProjectId = '';
 
 function readFirebaseConfig(): FirebaseAppletConfig | null {
   try {
@@ -107,6 +116,7 @@ export function getAdminFirestore(): Firestore | null {
   const cfg = readFirebaseConfig();
   const projectId = (cfg?.projectId || '').trim();
   const databaseId = (cfg?.firestoreDatabaseId || '').trim();
+  lastProjectId = projectId;
 
   if (
     !projectId ||
@@ -114,6 +124,7 @@ export function getAdminFirestore(): Firestore | null {
     databaseId === 'remixed-firestore-database-id'
   ) {
     firestoreDisabledReason = 'Firebase configuration missing or placeholder.';
+    lastSyncStatus = 'disabled';
     cachedFirestore = null;
     return null;
   }
@@ -127,9 +138,14 @@ export function getAdminFirestore(): Firestore | null {
     return cachedFirestore;
   } catch (err) {
     firestoreDisabledReason = err instanceof Error ? err.message : String(err);
+    lastSyncStatus = 'error';
     cachedFirestore = null;
     return null;
   }
+}
+
+export function getFirestoreSyncInfo(): { status: FirestoreSyncStatus; projectId: string } {
+  return { status: lastSyncStatus, projectId: lastProjectId };
 }
 
 export function isPermissionError(err: unknown): boolean {
@@ -142,14 +158,16 @@ export function isPermissionError(err: unknown): boolean {
 
 function logFirestoreWarning(context: string, err: unknown): void {
   if (isPermissionError(err)) {
+    lastSyncStatus = 'permission_denied';
     if (!warnedPermission) {
       warnedPermission = true;
       console.warn(
-        `[Firestore Admin] Permission denied during ${context}. Grant roles/datastore.user to the preview service account to persist Licensed Accounts in Firestore.`
+        `[Firestore Admin] Permission denied during ${context}. Grant roles/datastore.user to the runtime service account to persist Licensed Accounts & Super Admin config in Firestore.`
       );
     }
     return;
   }
+  lastSyncStatus = 'error';
   const msg = err instanceof Error ? err.message : String(err);
   console.warn(`[Firestore Admin] ${context} failed: ${msg}`);
 }
@@ -288,6 +306,8 @@ export async function loadFullDbFromFirestore(defaultEmail: string): Promise<{
         licenses.length > 0
     );
 
+    lastSyncStatus = 'connected';
+    warnedPermission = false;
     return {
       db: { adminConfig, licenses, workspaces },
       hasRemoteData,
