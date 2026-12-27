@@ -402,8 +402,8 @@ const EXTRA_SEARCH_LEAVES: MenuLeaf[] = [
 function renderMnemonic(label: string, hotkey: string, selected: boolean) {
   const idx = label.toLowerCase().indexOf(hotkey.toLowerCase());
   const accentCls = selected
-    ? 'font-extrabold underline decoration-2 underline-offset-[3px] text-[#5eead4]'
-    : 'font-extrabold underline decoration-2 underline-offset-[3px] text-[#0b6e63] dark:text-[#2dd4bf]';
+    ? 'font-bold underline decoration-[1.5px] underline-offset-[3px] text-[#5eead4]'
+    : 'font-bold underline decoration-[1.5px] underline-offset-[3px] text-[#095e54] dark:text-[#5eead4]';
   if (idx === -1) {
     return (
       <span>
@@ -935,20 +935,28 @@ export function ClassicControlMenu({
         title={group && node.subtitle ? node.subtitle : undefined}
         onMouseEnter={() => setSelIdx(flatIdx)}
         onClick={() => activateNode(node, flatIdx)}
-        className={`w-full rounded-[4px] flex items-center justify-between gap-2 text-left cursor-pointer transition-colors duration-100 ${
-          compact ? 'sa-desk-cmd-row' : 'px-3 py-1.5'
+        className={`w-full rounded-none flex items-center justify-between gap-3 text-left cursor-pointer transition-colors duration-75 ${
+          compact ? 'sa-desk-cmd-row' : 'px-3.5 py-2'
         } ${
           selected
-            ? 'bg-[#152c4e] dark:bg-[#0f766e] text-white'
-            : 'text-[var(--sa-text)] hover:bg-[#e8eff8] dark:hover:bg-[#1a2942]'
+            ? 'bg-[#152c4e] dark:bg-[#0d7468] text-white'
+            : 'text-[var(--sa-text)] hover:bg-[var(--sa-surface-alt)]'
         }`}
       >
         <div className="min-w-0">
-          <div className={`${compact ? 'text-[13px] leading-tight' : 'text-[13.5px] leading-snug'} truncate ${selected ? 'font-semibold' : 'font-medium'}`}>
+          <div
+            className={`${
+              compact ? 'text-[13px] leading-snug' : 'text-[13.5px] leading-snug'
+            } truncate ${selected ? 'font-semibold' : 'font-medium'}`}
+          >
             {renderMnemonic(node.label, node.hotkey, selected)}
           </div>
           {showDesc && group && node.subtitle && (
-            <div className={`${compact ? 'sa-desk-cmd-sub ' : ''}text-[11px] truncate mt-0.5 ${selected ? 'text-slate-200' : 'text-[var(--sa-muted)]'}`}>
+            <div
+              className={`text-[11px] truncate mt-0.5 ${
+                selected ? 'text-white/80' : 'text-[var(--sa-muted)]'
+              }`}
+            >
               {node.subtitle}
             </div>
           )}
@@ -956,17 +964,17 @@ export function ClassicControlMenu({
         <span className="flex items-center gap-1.5 shrink-0">
           {!group && node.shortcut && (
             <span
-              className={`font-mono text-[10.5px] px-1.5 py-0.5 rounded-[3px] border ${
-                selected
-                  ? 'border-white/25 bg-white/15 text-[#5eead4]'
-                  : 'border-[var(--sa-border)] bg-[var(--sa-surface-alt)] text-[var(--sa-muted)]'
+              className={`font-mono text-[10.5px] font-semibold tracking-tight tabular-nums ${
+                selected ? 'text-[#5eead4]' : 'text-[var(--sa-muted)]'
               }`}
             >
               {node.shortcut}
             </span>
           )}
           {group && (
-            <ChevronRight className={`w-3.5 h-3.5 ${selected ? 'text-[#5eead4]' : 'text-[var(--sa-muted)]'}`} />
+            <ChevronRight
+              className={`w-3.5 h-3.5 ${selected ? 'text-[#5eead4]' : 'text-[var(--sa-muted)]'}`}
+            />
           )}
         </span>
       </button>
@@ -975,11 +983,11 @@ export function ClassicControlMenu({
 
   const renderSearchGrid = (colsClass: string) =>
     searchHits.length === 0 ? (
-      <div className="px-4 py-10 text-center text-[13px] text-[var(--sa-muted)]">
+      <div className="px-4 py-12 text-center text-[13px] text-[var(--sa-muted)]">
         No command matches &ldquo;{query}&rdquo;.
       </div>
     ) : (
-      <div className={`grid ${colsClass} gap-1.5`}>
+      <div className={`grid ${colsClass} border border-[var(--sa-border)] divide-y sm:divide-y-0 divide-[var(--sa-border)]`}>
         {searchHits.map((hit, idx) => {
           const selected = idx === selIdx;
           return (
@@ -993,26 +1001,28 @@ export function ClassicControlMenu({
               role="menuitem"
               onMouseEnter={() => setSelIdx(idx)}
               onClick={() => runLeaf(hit.leaf)}
-              className={`w-full px-3 py-2 rounded-[4px] flex items-center justify-between gap-2 text-left cursor-pointer transition-colors duration-150 ${
+              className={`w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer border-b border-r border-[var(--sa-border)] transition-colors duration-75 ${
                 selected
-                  ? 'bg-[var(--sa-accent)] dark:bg-[#0f766e] text-white'
-                  : 'text-[var(--sa-text)] hover:bg-[var(--sa-surface-hover)] border border-transparent'
+                  ? 'bg-[#152c4e] dark:bg-[#0d7468] text-white'
+                  : 'text-[var(--sa-text)] hover:bg-[var(--sa-surface-alt)]'
               }`}
             >
               <div className="min-w-0">
                 <div className={`text-[13.5px] truncate ${selected ? 'font-semibold' : 'font-medium'}`}>
                   {hit.label}
                 </div>
-                <div className={`text-[11px] truncate ${selected ? 'text-teal-100' : 'text-[var(--sa-muted)]'}`}>
+                <div
+                  className={`text-[11px] truncate mt-0.5 ${
+                    selected ? 'text-white/80' : 'text-[var(--sa-muted)]'
+                  }`}
+                >
                   {hit.groupLabel}
                 </div>
               </div>
               {hit.shortcut && (
                 <span
-                  className={`font-mono text-[10.5px] px-1.5 py-0.5 rounded-[3px] border shrink-0 ${
-                    selected
-                      ? 'border-white/30 bg-white/15 text-white'
-                      : 'border-[var(--sa-border)] bg-[var(--sa-surface-alt)] text-[var(--sa-muted)]'
+                  className={`font-mono text-[10.5px] font-semibold shrink-0 tabular-nums ${
+                    selected ? 'text-[#5eead4]' : 'text-[var(--sa-muted)]'
                   }`}
                 >
                   {hit.shortcut}
@@ -1035,23 +1045,25 @@ export function ClassicControlMenu({
     });
 
     return (
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--sa-border)]">
+      <div className="flex flex-col h-full min-h-0">
+        <div className="px-4 py-2.5 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border-strong)] flex flex-wrap items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={stepBack}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[3px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface-alt)] hover:bg-[var(--sa-surface-hover)] text-[12px] font-semibold text-[var(--sa-text)] cursor-pointer whitespace-nowrap shrink-0"
+              className="sa-btn !rounded-[2px] !min-h-[28px] !px-2.5 !text-[11.5px]"
             >
               <ChevronLeft className="w-3.5 h-3.5" />
               <span>All Menus</span>
             </button>
             <div className="min-w-0">
-              <h2 className="font-display text-[16px] font-bold text-[var(--sa-text)] truncate">
+              <h2 className="font-display text-[15px] font-bold text-[#152c4e] dark:text-white truncate leading-tight">
                 {activeGroup.label}
               </h2>
               {activeGroup.subtitle && (
-                <p className="text-[11.5px] text-[var(--sa-muted)] truncate">{activeGroup.subtitle}</p>
+                <p className="text-[11.5px] text-[var(--sa-muted)] truncate mt-0.5">
+                  {activeGroup.subtitle}
+                </p>
               )}
             </div>
           </div>
@@ -1060,13 +1072,13 @@ export function ClassicControlMenu({
           </span>
         </div>
 
-        <div className={`grid ${colsClass} gap-x-6 gap-y-4`}>
+        <div className={`grid ${colsClass} divide-y sm:divide-y-0 sm:divide-x divide-[var(--sa-border)] border-b border-[var(--sa-border)]`}>
           {grouped.map((g) => (
             <div key={g.section} className="min-w-0">
-              <div className="px-3 pb-1.5 mb-1 border-b border-[var(--sa-border)] text-[11px] font-bold tracking-[0.04em] text-[var(--sa-accent-text)]">
+              <div className="px-3.5 py-2 bg-[var(--sa-surface-alt)]/60 border-b border-[var(--sa-border)] text-[10.5px] font-bold uppercase tracking-[0.08em] text-[#095e54] dark:text-[#5eead4]">
                 {g.section}
               </div>
-              <div className="space-y-0.5">
+              <div className="divide-y divide-[var(--sa-border)]/70">
                 {g.items.map(({ node, idx }) => renderCommandRow(node, idx, false))}
               </div>
             </div>
@@ -1078,15 +1090,51 @@ export function ClassicControlMenu({
 
   const renderNavigatorSurface = (isDrawer: boolean) => (
     <div
-      className={`w-full h-full min-h-0 flex flex-col bg-[#eef2f7] dark:bg-[#0b1322] overflow-hidden ${
+      className={`w-full h-full min-h-0 flex flex-col bg-[var(--sa-surface)] overflow-hidden ${
         isDrawer
-          ? 'max-w-none max-h-none border border-[var(--sa-border-strong)] border-t-[3px] border-t-[var(--sa-navy)] rounded-[6px] shadow-[0_24px_60px_rgba(15,23,42,0.28)]'
-          : 'border-0 rounded-none'
+          ? 'max-w-[1280px] mx-auto border border-[var(--sa-border-strong)] rounded-[2px] shadow-[0_24px_60px_rgba(15,23,42,0.38)]'
+          : 'border border-[var(--sa-border-strong)] rounded-[2px] shadow-[0_6px_24px_-18px_rgba(15,23,42,0.28)]'
       }`}
     >
-      {/* Integrated Search Header */}
-      <div className={`px-4 sm:px-6 ${isDrawer ? 'py-2.5' : 'py-1.5'} bg-[var(--sa-surface)] border-b border-[var(--sa-border)] flex items-center gap-3 shrink-0`}>
-        <Search className="w-4 h-4 text-[#0d7468] dark:text-[#2dd4bf] shrink-0" />
+      {/* Authoritative Financial Navy ERP Window Title Bar */}
+      <div className="h-9 px-4 bg-[#152c4e] dark:bg-[#132238] text-white border-b border-black/25 flex items-center justify-between gap-3 shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="font-mono text-[10.5px] font-bold text-[#5eead4] uppercase tracking-wider shrink-0">
+            {isDrawer ? 'CMD' : 'ERP'}
+          </span>
+          <span className="text-white/35" aria-hidden="true">|</span>
+          <span className="text-[11.5px] font-bold uppercase tracking-[0.08em] truncate">
+            {activeGroup
+              ? `Gateway of ${companyName || 'Smart Accounting'} — ${activeGroup.label}`
+              : `Gateway of ${companyName || 'Smart Accounting'}`}
+          </span>
+        </div>
+        <div className="flex items-center gap-3 shrink-0">
+          <span className="hidden sm:inline font-mono text-[10.5px] text-white/75 whitespace-nowrap">
+            Press underlined key or / to search
+          </span>
+          {isDrawer && onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              title="Close (Esc)"
+              aria-label="Close command menu"
+              className="px-1.5 py-0.5 rounded-[2px] hover:bg-white/15 text-[11px] font-mono inline-flex items-center gap-1 cursor-pointer shrink-0"
+            >
+              <span>Esc</span>
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Crisp Ruled Search / Quick-Jump Bar */}
+      <div
+        className={`px-4 ${
+          isDrawer ? 'py-2' : 'py-1.5'
+        } bg-[var(--sa-surface)] border-b border-[var(--sa-border-strong)] flex items-center gap-2.5 shrink-0`}
+      >
+        <Search className="w-3.5 h-3.5 text-[var(--sa-accent-text)] shrink-0" />
         <input
           ref={filterRef}
           type="text"
@@ -1096,8 +1144,8 @@ export function ClassicControlMenu({
             if (!isDrawer && !query) setShowFilter(false);
           }}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder={`Jump to any voucher, master, or report${companyName ? ` in ${companyName}` : ''}…`}
-          className="w-full bg-transparent text-[13.5px] font-medium text-[var(--sa-text)] placeholder:text-[var(--sa-muted)] focus:outline-none"
+          placeholder={`Go to any voucher, master, ledger, or report${companyName ? ` in ${companyName}` : ''}…`}
+          className="w-full bg-transparent text-[13px] font-medium text-[var(--sa-text)] placeholder:text-[var(--sa-muted)] focus:outline-none"
         />
         {query && (
           <button
@@ -1106,42 +1154,33 @@ export function ClassicControlMenu({
               setQuery('');
               filterRef.current?.focus();
             }}
-            className="text-[var(--sa-muted)] hover:text-[var(--sa-text)] cursor-pointer"
+            className="text-[var(--sa-muted)] hover:text-[var(--sa-text)] cursor-pointer shrink-0"
             aria-label="Clear filter"
           >
-            <X className="w-4 h-4" />
+            <X className="w-3.5 h-3.5" />
           </button>
         )}
-        <span className="hidden sm:inline-flex items-center gap-1 whitespace-nowrap shrink-0">
-          {!isDrawer && <span className="sa-kbd">/</span>}
-          <span className="sa-kbd">Alt+Q</span>
+        <span className="hidden sm:inline-flex items-center gap-1.5 font-mono text-[10.5px] text-[var(--sa-muted)] whitespace-nowrap shrink-0">
+          {!isDrawer && <span>/</span>}
+          {!isDrawer && <span aria-hidden="true">·</span>}
+          <span>Alt+Q</span>
         </span>
-        {isDrawer && onClose && (
-          <button
-            type="button"
-            onClick={onClose}
-            title="Close (Esc)"
-            className="h-7 w-7 rounded-[4px] hover:bg-[var(--sa-surface-hover)] text-[var(--sa-muted)] hover:text-[var(--sa-text)] inline-flex items-center justify-center cursor-pointer shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        )}
       </div>
 
       {/* Recent Quick-Jump Strip (Embedded Smart Desk root only) */}
       {!isDrawer && !isSearching && !activeGroup && recentScreens.length > 0 && (
-        <div className="px-4 sm:px-6 py-1 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border)] flex items-center gap-2 overflow-x-auto no-scrollbar shrink-0">
-          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)] shrink-0">
-            <Clock className="w-3 h-3 text-[#0d7468] dark:text-[#2dd4bf]" />
-            <span>Recent:</span>
+        <div className="px-4 py-1 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border)] flex items-center gap-2.5 overflow-x-auto no-scrollbar shrink-0">
+          <span className="inline-flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.06em] text-[var(--sa-muted)] shrink-0">
+            <Clock className="w-3 h-3 text-[var(--sa-accent-text)]" />
+            <span>Recent</span>
           </span>
-          <div className="flex items-center gap-1 divide-x divide-[var(--sa-border)]">
+          <div className="flex items-center divide-x divide-[var(--sa-border)]">
             {recentScreens.map((rec) => (
               <button
                 key={rec.screen}
                 type="button"
                 onClick={() => patchedCallbacks.onNavigate(rec.screen)}
-                className="px-2 py-0.5 rounded-[4px] text-[11.5px] font-medium text-[var(--sa-text-secondary)] hover:text-[#152c4e] dark:hover:text-[#5eead4] hover:bg-[#e4ecf7] dark:hover:bg-[#1a2942] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                className="px-2.5 py-0.5 text-[11.5px] font-medium text-[var(--sa-text-secondary)] hover:text-[#152c4e] dark:hover:text-[#5eead4] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {rec.title}
               </button>
@@ -1150,89 +1189,142 @@ export function ClassicControlMenu({
         </div>
       )}
 
-      {/* Professional Accounting ERP Command Desk */}
+      {/* Unified Hairline-Ruled Classic Accounting Menu Matrix */}
       <div
-        className={`flex-1 min-h-0 overflow-y-auto ${isDrawer ? 'px-4 sm:px-6 py-4' : 'px-3 sm:px-5 py-2.5 lg:flex lg:flex-col lg:justify-between'}`}
+        className="flex-1 min-h-0 overflow-y-auto flex flex-col"
         role="menu"
         aria-label="Command Navigator"
       >
         {isSearching ? (
-          <div className="sa-card p-4">
+          <div className="p-4 flex-1">
             {renderSearchGrid('grid-cols-1 sm:grid-cols-2 lg:grid-cols-3')}
           </div>
         ) : activeGroup ? (
-          <div className="sa-card p-5 border-t-2 border-t-[#152c4e]">
+          <div className="flex-1 min-h-0 flex flex-col">
             {renderSubmenuPanel('grid-cols-1 sm:grid-cols-2 lg:grid-cols-3')}
           </div>
         ) : (
-          <div className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 ${isDrawer ? 'gap-4' : 'gap-2.5 lg:my-auto'} items-stretch`}>
-            {orderedColumns.map((col) => {
-              const isFullSpan = Boolean(col.fullSpan);
-              const Icon = col.icon;
-              return (
-                <section
-                  key={col.title}
-                  className={`min-w-0 bg-[var(--sa-surface)] border border-[var(--sa-border)] border-t-2 border-t-[#152c4e] dark:border-t-[#0f766e] rounded-[6px] shadow-[0_1px_2px_rgba(15,23,42,0.05)] overflow-hidden flex flex-col ${
-                    isFullSpan ? 'sm:col-span-2 lg:col-span-3' : ''
-                  }`}
-                >
-                  <div className={`px-3 ${isDrawer ? 'py-2' : 'py-1.5'} bg-[#f3f6fb] dark:bg-[#162238] border-b border-[var(--sa-border)] flex items-center justify-between gap-2 shrink-0`}>
-                    <div className="flex items-center gap-2 min-w-0">
-                      <Icon className="w-3.5 h-3.5 shrink-0 text-[#0d7468] dark:text-[#2dd4bf]" />
-                      <span className="font-display text-[12.5px] font-bold tracking-[0.01em] truncate text-[#152c4e] dark:text-[#e2e8f0]">
-                        {col.title}
+          <div className="flex-1 flex flex-col min-h-0">
+            {/* Top 3-Column Ruled Ledger Section */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 lg:divide-x divide-[var(--sa-border-strong)] border-b border-[var(--sa-border-strong)] flex-1 min-h-0">
+              {orderedColumns
+                .filter((col) => !col.fullSpan)
+                .map((col, colIdx) => {
+                  const Icon = col.icon;
+                  return (
+                    <section
+                      key={col.title}
+                      className="min-w-0 flex flex-col border-b lg:border-b-0 border-[var(--sa-border-strong)] last:border-b-0"
+                    >
+                      <div className="px-3.5 py-2 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border-strong)] flex items-center justify-between gap-2 shrink-0">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="font-mono text-[10.5px] font-bold text-[var(--sa-accent-text)] tabular-nums">
+                            0{colIdx + 1}
+                          </span>
+                          <Icon className="w-3.5 h-3.5 shrink-0 text-[#152c4e] dark:text-[#cbd8ea]" />
+                          <span className="text-[11px] font-bold uppercase tracking-[0.07em] truncate text-[#152c4e] dark:text-[#eef4fb]">
+                            {col.title}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex-1 flex flex-col divide-y divide-[var(--sa-border)]/70">
+                        {col.groups.map((grp, gIdx) => (
+                          <div
+                            key={grp.subTitle || gIdx}
+                            className="flex-1 flex flex-col divide-y divide-[var(--sa-border)]/70"
+                          >
+                            {grp.items.map(({ node, flatIdx }) =>
+                              renderCommandRow(node, flatIdx, false, !isDrawer)
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  );
+                })}
+            </div>
+
+            {/* Bottom Full-Width Reports & Statutory Band */}
+            {orderedColumns
+              .filter((col) => Boolean(col.fullSpan))
+              .map((col) => {
+                const Icon = col.icon;
+                return (
+                  <section key={col.title} className="min-w-0 flex flex-col shrink-0">
+                    <div className="px-3.5 py-2 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border-strong)] flex items-center justify-between gap-2 shrink-0">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="font-mono text-[10.5px] font-bold text-[var(--sa-accent-text)] tabular-nums">
+                          04
+                        </span>
+                        <Icon className="w-3.5 h-3.5 shrink-0 text-[#152c4e] dark:text-[#cbd8ea]" />
+                        <span className="text-[11px] font-bold uppercase tracking-[0.07em] truncate text-[#152c4e] dark:text-[#eef4fb]">
+                          {col.title}
+                        </span>
+                      </div>
+                      <span className="hidden sm:inline text-[11px] text-[var(--sa-muted)] truncate">
+                        {col.subtitle}
                       </span>
                     </div>
-                    <span className="text-[10.5px] font-medium truncate text-[var(--sa-muted)]">
-                      {col.subtitle}
-                    </span>
-                  </div>
-                  <div
-                    className={`${isDrawer ? 'p-2' : 'p-1.5'} flex-1 ${
-                      isFullSpan
-                        ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-2'
-                        : 'space-y-0.5'
-                    }`}
-                  >
-                    {col.groups.map((grp, gIdx) => (
-                      <div key={grp.subTitle || gIdx} className="min-w-0 space-y-0.5">
-                        {grp.subTitle && (
-                          <div className="px-2.5 pt-0.5 pb-1 mb-0.5 border-b border-[var(--sa-border)] text-[10.5px] font-bold tracking-[0.03em] text-[#0b6e63] dark:text-[#5eead4]">
-                            {grp.subTitle}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[var(--sa-border)]">
+                      {col.groups.map((grp, gIdx) => (
+                        <div key={grp.subTitle || gIdx} className="min-w-0 flex flex-col">
+                          {grp.subTitle && (
+                            <div className="px-3.5 py-1.5 bg-[var(--sa-surface-alt)]/50 border-b border-[var(--sa-border)] text-[10px] font-bold uppercase tracking-[0.08em] text-[#095e54] dark:text-[#5eead4]">
+                              {grp.subTitle}
+                            </div>
+                          )}
+                          <div className="divide-y divide-[var(--sa-border)]/70">
+                            {grp.items.map(({ node, flatIdx }) =>
+                              renderCommandRow(node, flatIdx, false, !isDrawer)
+                            )}
                           </div>
-                        )}
-                        {grp.items.map(({ node, flatIdx }) => renderCommandRow(node, flatIdx, false, !isDrawer))}
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              );
-            })}
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                );
+              })}
           </div>
         )}
       </div>
 
-      <div className={`px-4 sm:px-6 ${isDrawer ? 'py-2' : 'py-1'} bg-[var(--sa-surface-alt)] border-t border-[var(--sa-border)] text-[11px] text-[var(--sa-muted)] flex flex-wrap items-center justify-between gap-2 shrink-0`}>
-        <span className="inline-flex items-center gap-2 flex-wrap">
-          <span className="inline-flex items-center gap-1"><span className="sa-kbd">↑↓</span> Move</span>
-          <span className="inline-flex items-center gap-1"><span className="sa-kbd">←→</span> Columns</span>
-          <span>Underlined letter jumps</span>
+      {/* Classic ERP Keyboard Reference Footer Bar */}
+      <div className="px-4 py-1.5 bg-[var(--sa-surface-alt)] border-t border-[var(--sa-border-strong)] text-[11px] text-[var(--sa-muted)] flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <span className="inline-flex items-center gap-3 flex-wrap">
+          <span className="inline-flex items-center gap-1">
+            <span className="font-mono font-semibold text-[#152c4e] dark:text-[#5eead4]">↑ ↓</span>
+            <span>Move</span>
+          </span>
+          <span className="text-[var(--sa-border-strong)]" aria-hidden="true">|</span>
+          <span className="inline-flex items-center gap-1">
+            <span className="font-mono font-semibold text-[#152c4e] dark:text-[#5eead4]">← →</span>
+            <span>Columns</span>
+          </span>
+          <span className="text-[var(--sa-border-strong)]" aria-hidden="true">|</span>
+          <span>Underlined letter jumps directly</span>
         </span>
         <span className="inline-flex items-center gap-3">
           <span className="inline-flex items-center gap-1">
-            <CornerDownLeft className="w-3 h-3" />
-            <span>Open</span>
+            <CornerDownLeft className="w-3 h-3 text-[var(--sa-accent-text)]" />
+            <span className="font-medium text-[var(--sa-text)]">Open</span>
           </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="sa-kbd">Esc</span>
-            <span>{isDrawer ? 'Back / Close' : activeGroup || isSearching ? 'Back' : ''}</span>
-            {!isDrawer && !activeGroup && !isSearching && (
-              <>
-                <span className="sa-kbd">/</span>
-                <span>Search</span>
-              </>
-            )}
-          </span>
+          <span className="text-[var(--sa-border-strong)]" aria-hidden="true">|</span>
+          {isDrawer ? (
+            <span>
+              <span className="font-mono font-semibold text-[#152c4e] dark:text-[#5eead4]">Esc</span>{' '}
+              Back / Close
+            </span>
+          ) : activeGroup || isSearching ? (
+            <span>
+              <span className="font-mono font-semibold text-[#152c4e] dark:text-[#5eead4]">Esc</span>{' '}
+              Back
+            </span>
+          ) : (
+            <span>
+              <span className="font-mono font-semibold text-[#152c4e] dark:text-[#5eead4]">/</span>{' '}
+              Search
+            </span>
+          )}
         </span>
       </div>
     </div>
