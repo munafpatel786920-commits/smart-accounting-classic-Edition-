@@ -1,8 +1,8 @@
 import { initializeApp } from 'firebase/app';
 import {
-  browserPopupRedirectResolver,
+  browserLocalPersistence,
   getAuth,
-  GoogleAuthProvider,
+  indexedDBLocalPersistence,
   initializeAuth,
   inMemoryPersistence,
   setPersistence,
@@ -17,7 +17,7 @@ import {
   persistentMultipleTabManager,
   type Firestore,
 } from 'firebase/firestore';
-import firebaseConfig from '../firebase-custom-config.json';
+import firebaseConfig from '../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
 const targetDatabaseId =
@@ -45,18 +45,17 @@ try {
 let authInstance: Auth;
 try {
   authInstance = initializeAuth(app, {
-    persistence: inMemoryPersistence,
-    popupRedirectResolver: browserPopupRedirectResolver,
+    persistence: [indexedDBLocalPersistence, browserLocalPersistence, inMemoryPersistence],
   });
 } catch {
   authInstance = getAuth(app);
-  void setPersistence(authInstance, inMemoryPersistence);
+  void setPersistence(authInstance, browserLocalPersistence).catch(() =>
+    setPersistence(authInstance, inMemoryPersistence)
+  );
 }
 
 export const db = firestoreInstance;
 export const auth = authInstance;
-export const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export enum OperationType {
   CREATE = 'create',

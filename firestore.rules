@@ -11,8 +11,8 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isVerified() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+    function isSuperAdmin() {
+      return isSignedIn() && request.auth.token.email == 'patelmunaf90@gmail.com';
     }
 
     function isValidId(id) {
@@ -93,10 +93,74 @@ service cloud.firestore {
 
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'userId', 'licenseId', 'activationKey',
+          'customerName', 'planName', 'maxCompanies', 'allowCustomDates',
+          'expiresAt', 'licenseStatus', 'createdAt', 'updatedAt'
+        ])
         && data.uid is string && data.uid == userId && data.uid == request.auth.uid
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 180
+        && (!('userId' in data) || (data.userId is string && data.userId.size() <= 64))
+        && (!('licenseId' in data) || (data.licenseId is string && data.licenseId.size() <= 128))
+        && (!('activationKey' in data) || (data.activationKey is string && data.activationKey.size() <= 64))
+        && (!('customerName' in data) || (data.customerName is string && data.customerName.size() <= 120))
+        && (!('planName' in data) || (data.planName is string && data.planName.size() <= 60))
+        && (!('maxCompanies' in data) || (data.maxCompanies is int && data.maxCompanies >= 1 && data.maxCompanies <= 1000))
+        && (!('allowCustomDates' in data) || data.allowCustomDates is bool)
+        && (!('expiresAt' in data) || (data.expiresAt is string && data.expiresAt.size() <= 12))
+        && (!('licenseStatus' in data) || data.licenseStatus in ['pending', 'active', 'suspended'])
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomerLicense(data, licenseId) {
+      return data.keys().hasAll([
+          'id', 'activationKey', 'customerName', 'planName', 'maxCompanies',
+          'allowCustomDates', 'status', 'expiresAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'activationKey', 'customerName', 'contactEmail', 'contactPhone',
+          'planName', 'maxCompanies', 'allowCustomDates', 'status', 'expiresAt',
+          'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == licenseId && data.id.size() <= 128
+        && data.activationKey is string && data.activationKey.size() >= 6 && data.activationKey.size() <= 64
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+        && (!('contactEmail' in data) || (data.contactEmail is string && data.contactEmail.size() <= 160))
+        && (!('contactPhone' in data) || (data.contactPhone is string && data.contactPhone.size() <= 40))
+        && data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 60
+        && data.maxCompanies is int && data.maxCompanies >= 1 && data.maxCompanies <= 1000
+        && data.allowCustomDates is bool
+        && data.status in ['pending', 'active', 'suspended']
+        && data.expiresAt is string && data.expiresAt.size() <= 12
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 400))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidActivationCode(data, codeId) {
+      return data.keys().hasAll([
+          'id', 'licenseId', 'customerName', 'planName', 'maxCompanies',
+          'allowCustomDates', 'status', 'expiresAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'licenseId', 'customerName', 'planName', 'maxCompanies',
+          'allowCustomDates', 'status', 'expiresAt', 'claimedByUid',
+          'userId', 'loginEmail', 'activatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == codeId && data.id.size() >= 6 && data.id.size() <= 64
+        && data.licenseId is string && data.licenseId.size() >= 1 && data.licenseId.size() <= 128
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+        && data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 60
+        && data.maxCompanies is int && data.maxCompanies >= 1 && data.maxCompanies <= 1000
+        && data.allowCustomDates is bool
+        && data.status in ['pending', 'active', 'suspended']
+        && data.expiresAt is string && data.expiresAt.size() <= 12
+        && (!('claimedByUid' in data) || (data.claimedByUid is string && data.claimedByUid.size() <= 128))
+        && (!('userId' in data) || (data.userId is string && data.userId.size() <= 64))
+        && (!('loginEmail' in data) || (data.loginEmail is string && data.loginEmail.size() <= 180))
+        && (!('activatedAt' in data) || (data.activatedAt is string && data.activatedAt.size() <= 40))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -231,15 +295,15 @@ service cloud.firestore {
       ];
     }
 
-    // Users collection (strictly owner-isolated PII)
+    // Users collection (strictly owner-isolated PII & license reference)
     match /users/{userId} {
       allow get: if isOwnerUid(userId) && isValidId(userId);
       allow list: if false;
-      allow create: if isVerified() && isOwnerUid(userId) && isValidId(userId)
+      allow create: if isSignedIn() && isOwnerUid(userId) && isValidId(userId)
         && isValidUserProfile(incoming(), userId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isVerified() && isOwnerUid(userId) && isValidId(userId)
+      allow update: if isSignedIn() && isOwnerUid(userId) && isValidId(userId)
         && isValidUserProfile(incoming(), userId)
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
@@ -248,19 +312,69 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Super-admin-managed licenses
+    match /licenses/{licenseId} {
+      allow get, list: if isSuperAdmin();
+      allow create: if isSuperAdmin() && isValidId(licenseId)
+        && isValidCustomerLicense(incoming(), licenseId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSuperAdmin() && isValidId(licenseId)
+        && isValidCustomerLicense(incoming(), licenseId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isSuperAdmin() && isValidId(licenseId);
+    }
+
+    // Activation keys claimed once by licensed customer UIDs
+    match /activation_codes/{codeId} {
+      allow get: if isSignedIn() && isValidId(codeId)
+        && (isSuperAdmin() || existing().status == 'pending' || existing().claimedByUid == request.auth.uid);
+      allow list: if isSuperAdmin();
+      allow create: if isSuperAdmin() && isValidId(codeId)
+        && isValidActivationCode(incoming(), codeId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(codeId)
+        && isValidActivationCode(incoming(), codeId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin() ||
+          (
+            isSignedIn()
+            && existing().status == 'pending'
+            && incoming().status == 'active'
+            && incoming().claimedByUid == request.auth.uid
+            && incoming().licenseId == existing().licenseId
+            && incoming().customerName == existing().customerName
+            && incoming().planName == existing().planName
+            && incoming().maxCompanies == existing().maxCompanies
+            && incoming().allowCustomDates == existing().allowCustomDates
+            && incoming().expiresAt == existing().expiresAt
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'claimedByUid', 'userId', 'loginEmail', 'activatedAt', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isSuperAdmin() && isValidId(codeId);
+    }
+
     // Companies collection
     match /companies/{companyId} {
       allow get: if isSignedIn() && isValidId(companyId)
         && (existing().ownerId == request.auth.uid || request.auth.uid in existing().memberUids);
       allow list: if isSignedIn()
         && (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.memberUids);
-      allow create: if isVerified() && isValidId(companyId)
+      allow create: if isSignedIn() && isValidId(companyId)
         && isValidCompany(incoming(), companyId)
         && incoming().ownerId == request.auth.uid
         && request.auth.uid in incoming().memberUids
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isVerified() && isValidId(companyId)
+      allow update: if isSignedIn() && isValidId(companyId)
         && isValidCompany(incoming(), companyId)
         && incoming().id == existing().id
         && incoming().ownerId == existing().ownerId
@@ -284,18 +398,18 @@ service cloud.firestore {
           'securityEnabled', 'securityId', 'securityPasswordHash', 'securitySalt',
           'gstRates', 'voucherPrefixes', 'seeded', 'updatedAt'
         ]);
-      allow delete: if isVerified() && isValidId(companyId) && isCompanyOwner(companyId);
+      allow delete: if isSignedIn() && isValidId(companyId) && isCompanyOwner(companyId);
 
       // Company RBAC members
       match /members/{memberId} {
         allow get: if isSignedIn() && isValidId(companyId) && isValidId(memberId) && isCompanyMember(companyId);
         allow list: if isSignedIn() && isCompanyMember(companyId);
-        allow create: if isVerified() && isValidId(companyId) && isValidId(memberId)
+        allow create: if isSignedIn() && isValidId(companyId) && isValidId(memberId)
           && isValidCompanyMember(incoming(), memberId)
           && isCompanyAdmin(companyId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time;
-        allow update: if isVerified() && isValidId(companyId) && isValidId(memberId)
+        allow update: if isSignedIn() && isValidId(companyId) && isValidId(memberId)
           && isValidCompanyMember(incoming(), memberId)
           && isCompanyAdmin(companyId)
           && incoming().uid == existing().uid
@@ -305,7 +419,7 @@ service cloud.firestore {
             'email', 'displayName', 'role', 'canCreateVoucher',
             'canAlterVoucher', 'canDeleteVoucher', 'canViewReports', 'updatedAt'
           ]);
-        allow delete: if isVerified() && isValidId(companyId) && isValidId(memberId)
+        allow delete: if isSignedIn() && isValidId(companyId) && isValidId(memberId)
           && isCompanyAdmin(companyId) && memberId != companyData(companyId).ownerId;
       }
 
@@ -314,14 +428,14 @@ service cloud.firestore {
         allow get: if isSignedIn() && isValidId(companyId) && isValidId(recordId)
           && isAllowedSubcollection(subCol) && isCompanyMember(companyId);
         allow list: if isSignedIn() && isAllowedSubcollection(subCol) && isCompanyMember(companyId);
-        allow create: if isVerified() && isValidId(companyId) && isValidId(recordId)
+        allow create: if isSignedIn() && isValidId(companyId) && isValidId(recordId)
           && isAllowedSubcollection(subCol)
           && isValidBaseRecord(incoming(), companyId, recordId)
           && incoming().createdBy == request.auth.uid
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && (subCol == 'auditLogs' ? isCompanyMember(companyId) : canCreateAccounting(companyId));
-        allow update: if isVerified() && isValidId(companyId) && isValidId(recordId)
+        allow update: if isSignedIn() && isValidId(companyId) && isValidId(recordId)
           && isAllowedSubcollection(subCol)
           && subCol != 'auditLogs'
           && isValidBaseRecord(incoming(), companyId, recordId)
@@ -331,27 +445,10 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && canAlterAccounting(companyId);
-        allow delete: if isVerified() && isValidId(companyId) && isValidId(recordId)
+        allow delete: if isSignedIn() && isValidId(companyId) && isValidId(recordId)
           && isAllowedSubcollection(subCol)
           && subCol != 'auditLogs'
           && canDeleteAccounting(companyId);
-      }
-    }
-
-    // Server-managed Super Admin & License Registry collections (Admin SDK only; blocked from all client access)
-    match /server_meta/{docId} {
-      allow read, write: if false;
-    }
-
-    match /server_licenses/{licenseId} {
-      allow read, write: if false;
-
-      match /companies/{companyId} {
-        allow read, write: if false;
-
-        match /{subCol}/{recordId} {
-          allow read, write: if false;
-        }
       }
     }
   }

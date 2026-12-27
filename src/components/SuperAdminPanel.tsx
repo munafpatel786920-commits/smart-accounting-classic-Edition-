@@ -24,22 +24,27 @@ import {
   Trash2,
 } from 'lucide-react';
 import { BrandMark } from './BrandMark';
+import { onAuthStateChanged, signOut } from 'firebase/auth';
+import { auth } from '../firebase';
 import {
   claimSuperAdmin,
   createCustomerLicense,
   deleteCustomerLicense,
-  getSuperAdminStatus,
+  getFirebaseProvidersUrl,
+  isEmailPasswordDisabledError,
+  isSuperAdminEmail,
   listCustomerLicenses,
   loginSuperAdmin,
+  sendSuperAdminPasswordReset,
+  SUPER_ADMIN_EMAIL,
   updateCustomerLicense,
   type CustomerLicenseInfo,
-  type SuperAdminStatus,
 } from '../services/licenseService';
 import { formatDateDisplay } from '../utils/money';
 
 interface SuperAdminPanelProps {
   onBack: () => void;
-  initialToken?: string | null;
+  onOpenWorkspace?: () => void;
   initialNotice?: string;
 }
 
@@ -91,16 +96,19 @@ function buildWhatsAppKeyLink(lic: CustomerLicenseInfo): string {
 
 export function SuperAdminPanel({
   onBack,
-  initialToken = null,
+  onOpenWorkspace,
   initialNotice = '',
 }: SuperAdminPanelProps) {
-  const [statusInfo, setStatusInfo] = useState<SuperAdminStatus | null>(null);
-  const [statusLoading, setStatusLoading] = useState(true);
-  const [token, setToken] = useState<string | null>(initialToken);
-  const [adminEmail, setAdminEmail] = useState('patelmunaf90@gmail.com');
+  const [authMode, setAuthMode] = useState<'signin' | 'setup'>('signin');
+  const [isAdminSignedIn, setIsAdminSignedIn] = useState<boolean>(() =>
+    Boolean(auth.currentUser && isSuperAdminEmail(auth.currentUser.email || ''))
+  );
+  const [adminEmail, setAdminEmail] = useState(SUPER_ADMIN_EMAIL);
   const [password, setPassword] = useState('');
   const [retypePassword, setRetypePassword] = useState('');
   const [authError, setAuthError] = useState('');
+  const [authNotice, setAuthNotice] = useState(initialNotice);
+  const [showAuthProviderHelp, setShowAuthProviderHelp] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
 
   const [licenses, setLicenses] = useState<CustomerLicenseInfo[]>([]);
@@ -145,6 +153,12 @@ export function SuperAdminPanel({
     });
   }, []);
 
+  useEffect(() => {
+    return onAuthStateChanged(auth, (u) => {
+      setIsAdminSignedIn(Boolean(u && isSuperAdminEmail(u.email || '')));
+    });
+  }, []);
+
   const toggleFullscreen = async () => {
     try {
       if (!isAppFullscreen()) {
@@ -157,66 +171,68 @@ export function SuperAdminPanel({
     }
   };
 
-  const refreshStatus = useCallback(async () => {
-    setStatusLoading(true);
-    try {
-      const s = await getSuperAdminStatus();
-      setStatusInfo(s);
-      if (s.emailHint) setAdminEmail(s.emailHint);
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Unable to reach server.');
-    } finally {
-      setStatusLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void refreshStatus();
-  }, [refreshStatus]);
-
-  const loadLicenses = useCallback(async (authToken: string) => {
+  const loadLicenses = useCallback(async () => {
     setLoadingList(true);
     setPanelError('');
     try {
-      const rows = await listCustomerLicenses(authToken);
+      const rows = await listCustomerLicenses();
       setLicenses(rows);
     } catch (err) {
-      setPanelError(err instanceof Error ? err.message : 'Failed to load licenses.');
+      setPanelError(err instanceof Error ? err.message : 'Failed to load licenses from Firebase.');
     } finally {
       setLoadingList(false);
     }
   }, []);
 
   useEffect(() => {
-    if (token) {
-      void loadLicenses(token);
+    if (isAdminSignedIn) {
+      void loadLicenses();
     }
-  }, [loadLicenses, token]);
+  }, [isAdminSignedIn, loadLicenses]);
 
   const handleAuthSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setAuthError('');
+    setAuthNotice('');
+    setShowAuthProviderHelp(false);
     setAuthBusy(true);
     try {
-      if (statusInfo?.needsClaim) {
-        const res = await claimSuperAdmin({
+      if (authMode === 'setup') {
+        await claimSuperAdmin({
           email: adminEmail.trim(),
           password,
           retypePassword,
         });
-        setToken(res.token);
         setPassword('');
         setRetypePassword('');
+        setIsAdminSignedIn(true);
       } else {
-        const res = await loginSuperAdmin({
+        await loginSuperAdmin({
           email: adminEmail.trim(),
           password,
         });
-        setToken(res.token);
         setPassword('');
+        setIsAdminSignedIn(true);
       }
     } catch (err) {
+      setShowAuthProviderHelp(isEmailPasswordDisabledError(err));
       setAuthError(err instanceof Error ? err.message : 'Authentication failed.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleForgotPassword = async () => {
+    setAuthError('');
+    setAuthNotice('');
+    setShowAuthProviderHelp(false);
+    setAuthBusy(true);
+    try {
+      await sendSuperAdminPasswordReset(adminEmail.trim());
+      setAuthNotice(`Password reset email sent to ${adminEmail.trim()}. Check your inbox/spam folder.`);
+    } catch (err) {
+      setShowAuthProviderHelp(isEmailPasswordDisabledError(err));
+      setAuthError(err instanceof Error ? err.message : 'Unable to send reset email.');
     } finally {
       setAuthBusy(false);
     }
@@ -224,12 +240,12 @@ export function SuperAdminPanel({
 
   const handleCreateLicense = async (e: FormEvent) => {
     e.preventDefault();
-    if (!token) return;
+    if (!isAdminSignedIn) return;
     setPanelError('');
     setPanelNotice('');
     setCreating(true);
     try {
-      const created = await createCustomerLicense(token, {
+      const created = await createCustomerLicense({
         customerName: customerName.trim(),
         contactEmail: contactEmail.trim(),
         contactPhone: contactPhone.trim(),
@@ -246,8 +262,8 @@ export function SuperAdminPanel({
       setContactPhone('');
       setCustomKey('');
       setNotes('');
-      setPanelNotice(`Access issued for ${created.customerName}. Share key ${created.activationKey}.`);
-      await loadLicenses(token);
+      setPanelNotice(`Access issued for ${created.customerName} in Google Firebase. Share key ${created.activationKey}.`);
+      await loadLicenses();
     } catch (err) {
       setPanelError(err instanceof Error ? err.message : 'Failed to issue license.');
     } finally {
@@ -256,30 +272,30 @@ export function SuperAdminPanel({
   };
 
   const handleToggleSuspend = async (lic: CustomerLicenseInfo) => {
-    if (!token) return;
+    if (!isAdminSignedIn) return;
     setPanelError('');
     setPanelNotice('');
     try {
       const nextStatus =
         lic.status === 'suspended' ? (lic.userId ? 'active' : 'pending') : 'suspended';
-      await updateCustomerLicense(token, lic.id, { status: nextStatus });
+      await updateCustomerLicense(lic.id, { status: nextStatus });
       setPanelNotice(
         nextStatus === 'suspended'
           ? `Suspended access for ${lic.customerName}.`
           : `Restored access for ${lic.customerName}.`
       );
-      await loadLicenses(token);
+      await loadLicenses();
     } catch (err) {
       setPanelError(err instanceof Error ? err.message : 'Failed to update customer access.');
     }
   };
 
   const handleResetActivation = async (lic: CustomerLicenseInfo) => {
-    if (!token) return;
+    if (!isAdminSignedIn) return;
     setPanelError('');
     setPanelNotice('');
     try {
-      const updated = await updateCustomerLicense(token, lic.id, {
+      const updated = await updateCustomerLicense(lic.id, {
         resetActivation: true,
         regenerateKey: true,
       });
@@ -287,21 +303,21 @@ export function SuperAdminPanel({
       setPanelNotice(
         `Activation reset for ${updated.customerName}. New key: ${updated.activationKey}`
       );
-      await loadLicenses(token);
+      await loadLicenses();
     } catch (err) {
       setPanelError(err instanceof Error ? err.message : 'Failed to reset activation.');
     }
   };
 
   const handleDelete = async (lic: CustomerLicenseInfo) => {
-    if (!token) return;
+    if (!isAdminSignedIn) return;
     setPanelError('');
     setPanelNotice('');
     try {
-      await deleteCustomerLicense(token, lic.id);
+      await deleteCustomerLicense(lic.id);
       if (lastIssued?.id === lic.id) setLastIssued(null);
       setPanelNotice(`Deleted customer license for ${lic.customerName}.`);
-      await loadLicenses(token);
+      await loadLicenses();
     } catch (err) {
       setPanelError(err instanceof Error ? err.message : 'Failed to delete license.');
     }
@@ -320,11 +336,11 @@ export function SuperAdminPanel({
 
   const handleSaveEdit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!token || !editing) return;
+    if (!isAdminSignedIn || !editing) return;
     setSavingEdit(true);
     setPanelError('');
     try {
-      await updateCustomerLicense(token, editing.id, {
+      await updateCustomerLicense(editing.id, {
         customerName: editCustomerName.trim(),
         contactPhone: editContactPhone.trim(),
         planName: editPlan,
@@ -335,7 +351,7 @@ export function SuperAdminPanel({
       });
       setPanelNotice(`Updated license settings for ${editCustomerName.trim()}.`);
       setEditing(null);
-      await loadLicenses(token);
+      await loadLicenses();
     } catch (err) {
       setPanelError(err instanceof Error ? err.message : 'Failed to save changes.');
     } finally {
@@ -402,14 +418,23 @@ export function SuperAdminPanel({
             <span className="hidden sm:inline">{isFullscreen ? 'Exit Full' : 'Full Screen'}</span>
           </button>
 
-          {token && (
+          {isAdminSignedIn && onOpenWorkspace && (
+            <button
+              type="button"
+              onClick={onOpenWorkspace}
+              className="h-7 px-2.5 rounded-[2px] bg-[#0f766e] hover:bg-[#0d625b] text-white text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <span>Open My Books</span>
+            </button>
+          )}
+
+          {isAdminSignedIn && (
             <button
               type="button"
               onClick={() => {
-                setToken(null);
                 setLicenses([]);
                 setLastIssued(null);
-                onBack();
+                void signOut(auth).finally(() => onBack());
               }}
               className="h-7 px-2.5 rounded-[2px] hover:bg-white/15 inline-flex items-center gap-1.5 text-[12.5px] text-white/95 cursor-pointer whitespace-nowrap"
             >
@@ -420,7 +445,13 @@ export function SuperAdminPanel({
 
           <button
             type="button"
-            onClick={onBack}
+            onClick={() => {
+              if (isAdminSignedIn) {
+                void signOut(auth).finally(() => onBack());
+              } else {
+                onBack();
+              }
+            }}
             className="h-7 px-3 rounded-[2px] bg-[var(--sa-accent)] hover:bg-[var(--sa-accent-hover)] text-white text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
@@ -431,13 +462,13 @@ export function SuperAdminPanel({
 
       {/* Main Content */}
       <main className="flex-1 overflow-y-auto p-4 sm:p-6 flex flex-col">
-        {!token ? (
+        {!isAdminSignedIn ? (
           <div className="flex-1 flex items-center justify-center">
             <div className="w-full max-w-md bg-[var(--sa-surface)] border border-[var(--sa-border-strong)] rounded-[2px] shadow-md overflow-hidden">
               <div className="h-8 px-3 bg-[#7EB6EA] dark:bg-[#1E3A5F] text-[#0F172A] dark:text-white border-b border-[var(--sa-border-strong)] flex items-center justify-between">
                 <span className="text-[12.5px] font-bold tracking-wide inline-flex items-center gap-1.5">
                   <ShieldCheck className="w-4 h-4" />
-                  {statusInfo?.needsClaim ? 'Super Admin First-Time Setup' : 'Super Admin Authentication'}
+                  {authMode === 'setup' ? 'Super Admin First-Time Setup' : 'Super Admin Authentication'}
                 </span>
               </div>
 
@@ -449,131 +480,169 @@ export function SuperAdminPanel({
                       Customer License &amp; Access Control
                     </h1>
                     <p className="text-[12.5px] text-[var(--sa-muted)]">
-                      {statusInfo?.needsClaim
-                        ? 'Configure the Super Admin password to lock and activate this console.'
-                        : 'Sign in with your Super Admin credentials to manage customer licenses.'}
+                      {authMode === 'setup'
+                        ? 'Create your Super Admin Firebase password for first-time activation.'
+                        : 'Sign in with your Super Admin credentials to manage Cloud Firebase licenses.'}
                     </p>
                   </div>
                 </div>
 
-                {initialNotice && !authError && (
-                  <div className="rounded-[2px] border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 px-3 py-2 text-[13px] font-medium">
-                    {initialNotice}
-                  </div>
-                )}
-
-                {statusInfo?.remoteSyncStatus === 'permission_denied' && !authError && (
-                  <div
-                    role="alert"
-                    className="rounded-[2px] border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 px-3 py-2 text-[12px] font-medium"
+                {/* Mode Switch: Sign In vs First-Time Setup */}
+                <div className="grid grid-cols-2 border border-[var(--sa-border-strong)] rounded-[2px] overflow-hidden text-[12px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode('signin');
+                      setAuthError('');
+                    }}
+                    className={`py-1.5 cursor-pointer transition-colors ${
+                      authMode === 'signin'
+                        ? 'bg-[var(--sa-navy)] text-white'
+                        : 'bg-[var(--sa-surface-alt)] text-[var(--sa-text-secondary)] hover:text-[var(--sa-text)]'
+                    }`}
                   >
-                    Deployed server cannot access Firestore (PERMISSION_DENIED on project{' '}
-                    <span className="font-mono font-bold">{statusInfo.projectId || 'Firebase'}</span>). Grant{' '}
-                    <span className="font-mono font-bold">roles/datastore.user</span> to your deployed Cloud Run service account in GCP IAM, or configure{' '}
-                    <span className="font-mono font-bold">SUPER_ADMIN_PASSWORD</span>.
+                    Sign In
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode('setup');
+                      setAuthError('');
+                    }}
+                    className={`py-1.5 cursor-pointer border-l border-[var(--sa-border-strong)] transition-colors ${
+                      authMode === 'setup'
+                        ? 'bg-[var(--sa-navy)] text-white'
+                        : 'bg-[var(--sa-surface-alt)] text-[var(--sa-text-secondary)] hover:text-[var(--sa-text)]'
+                    }`}
+                  >
+                    First-Time Setup
+                  </button>
+                </div>
+
+                {authNotice && !authError && (
+                  <div className="rounded-[2px] border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 px-3 py-2 text-[13px] font-medium">
+                    {authNotice}
                   </div>
                 )}
 
                 {authError && (
                   <div
                     role="alert"
-                    className="rounded-[2px] border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 px-3 py-2 text-[13px] font-medium"
+                    className="rounded-[2px] border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 px-3 py-2 text-[13px] font-medium space-y-1.5"
                   >
-                    {authError}
+                    <div>{authError}</div>
+                    {showAuthProviderHelp && (
+                      <div className="text-[12px]">
+                        <a
+                          href={getFirebaseProvidersUrl()}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-bold underline text-[#152c4e] dark:text-[#5eead4]"
+                        >
+                          Open Firebase Console → Enable Email/Password Provider
+                        </a>
+                      </div>
+                    )}
                   </div>
                 )}
 
-                {statusLoading ? (
-                  <div className="py-6 text-center text-[13px] text-[var(--sa-muted)]">
-                    Checking Super Admin configuration...
-                  </div>
-                ) : (
-                  <form onSubmit={handleAuthSubmit} className="space-y-3 select-text">
-                    <div>
-                      <label
-                        htmlFor="sa-admin-email"
-                        className="block text-[12.5px] font-semibold text-[var(--sa-text-secondary)] mb-1"
-                      >
-                        Super Admin Email
-                      </label>
-                      <div className="relative">
-                        <Mail className="w-4 h-4 text-[var(--sa-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <input
-                          id="sa-admin-email"
-                          type="email"
-                          required
-                          value={adminEmail}
-                          onChange={(e) => setAdminEmail(e.target.value)}
-                          placeholder="patelmunaf90@gmail.com"
-                          className="sa-input w-full !pl-8"
-                        />
-                      </div>
+                <form onSubmit={handleAuthSubmit} className="space-y-3 select-text">
+                  <div>
+                    <label
+                      htmlFor="sa-admin-email"
+                      className="block text-[12.5px] font-semibold text-[var(--sa-text-secondary)] mb-1"
+                    >
+                      Super Admin Email
+                    </label>
+                    <div className="relative">
+                      <Mail className="w-4 h-4 text-[var(--sa-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        id="sa-admin-email"
+                        type="email"
+                        required
+                        value={adminEmail}
+                        onChange={(e) => setAdminEmail(e.target.value)}
+                        placeholder="patelmunaf90@gmail.com"
+                        className="sa-input w-full !pl-8"
+                      />
                     </div>
+                  </div>
 
+                  <div>
+                    <label
+                      htmlFor="sa-admin-password"
+                      className="block text-[12.5px] font-semibold text-[var(--sa-text-secondary)] mb-1"
+                    >
+                      {authMode === 'setup' ? 'Create Super Admin Password' : 'Password'}
+                    </label>
+                    <div className="relative">
+                      <KeyRound className="w-4 h-4 text-[var(--sa-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        id="sa-admin-password"
+                        type="password"
+                        required
+                        autoFocus
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="Enter Super Admin password"
+                        className="sa-input w-full !pl-8"
+                      />
+                    </div>
+                  </div>
+
+                  {authMode === 'setup' && (
                     <div>
                       <label
-                        htmlFor="sa-admin-password"
+                        htmlFor="sa-admin-retype"
                         className="block text-[12.5px] font-semibold text-[var(--sa-text-secondary)] mb-1"
                       >
-                        {statusInfo?.needsClaim ? 'Set Super Admin Password' : 'Password'}
+                        Retype Password
                       </label>
                       <div className="relative">
                         <KeyRound className="w-4 h-4 text-[var(--sa-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <input
-                          id="sa-admin-password"
+                          id="sa-admin-retype"
                           type="password"
                           required
-                          autoFocus
-                          value={password}
-                          onChange={(e) => setPassword(e.target.value)}
-                          placeholder="Enter Super Admin password"
+                          value={retypePassword}
+                          onChange={(e) => setRetypePassword(e.target.value)}
+                          placeholder="Retype password"
                           className="sa-input w-full !pl-8"
                         />
                       </div>
                     </div>
+                  )}
 
-                    {statusInfo?.needsClaim && (
-                      <div>
-                        <label
-                          htmlFor="sa-admin-retype"
-                          className="block text-[12.5px] font-semibold text-[var(--sa-text-secondary)] mb-1"
-                        >
-                          Retype Password
-                        </label>
-                        <div className="relative">
-                          <KeyRound className="w-4 h-4 text-[var(--sa-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                          <input
-                            id="sa-admin-retype"
-                            type="password"
-                            required
-                            value={retypePassword}
-                            onChange={(e) => setRetypePassword(e.target.value)}
-                            placeholder="Retype password"
-                            className="sa-input w-full !pl-8"
-                          />
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="pt-2 flex items-center justify-between gap-3">
+                  <div className="pt-2 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-3">
                       <button type="button" onClick={onBack} className="sa-btn">
                         <ArrowLeft className="w-3.5 h-3.5" />
                         <span>Back</span>
                       </button>
-                      <button
-                        type="submit"
-                        disabled={authBusy}
-                        className="sa-btn-primary px-5"
-                      >
-                        {authBusy
-                          ? 'Verifying...'
-                          : statusInfo?.needsClaim
-                            ? 'Save & Open Super Admin'
-                            : 'Open Super Admin Panel'}
-                      </button>
+                      {authMode === 'signin' && (
+                        <button
+                          type="button"
+                          disabled={authBusy}
+                          onClick={() => void handleForgotPassword()}
+                          className="text-[12px] font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer"
+                        >
+                          Forgot Password?
+                        </button>
+                      )}
                     </div>
-                  </form>
-                )}
+                    <button
+                      type="submit"
+                      disabled={authBusy}
+                      className="sa-btn-primary px-5"
+                    >
+                      {authBusy
+                        ? 'Verifying...'
+                        : authMode === 'setup'
+                          ? 'Save & Open Super Admin'
+                          : 'Open Super Admin Panel'}
+                    </button>
+                  </div>
+                </form>
               </div>
             </div>
           </div>
@@ -614,17 +683,6 @@ export function SuperAdminPanel({
                 </div>
               </div>
             </section>
-
-            {statusInfo?.remoteSyncStatus === 'permission_denied' && (
-              <div
-                role="alert"
-                className="rounded-[2px] border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 px-3 py-2 text-[12.5px] font-medium"
-              >
-                Cloud Firestore sync is blocked on this deployed runtime (PERMISSION_DENIED on{' '}
-                <span className="font-mono font-bold">{statusInfo.projectId || 'Firebase'}</span>). Grant{' '}
-                <span className="font-mono font-bold">roles/datastore.user</span> to your deployed Cloud Run service account in GCP IAM so issued licenses persist across deployments.
-              </div>
-            )}
 
             {panelError && (
               <div
@@ -917,7 +975,7 @@ export function SuperAdminPanel({
                     </div>
                     <button
                       type="button"
-                      onClick={() => token && void loadLicenses(token)}
+                      onClick={() => isAdminSignedIn && void loadLicenses()}
                       className="sa-btn px-2.5"
                       title="Refresh customer list"
                     >

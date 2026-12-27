@@ -22,6 +22,9 @@ import {
 } from '../utils/keyboard';
 import {
   activateLicense,
+  getFirebaseProvidersUrl,
+  isEmailPasswordDisabledError,
+  isSuperAdminEmail,
   loginWithLicense,
   type LicensedUserProfile,
 } from '../services/licenseService';
@@ -42,8 +45,8 @@ const GATEWAY_OPTIONS: GatewayOption[] = [
     id: 'login',
     hotkey: 'L',
     label: 'License Login',
-    sublabel: 'Sign in with your User ID & Password to open cloud books',
-    badge: 'Primary',
+    sublabel: 'Sign in with your Login ID & Password · Cloud Firebase Sync',
+    badge: 'Cloud Sync',
   },
   {
     id: 'activate',
@@ -55,7 +58,7 @@ const GATEWAY_OPTIONS: GatewayOption[] = [
     id: 'free',
     hotkey: 'W',
     label: 'Start Free Workspace',
-    sublabel: 'Offline trial preview without activation (date locked to today)',
+    sublabel: 'Offline trial preview without sign-in (date locked to today)',
   },
   {
     id: 'modules',
@@ -192,8 +195,7 @@ const SHOWCASE_TABS: {
 ];
 
 const DESKTOP_SHORTCUTS = [
-  { key: 'L', desc: 'Open License Login (ID & Password)' },
-  { key: 'A', desc: 'Open Activate New License form' },
+  { key: 'L / A', desc: 'Open License Login or Activate New License' },
   { key: 'W', desc: 'Launch Free Workspace preview' },
   { key: 'F / S', desc: 'Browse suite modules or shortcut guide' },
   { key: '↑ / ↓', desc: 'Move selection across gateway options' },
@@ -202,8 +204,8 @@ const DESKTOP_SHORTCUTS = [
 
 interface LoginScreenProps {
   onStartFreeWorkspace: () => void;
-  onLicenseLogin: (session: { token: string; user: LicensedUserProfile }) => void;
-  onOpenSuperAdmin: (opts?: { token?: string; notice?: string }) => void;
+  onLicenseLogin: (session: { user: LicensedUserProfile }) => void;
+  onOpenSuperAdmin: (opts?: { notice?: string }) => void;
 }
 
 export function LoginScreen({
@@ -217,6 +219,8 @@ export function LoginScreen({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [showAuthProviderHelp, setShowAuthProviderHelp] = useState(false);
+  const [showSuperAdminSetupLink, setShowSuperAdminSetupLink] = useState(false);
 
   // Activate New License state
   const [activationKey, setActivationKey] = useState('');
@@ -271,6 +275,8 @@ export function LoginScreen({
     e.preventDefault();
     setError('');
     setNotice('');
+    setShowAuthProviderHelp(false);
+    setShowSuperAdminSetupLink(false);
 
     const cleanKey = activationKey.trim().toUpperCase();
     const cleanId = activateUserId.trim();
@@ -311,6 +317,7 @@ export function LoginScreen({
         `License activated for ${res.customerName} (${res.planName})! Sign in below using your Login ID and Password.`
       );
     } catch (err) {
+      setShowAuthProviderHelp(isEmailPasswordDisabledError(err));
       setError(err instanceof Error ? err.message : 'License activation failed.');
     } finally {
       setLoading(false);
@@ -321,6 +328,8 @@ export function LoginScreen({
     e.preventDefault();
     setError('');
     setNotice('');
+    setShowAuthProviderHelp(false);
+    setShowSuperAdminSetupLink(false);
     const cleanId = loginUserId.trim();
     if (!cleanId || !loginPassword) {
       setError('Please enter both your Login ID and Password.');
@@ -333,17 +342,16 @@ export function LoginScreen({
         password: loginPassword,
       });
       if (res.role === 'super_admin') {
-        onOpenSuperAdmin({ token: res.token });
+        onOpenSuperAdmin();
         return;
       }
-      if (res.role === 'super_admin_claim') {
-        onOpenSuperAdmin({
-          notice: 'Complete first-time password setup below to unlock your admin console.',
-        });
-        return;
-      }
-      onLicenseLogin({ token: res.token, user: res.user });
+      onLicenseLogin({ user: res.user });
     } catch (err) {
+      const disabled = isEmailPasswordDisabledError(err);
+      setShowAuthProviderHelp(disabled);
+      if (!disabled && isSuperAdminEmail(cleanId)) {
+        setShowSuperAdminSetupLink(true);
+      }
       setError(err instanceof Error ? err.message : 'Sign in failed.');
     } finally {
       setLoading(false);
@@ -354,6 +362,8 @@ export function LoginScreen({
     (optId: GatewayOption['id']) => {
       setError('');
       setNotice('');
+      setShowAuthProviderHelp(false);
+      setShowSuperAdminSetupLink(false);
       if (optId === 'free') {
         onStartFreeWorkspace();
         return;
@@ -539,12 +549,14 @@ export function LoginScreen({
             onClick={() => {
               setError('');
               setNotice('');
+              setShowAuthProviderHelp(false);
+              setShowSuperAdminSetupLink(false);
               setView('login');
             }}
             className="h-7 px-3 rounded-[3px] bg-[#0d7468] hover:bg-[#0a5e54] text-white text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
           >
             <LogIn className="w-3.5 h-3.5" />
-            <span>Sign In</span>
+            <span>License Login</span>
           </button>
         </div>
       </header>
@@ -698,24 +710,24 @@ export function LoginScreen({
                   </button>
                 ) : (
                   <span className="font-mono text-[10.5px] text-white/75">
-                    Press A / L / W / F / S
+                    Press L / A / W / F / S
                   </span>
                 )}
               </div>
 
               {/* Dialog Body */}
-              <div className="p-3 xl:p-4 flex-1 min-h-0 flex flex-col justify-between gap-2 overflow-y-auto lg:overflow-hidden">
+              <div className="p-2.5 xl:p-4 flex-1 min-h-0 flex flex-col justify-between gap-2 overflow-y-auto lg:overflow-hidden">
                 <div className="flex-1 min-h-0 flex flex-col">
                   {/* Classic Company/Software Identity Strip */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-[#cfdbe9] dark:border-[#2c3d59] shrink-0">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-1.5 border-b border-[#cfdbe9] dark:border-[#2c3d59] shrink-0">
                     <div className="flex items-center gap-2.5">
-                      <BrandMark size={30} />
+                      <BrandMark size={28} />
                       <div>
-                        <h2 className="font-display text-[14.5px] font-bold text-[#152c4e] dark:text-white leading-tight">
+                        <h2 className="font-display text-[14px] font-bold text-[#152c4e] dark:text-white leading-tight">
                           Smart Accounting (Classic Edition)
                         </h2>
                         <p className="text-[11px] text-[var(--sa-muted)]">
-                          License Authentication &amp; Cloud Ledger Access
+                          Licensed Workspace Access · Google Firebase Cloud
                         </p>
                       </div>
                     </div>
@@ -725,6 +737,8 @@ export function LoginScreen({
                         onClick={() => {
                           setError('');
                           setNotice('');
+                          setShowAuthProviderHelp(false);
+                          setShowSuperAdminSetupLink(false);
                           setView('gateway');
                         }}
                         className="sa-btn self-start sm:self-auto !min-h-[26px] !py-0.5 !px-2.5 text-[11px]"
@@ -738,21 +752,49 @@ export function LoginScreen({
                   {error && (
                     <div
                       role="alert"
-                      className="mt-2 rounded-[3px] border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 px-2.5 py-1 text-[11.5px] font-medium shrink-0"
+                      className="mt-1.5 rounded-[3px] border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 px-2.5 py-1.5 text-[11.5px] font-medium shrink-0 space-y-1"
                     >
-                      {error}
+                      <div>{error}</div>
+                      {showAuthProviderHelp && (
+                        <div className="text-[11px] pt-0.5">
+                          <a
+                            href={getFirebaseProvidersUrl()}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-bold underline text-[#152c4e] dark:text-[#5eead4]"
+                          >
+                            Open Firebase Authentication Providers → Enable Email/Password
+                          </a>
+                        </div>
+                      )}
+                      {showSuperAdminSetupLink && (
+                        <div className="pt-0.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onOpenSuperAdmin({
+                                notice:
+                                  'If this is your first login on Cloud Firebase, use First-Time Setup tab to create your Super Admin password.',
+                              })
+                            }
+                            className="font-bold underline text-[#152c4e] dark:text-[#5eead4] cursor-pointer"
+                          >
+                            Open Super Admin First-Time Setup / Password Reset →
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
 
                   {notice && (
-                    <div className="mt-2 rounded-[3px] border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 px-2.5 py-1 text-[11.5px] font-medium shrink-0">
+                    <div className="mt-1.5 rounded-[3px] border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 px-2.5 py-1 text-[11.5px] font-medium shrink-0">
                       {notice}
                     </div>
                   )}
 
                   <div className="flex-1 min-h-0 flex flex-col justify-center">
                     {view === 'gateway' && (
-                      <div className="pt-2 space-y-2">
+                      <div className="pt-1.5 space-y-1.5">
                         {/* Classic Vertical Software Menu List */}
                         <div
                           ref={gatewayMenuRef}
@@ -779,7 +821,7 @@ export function LoginScreen({
                                     setActiveIndex(idx);
                                     activateOption(opt.id);
                                   }}
-                                  className={`w-full px-3 py-1.5 text-left flex items-center justify-between gap-2.5 cursor-pointer transition-colors focus-visible:outline-none ${
+                                  className={`w-full px-3 py-1 text-left flex items-center justify-between gap-2.5 cursor-pointer transition-colors focus-visible:outline-none ${
                                     isActive
                                       ? 'bg-[#152c4e] dark:bg-[#0f766e] text-white'
                                       : 'bg-[var(--sa-surface)] hover:bg-[#eaf1fa] dark:hover:bg-[#182740] text-[var(--sa-text)]'
@@ -787,7 +829,7 @@ export function LoginScreen({
                                 >
                                   <div className="flex items-center gap-2.5 min-w-0">
                                     <span
-                                      className={`w-5.5 h-5.5 rounded-[2px] font-mono text-[11.5px] font-bold inline-flex items-center justify-center shrink-0 border ${
+                                      className={`w-5 h-5 rounded-[2px] font-mono text-[11px] font-bold inline-flex items-center justify-center shrink-0 border ${
                                         isActive
                                           ? 'bg-white/15 border-white/30 text-[#5eead4]'
                                           : 'bg-[#eef3fa] dark:bg-[#162238] border-[#c5d1e0] dark:border-[#324666] text-[#0b6e63] dark:text-[#2dd4bf]'
@@ -796,8 +838,19 @@ export function LoginScreen({
                                       {opt.hotkey}
                                     </span>
                                     <div className="min-w-0">
-                                      <div className="text-[12.5px] font-bold leading-tight truncate">
-                                        {opt.label}
+                                      <div className="text-[12px] font-bold leading-tight truncate flex items-center gap-1.5">
+                                        <span>{opt.label}</span>
+                                        {opt.badge && (
+                                          <span
+                                            className={`px-1.5 py-0 text-[9.5px] font-bold uppercase tracking-wide rounded-[2px] ${
+                                              isActive
+                                                ? 'bg-white/15 text-[#5eead4]'
+                                                : 'bg-[#e2f5f2] dark:bg-[#0d7468]/30 text-[#0b6e63] dark:text-[#5eead4]'
+                                            }`}
+                                          >
+                                            {opt.badge}
+                                          </span>
+                                        )}
                                       </div>
                                       <div
                                         className={`text-[10.5px] leading-tight truncate ${
