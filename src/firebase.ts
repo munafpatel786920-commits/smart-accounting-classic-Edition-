@@ -1,8 +1,7 @@
 import { initializeApp } from 'firebase/app';
 import {
-  browserLocalPersistence,
+  browserSessionPersistence,
   getAuth,
-  indexedDBLocalPersistence,
   initializeAuth,
   inMemoryPersistence,
   setPersistence,
@@ -45,11 +44,11 @@ try {
 let authInstance: Auth;
 try {
   authInstance = initializeAuth(app, {
-    persistence: [indexedDBLocalPersistence, browserLocalPersistence, inMemoryPersistence],
+    persistence: [browserSessionPersistence, inMemoryPersistence],
   });
 } catch {
   authInstance = getAuth(app);
-  void setPersistence(authInstance, browserLocalPersistence).catch(() =>
+  void setPersistence(authInstance, browserSessionPersistence).catch(() =>
     setPersistence(authInstance, inMemoryPersistence)
   );
 }
