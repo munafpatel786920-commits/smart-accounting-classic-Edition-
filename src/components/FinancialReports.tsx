@@ -58,6 +58,7 @@ import {
 } from './DesktopControls';
 import { TdsCompliancePanel } from './TdsCompliancePanel';
 import { Gstr1PortalExportPanel } from './Gstr1PortalExportPanel';
+import { TallyStockSummary } from './TallyStockSummary';
 
 interface FinancialReportsProps {
   screen: ScreenId;
@@ -382,9 +383,7 @@ export function FinancialReports({
 
   const supportsColumns =
     screen === 'report_trial_balance' ||
-    screen === 'report_group_summary' ||
-    screen === 'report_stock_summary' ||
-    screen === 'report_stock_ledger';
+    screen === 'report_group_summary';
 
   const supportsDetailsToggle =
     screen === 'report_balance_sheet' ||
@@ -583,18 +582,41 @@ export function FinancialReports({
           selectedGodownId === 'ALL'
             ? 'All Godowns'
             : godownSummary.find((g) => g.godownId === selectedGodownId)?.godownName || selectedGodownId;
-        rows = displayedStock.map((s) => ({
-          Godown: gdwLabel,
-          Item: s.item.name,
-          HSN: s.item.hsnCode || '',
-          OpeningQty: s.openingQty,
-          InwardQty: s.inwardQty,
-          OutwardQty: s.outwardQty,
-          ClosingQty: s.closingQty,
-          AvgRate: s.closingRatePaise / 100,
-          ClosingValue: s.closingValuePaise / 100,
-          ...(comparePeriod ? { PriorClosingValue: (prevStockMap.get(s.item.id) ?? 0) / 100 } : {}),
-        }));
+        const grpMap = new Map(dataset.stockGroups.map((g) => [g.id, g.name]));
+        rows = displayedStock.map((s) => {
+          const openRate =
+            s.openingQty > 0
+              ? s.openingValuePaise / s.openingQty
+              : s.item.openingRatePaise || s.item.purchaseRatePaise || 0;
+          const inRate = s.inwardQty > 0 ? s.inwardValuePaise / s.inwardQty : 0;
+          const outRate = s.outwardQty > 0 ? s.outwardValuePaise / s.outwardQty : 0;
+          const grpName =
+            (s.item.stockGroupId && grpMap.get(s.item.stockGroupId)) ||
+            s.item.stockGroupName ||
+            'Primary';
+          return {
+            Godown: gdwLabel,
+            StockGroup: grpName,
+            Item: s.item.name,
+            HSN: s.item.hsnCode || '',
+            Unit: s.item.unitSymbol || '',
+            OpeningQty: s.openingQty,
+            OpeningRate: Number((openRate / 100).toFixed(2)),
+            OpeningValue: Number((s.openingValuePaise / 100).toFixed(2)),
+            InwardQty: s.inwardQty,
+            InwardRate: Number((inRate / 100).toFixed(2)),
+            InwardValue: Number((s.inwardValuePaise / 100).toFixed(2)),
+            OutwardQty: s.outwardQty,
+            OutwardRate: Number((outRate / 100).toFixed(2)),
+            OutwardValue: Number((s.outwardValuePaise / 100).toFixed(2)),
+            ClosingQty: s.closingQty,
+            ClosingRate: Number((s.closingRatePaise / 100).toFixed(2)),
+            ClosingValue: Number((s.closingValuePaise / 100).toFixed(2)),
+            ...(comparePeriod
+              ? { PriorClosingValue: Number(((prevStockMap.get(s.item.id) ?? 0) / 100).toFixed(2)) }
+              : {}),
+          };
+        });
       } else if (screen === 'report_outstanding' || screen === 'report_ageing') {
         rows = outstandings.map((o) => ({
           Date: o.date,
@@ -1047,28 +1069,6 @@ export function FinancialReports({
                           className="w-4 h-4 accent-[var(--sa-navy)]"
                         />
                         <span>Debit &amp; Credit Turnover</span>
-                      </label>
-                    </>
-                  )}
-                  {(screen === 'report_stock_summary' || screen === 'report_stock_ledger') && (
-                    <>
-                      <label className="flex items-center gap-2.5 text-sm py-0.5 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={cols.hsn}
-                          onChange={(e) => setCols((c) => ({ ...c, hsn: e.target.checked }))}
-                          className="w-4 h-4 accent-[var(--sa-navy)]"
-                        />
-                        <span>HSN / SAC Code</span>
-                      </label>
-                      <label className="flex items-center gap-2.5 text-sm py-0.5 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={cols.avgRate}
-                          onChange={(e) => setCols((c) => ({ ...c, avgRate: e.target.checked }))}
-                          className="w-4 h-4 accent-[var(--sa-navy)]"
-                        />
-                        <span>Average Rate</span>
                       </label>
                     </>
                   )}
@@ -2084,228 +2084,26 @@ export function FinancialReports({
             );
           })()}
 
-        {/* STOCK SUMMARY / STOCK LEDGER */}
+        {/* STOCK SUMMARY / STOCK LEDGER (TallyPrime Detailed View) */}
         {(screen === 'report_stock_summary' || screen === 'report_stock_ledger') && (
-          <div className="w-full space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 no-print">
-              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-                <div className="relative w-full sm:w-72">
-                  <Search className="w-4 h-4 text-[var(--sa-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    data-sa-search="true"
-                    className="sa-input w-full pl-8"
-                    placeholder="Filter item name or HSN..."
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                  />
-                </div>
-                <select
-                  aria-label="Filter by Godown"
-                  value={selectedGodownId}
-                  onChange={(e) => setSelectedGodownId(e.target.value)}
-                  className="sa-input font-semibold cursor-pointer"
-                >
-                  <option value="ALL">All Godowns</option>
-                  {godownSummary.map((g) => (
-                    <option key={g.godownId} value={g.godownId}>
-                      {g.godownName} ({g.itemCount} items · {Number(g.totalQty.toFixed(2))} qty)
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="text-[13px] text-[var(--sa-muted)]">
-                {selectedGodownId !== 'ALL' && (
-                  <span className="font-semibold text-[var(--sa-accent-text)] mr-2">
-                    {godownSummary.find((g) => g.godownId === selectedGodownId)?.godownName}
-                  </span>
-                )}
-                {displayedStock.length} stock item{displayedStock.length === 1 ? '' : 's'}
-              </div>
-            </div>
-
-            {godownSummary.length > 0 && (
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 no-print">
-                <button
-                  type="button"
-                  onClick={() => setSelectedGodownId('ALL')}
-                  className={`text-left px-3 py-2 rounded-[3px] border transition-colors cursor-pointer ${
-                    selectedGodownId === 'ALL'
-                      ? 'border-[var(--sa-accent)] bg-[var(--sa-accent-soft)]'
-                      : 'border-[var(--sa-border)] bg-[var(--sa-surface)] hover:bg-[var(--sa-surface-hover)]'
-                  }`}
-                >
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--sa-muted)]">
-                    All Godowns
-                  </div>
-                  <div className="text-[14px] font-mono font-bold text-[var(--sa-text)] mt-0.5 tabular-nums">
-                    {fmt(
-                      godownSummary.reduce((s, g) => s + g.totalValuePaise, 0),
-                      true
-                    )}
-                  </div>
-                  <div className="text-[11.5px] text-[var(--sa-muted)]">
-                    {Number(godownSummary.reduce((s, g) => s + g.totalQty, 0).toFixed(2))} total qty
-                  </div>
-                </button>
-                {godownSummary.map((g) => (
-                  <button
-                    key={g.godownId}
-                    type="button"
-                    onClick={() => setSelectedGodownId(g.godownId)}
-                    className={`text-left px-3 py-2 rounded-[3px] border transition-colors cursor-pointer ${
-                      selectedGodownId === g.godownId
-                        ? 'border-[var(--sa-accent)] bg-[var(--sa-accent-soft)]'
-                        : 'border-[var(--sa-border)] bg-[var(--sa-surface)] hover:bg-[var(--sa-surface-hover)]'
-                    }`}
-                  >
-                    <div className="text-[11.5px] font-bold text-[var(--sa-text)] truncate">
-                      {g.godownName}
-                    </div>
-                    <div className="text-[14px] font-mono font-bold text-[var(--sa-accent-text)] mt-0.5 tabular-nums">
-                      {fmt(g.totalValuePaise, true)}
-                    </div>
-                    <div className="text-[11.5px] text-[var(--sa-muted)]">
-                      {g.itemCount} item{g.itemCount === 1 ? '' : 's'} · {Number(g.totalQty.toFixed(2))} qty
-                    </div>
-                  </button>
-                ))}
-              </div>
-            )}
-
-            <div className="sa-card overflow-x-auto">
-              <table className="w-full border-collapse text-[14px]">
-                <thead>
-                  <tr className="bg-[var(--sa-surface-alt)] border-b-2 border-[var(--sa-border-strong)] text-[var(--sa-text-secondary)]">
-                    <SortableTh label="Stock Item" sortKey="name" activeSortKey={sortState.key} sortDir={sortState.dir} onSort={toggleSort} />
-                    {cols.hsn && (
-                      <SortableTh label="HSN / SAC" sortKey="hsn" activeSortKey={sortState.key} sortDir={sortState.dir} onSort={toggleSort} />
-                    )}
-                    <SortableTh label="Opening" sortKey="opening" activeSortKey={sortState.key} sortDir={sortState.dir} onSort={toggleSort} align="right" />
-                    <SortableTh label="Inward" sortKey="inward" activeSortKey={sortState.key} sortDir={sortState.dir} onSort={toggleSort} align="right" />
-                    <SortableTh label="Outward" sortKey="outward" activeSortKey={sortState.key} sortDir={sortState.dir} onSort={toggleSort} align="right" />
-                    <SortableTh label="Closing Qty" sortKey="closingQty" activeSortKey={sortState.key} sortDir={sortState.dir} onSort={toggleSort} align="right" />
-                    {cols.avgRate && (
-                      <SortableTh label="Avg Rate" sortKey="avgRate" activeSortKey={sortState.key} sortDir={sortState.dir} onSort={toggleSort} align="right" />
-                    )}
-                    <SortableTh label="Closing Value" sortKey="closingValue" activeSortKey={sortState.key} sortDir={sortState.dir} onSort={toggleSort} align="right" />
-                    {comparePeriod && <th className="px-3 py-2 text-right font-bold">Prior Value</th>}
-                    {comparePeriod && <th className="px-3 py-2 text-right font-bold">Var</th>}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--sa-border)]">
-                  {displayedStock.length === 0 ? (
-                    <tr>
-                      <td colSpan={10} className="p-10 text-center text-[var(--sa-muted)]">
-                        No stock items match your filter.
-                      </td>
-                    </tr>
-                  ) : (
-                    displayedStock.map((s) => {
-                      const prevVal = prevStockMap.get(s.item.id) ?? 0;
-                      return (
-                        <tr
-                          key={s.item.id}
-                          className={
-                            s.isNegative
-                              ? 'bg-red-500/10'
-                              : s.isLowStock
-                              ? 'bg-amber-500/10'
-                              : 'hover:bg-[var(--sa-surface-hover)]'
-                          }
-                        >
-                          <td className="px-3 py-2 font-medium text-[var(--sa-text)]">
-                            <div>
-                              <span>{s.item.name}</span>
-                              {s.isNegative && (
-                                <span className="ml-2 text-xs font-semibold text-[var(--sa-danger)]">
-                                  Negative
-                                </span>
-                              )}
-                              {!s.isNegative && s.isLowStock && (
-                                <span className="ml-2 text-xs font-semibold text-[var(--sa-warning)]">
-                                  Low stock
-                                </span>
-                              )}
-                            </div>
-                            {selectedGodownId === 'ALL' && godownSummary.length > 0 && (() => {
-                              const splits = godownSummary
-                                .map((g) => {
-                                  const match = g.items.find((it) => it.item.id === s.item.id);
-                                  return match && match.closingQty !== 0
-                                    ? `${g.godownName}: ${Number(match.closingQty.toFixed(2))}`
-                                    : null;
-                                })
-                                .filter(Boolean);
-                              return splits.length > 0 ? (
-                                <div className="text-[11px] font-normal text-[var(--sa-muted)] mt-0.5">
-                                  {splits.join(' · ')}
-                                </div>
-                              ) : null;
-                            })()}
-                          </td>
-                          {cols.hsn && (
-                            <td className="px-3 py-2 font-mono text-[var(--sa-muted)]">
-                              {s.item.hsnCode || '—'}
-                            </td>
-                          )}
-                          <td className="px-3 py-2 text-right font-mono tabular-nums">
-                            {s.openingQty} {s.item.unitSymbol}
-                          </td>
-                          <td className="px-3 py-2 text-right font-mono tabular-nums text-[var(--sa-accent-text)]">
-                            {s.inwardQty}
-                          </td>
-                          <td className="px-3 py-2 text-right font-mono tabular-nums text-[var(--sa-danger)]">
-                            {s.outwardQty}
-                          </td>
-                          <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums">
-                            {s.closingQty} {s.item.unitSymbol}
-                          </td>
-                          {cols.avgRate && (
-                            <td className="px-3 py-2 text-right font-mono tabular-nums">
-                              {fmt(s.closingRatePaise, true)}
-                            </td>
-                          )}
-                          <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums">
-                            {fmt(s.closingValuePaise, true)}
-                          </td>
-                          {comparePeriod && (
-                            <td className="px-3 py-2 text-right font-mono tabular-nums text-[var(--sa-muted)]">
-                              {fmt(prevVal, true)}
-                            </td>
-                          )}
-                          {comparePeriod && (
-                            <td className="px-3 py-2 text-right font-mono tabular-nums text-[var(--sa-muted)]">
-                              {formatVariancePct(s.closingValuePaise, prevVal)}
-                            </td>
-                          )}
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-                <tfoot>
-                  <tr className="bg-[var(--sa-surface-alt)] border-t-2 border-[var(--sa-border-strong)] font-bold font-mono tabular-nums text-[15px]">
-                    <td
-                      colSpan={5 + (cols.hsn ? 1 : 0) + (cols.avgRate ? 1 : 0)}
-                      className="px-3 py-2.5 text-right font-sans"
-                    >
-                      Total Closing Stock Value
-                    </td>
-                    <td className="px-3 py-2.5 text-right">{fmt(totalStockVal, true)}</td>
-                    {comparePeriod && (
-                      <td className="px-3 py-2.5 text-right text-[var(--sa-muted)]">
-                        {fmt(
-                          (prevStockRows || []).reduce((s, r) => s + r.closingValuePaise, 0),
-                          true
-                        )}
-                      </td>
-                    )}
-                    {comparePeriod && <td />}
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
-          </div>
+          <TallyStockSummary
+            company={company}
+            dataset={dataset}
+            fromDate={fromDate}
+            toDate={toDate}
+            stockRows={stockRows}
+            prevStockRows={prevStockRows}
+            comparePeriod={comparePeriod}
+            godownSummary={godownSummary}
+            selectedGodownId={selectedGodownId}
+            onSelectGodown={setSelectedGodownId}
+            search={search}
+            onSearchChange={setSearch}
+            initialStockItemId={screen === 'report_stock_ledger' ? initialTab : undefined}
+            isActive={isActive}
+            onOpenVoucher={onOpenVoucher}
+            fmt={fmt}
+          />
         )}
 
         {/* OUTSTANDING RECEIVABLES / PAYABLES / AGEING */}
