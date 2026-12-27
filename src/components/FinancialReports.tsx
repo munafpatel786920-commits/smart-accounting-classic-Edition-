@@ -3343,8 +3343,10 @@ export function FinancialReports({
                   </tr>
                 ) : (
                   dataset.budgets.map((b) => {
-                    const ledgerBal = trialRows.find((r) => r.ledger.id === b.ledgerId);
-                    const actual = ledgerBal ? Math.abs(ledgerBal.periodDebit - ledgerBal.periodCredit) : 0;
+                    const pStart = b.periodStart || fromDate || company.fyStart;
+                    const pEnd = b.periodEnd || toDate || company.fyEnd;
+                    const mv = computeLedgerMovements(b.ledgerId, dataset, pStart, pEnd);
+                    const actual = Math.abs(mv.totalDr - mv.totalCr);
                     const variance = b.budgetAmountPaise - actual;
                     return (
                       <tr key={b.id} className="hover:bg-[var(--sa-surface-hover)]">

@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import type { Company, CompanyDataset, Voucher } from '../types/accounting';
 import { exportRowsToExcel, printElementHtml } from '../utils/exportUtils';
-import { formatDateDisplay, formatMoney, numberToWordsINR, toMinor } from '../utils/money';
+import { formatDateDisplay, formatMoney, numberToWordsINR, todayIso, toMinor } from '../utils/money';
 import {
   buildChallanFromDeductions,
   collectTdsDeductions,
@@ -76,7 +76,7 @@ export function TdsCompliancePanel({
   const [bankName, setBankName] = useState('');
   const [bsrCode, setBsrCode] = useState('');
   const [bankChallanSerial, setBankChallanSerial] = useState('');
-  const [depositDate, setDepositDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [depositDate, setDepositDate] = useState(() => todayIso());
   const [interestRs, setInterestRs] = useState('0');
   const [penaltyRs, setPenaltyRs] = useState('0');
   const [surchargeRs, setSurchargeRs] = useState('0');

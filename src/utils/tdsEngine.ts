@@ -1,7 +1,7 @@
 import type { Company, CompanyDataset, Ledger, TdsSection, Voucher } from '../types/accounting';
 import { isPostingVoucher } from './accountingEngine';
 import { isGroupDescendant } from './constants';
-import { formatDateDisplay, makeSafeId } from './money';
+import { formatDateDisplay, makeSafeId, todayIso } from './money';
 
 export const TDS_CHALLANS_KEY = 'sa_tds_challans_v1_';
 export const TDS_DEDUCTOR_KEY = 'sa_tds_deductor_v1_';
@@ -112,7 +112,7 @@ export function getIndianFyBounds(dateIso: string, fallbackStart?: string, fallb
   fyLabel: string;
   assessmentYear: string;
 } {
-  const ref = dateIso && dateIso.length >= 10 ? dateIso : fallbackStart || new Date().toISOString().slice(0, 10);
+  const ref = dateIso && dateIso.length >= 10 ? dateIso : fallbackStart || todayIso();
   const y = Number(ref.slice(0, 4)) || new Date().getFullYear();
   const m = Number(ref.slice(5, 7)) || 4;
   const startYear = m >= 4 ? y : y - 1;
@@ -520,7 +520,7 @@ export function buildChallanFromDeductions(params: {
     bankName = '',
     bsrCode = '',
     bankChallanSerial = '',
-    depositDate = new Date().toISOString().slice(0, 10),
+    depositDate = todayIso(),
     interestPaise = 0,
     penaltyPaise = 0,
     surchargePaise = 0,
@@ -605,7 +605,7 @@ export function generateForm26QText(params: {
       'FH',
       'NS1',
       'R',
-      dFmt(new Date().toISOString().slice(0, 10)),
+      dFmt(todayIso()),
       '1',
       deductor.tan.toUpperCase() || 'TANPENDING',
       '1',

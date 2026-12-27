@@ -22,7 +22,15 @@ import {
 } from '../utils/accountingEngine';
 import { isGroupDescendant } from '../utils/constants';
 import { exportJsonFile, exportRowsToExcel } from '../utils/exportUtils';
-import { formatDateDisplay, formatMoney, toMinor } from '../utils/money';
+import {
+  addDaysIsoLocal,
+  addMonthsIsoLocal,
+  dateToIsoLocal,
+  formatDateDisplay,
+  formatMoney,
+  todayIso as getTodayIso,
+  toMinor,
+} from '../utils/money';
 import { fetchLiveForexRates, inferBaseCurrencyCode } from '../utils/forex';
 
 type Frequency = 'weekly' | 'monthly' | 'quarterly' | 'yearly';
@@ -91,13 +99,10 @@ function saveJson(key: string, val: unknown): void {
 }
 
 function advanceDateByFreq(iso: string, freq: Frequency): string {
-  const d = new Date(iso + 'T00:00:00');
-  if (Number.isNaN(d.getTime())) return iso;
-  if (freq === 'weekly') d.setDate(d.getDate() + 7);
-  else if (freq === 'monthly') d.setMonth(d.getMonth() + 1);
-  else if (freq === 'quarterly') d.setMonth(d.getMonth() + 3);
-  else d.setFullYear(d.getFullYear() + 1);
-  return d.toISOString().slice(0, 10);
+  if (freq === 'weekly') return addDaysIsoLocal(iso, 7);
+  if (freq === 'monthly') return addMonthsIsoLocal(iso, 1);
+  if (freq === 'quarterly') return addMonthsIsoLocal(iso, 3);
+  return addMonthsIsoLocal(iso, 12);
 }
 
 function daysBetween(fromIso: string, toIso: string): number {
@@ -128,7 +133,7 @@ export function AutomationToolsScreen({
   onNotify,
   onBack,
 }: AutomationToolsScreenProps) {
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = getTodayIso();
   const [tab, setTab] = useState<'recurring' | 'forex' | 'yearend' | 'backup'>('recurring');
 
   // 1. Recurring Vouchers
@@ -162,11 +167,10 @@ export function AutomationToolsScreen({
   const [fxFetchingLive, setFxFetchingLive] = useState(false);
 
   // 3. Year-End Closing / Split Company
-  const nextFyStartDefault = useMemo(() => {
-    const d = new Date((company.fyEnd || periodTo || todayIso) + 'T00:00:00');
-    d.setDate(d.getDate() + 1);
-    return d.toISOString().slice(0, 10);
-  }, [company.fyEnd, periodTo, todayIso]);
+  const nextFyStartDefault = useMemo(
+    () => addDaysIsoLocal(company.fyEnd || periodTo || todayIso, 1),
+    [company.fyEnd, periodTo, todayIso]
+  );
   const [closingDate, setClosingDate] = useState(company.fyEnd || periodTo || todayIso);
   const [newFyStart, setNewFyStart] = useState(nextFyStartDefault);
 
@@ -226,12 +230,20 @@ export function AutomationToolsScreen({
     }
     setPostingId(r.id);
     try {
+      const recPrefix = `REC-${r.nextDueDate.slice(2, 10).replace(/-/g, '')}-`;
+      const existingNos = new Set(dataset.vouchers.map((vx) => vx.voucherNo));
+      let recSeq = 1;
+      let recNo = `${recPrefix}${String(recSeq).padStart(2, '0')}`;
+      while (existingNos.has(recNo)) {
+        recSeq += 1;
+        recNo = `${recPrefix}${String(recSeq).padStart(2, '0')}`;
+      }
       const v: Voucher = {
         id: `vch_rec_${Date.now()}`,
         companyId: company.id,
         createdBy: '',
         voucherType: r.voucherType,
-        voucherNo: `REC-${r.nextDueDate.slice(2, 10).replace(/-/g, '')}-${Math.floor(Math.random() * 90 + 10)}`,
+        voucherNo: recNo,
         date: r.nextDueDate,
         mode: 'accounting',
         entryMode: 'double',
@@ -370,12 +382,19 @@ export function AutomationToolsScreen({
     const drLedger = isGain ? party : fxLedger;
     const crLedger = isGain ? fxLedger : party;
     try {
+      const baseFxNo = `FX-${e.refNo.slice(-6)}`;
+      const existingFxNos = new Set(dataset.vouchers.map((vx) => vx.voucherNo));
+      let fxNo = baseFxNo;
+      let fxSuffix = 2;
+      while (existingFxNos.has(fxNo)) {
+        fxNo = `${baseFxNo}-${fxSuffix++}`;
+      }
       const v: Voucher = {
         id: `vch_fx_${Date.now()}`,
         companyId: company.id,
         createdBy: '',
         voucherType: 'Journal',
-        voucherNo: `FX-${e.refNo.slice(-6)}`,
+        voucherNo: fxNo,
         date: todayIso,
         mode: 'accounting',
         entryMode: 'double',
@@ -427,7 +446,7 @@ export function AutomationToolsScreen({
     const nextFyEndDate = new Date(newFyStart + 'T00:00:00');
     nextFyEndDate.setFullYear(nextFyEndDate.getFullYear() + 1);
     nextFyEndDate.setDate(nextFyEndDate.getDate() - 1);
-    const nextFyEnd = nextFyEndDate.toISOString().slice(0, 10);
+    const nextFyEnd = dateToIsoLocal(nextFyEndDate);
 
     const payload = {
       type: 'split_company_carry_forward',

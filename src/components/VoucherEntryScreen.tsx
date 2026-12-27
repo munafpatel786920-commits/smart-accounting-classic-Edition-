@@ -297,7 +297,7 @@ interface VoucherEntryScreenProps {
   onDirtyChange?: (dirty: boolean) => void;
   onSaveVoucher: (
     payload: Omit<Voucher, 'id' | 'companyId' | 'createdBy' | 'createdAt' | 'updatedAt'> & { id?: string },
-    autoCfg?: { voucherTypeId: string; prefix: string }
+    autoCfg?: { voucherTypeId: string; prefix: string; minNextNumber?: number }
   ) => Promise<Voucher>;
   onDeleteVoucher: (v: Voucher) => Promise<void>;
   onQuickSaveLedger: (data: Record<string, unknown>, label: string) => Promise<string>;
@@ -2655,7 +2655,7 @@ export function VoucherEntryScreen({
             : {}),
         },
         !preview.isManual && preview.configId
-          ? { voucherTypeId: preview.configId, prefix: preview.prefix }
+          ? { voucherTypeId: preview.configId, prefix: preview.prefix, minNextNumber: preview.nextNumber }
           : undefined
       );
 

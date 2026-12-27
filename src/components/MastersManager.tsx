@@ -36,7 +36,7 @@ import { validateChequeBookRange } from '../utils/chequeLayouts';
 import { DEFAULT_GST_RATES, INDIAN_STATES, isGroupDescendant, VOUCHER_TYPES_META } from '../utils/constants';
 import { exportRowsToCSV, exportRowsToExcel } from '../utils/exportUtils';
 import { matchesCharKey, moveFocusNextOnEnter } from '../utils/keyboard';
-import { formatMoney, fromMinor, makeSafeId, toMinor, validateGSTIN, validatePAN } from '../utils/money';
+import { formatMoney, fromMinor, makeSafeId, todayIso, toMinor, validateGSTIN, validatePAN } from '../utils/money';
 import { sanitizeRateHistory, sortRateHistory } from '../utils/stockPriceHistory';
 import { DesktopContextMenu, SortableTh, type ContextMenuItem } from './DesktopControls';
 import { MultiLedgerSheet } from './MultiLedgerSheet';
@@ -93,7 +93,12 @@ interface MastersManagerProps {
   isActive?: boolean;
   company: Company;
   dataset: CompanyDataset;
-  onSaveMaster: (subCol: string, data: Record<string, unknown>, label: string) => Promise<string>;
+  onSaveMaster: (
+    subCol: string,
+    data: Record<string, unknown>,
+    label: string,
+    options?: { skipRefresh?: boolean }
+  ) => Promise<string>;
   onDeleteMaster: (subCol: string, id: string, label: string) => Promise<void>;
   onOpenCompanies?: () => void;
   onBack: () => void;
@@ -1380,7 +1385,7 @@ export function LedgerForm({
   const [chqBookName, setChqBookName] = useState('');
   const [chqFrom, setChqFrom] = useState('');
   const [chqTo, setChqTo] = useState('');
-  const [chqBookDate, setChqBookDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [chqBookDate, setChqBookDate] = useState(() => todayIso());
   const [chqBookErr, setChqBookErr] = useState('');
   const [err, setErr] = useState('');
   const [saving, setSaving] = useState(false);
@@ -2001,9 +2006,7 @@ function PriceListForm({
 }) {
   const [name, setName] = useState(initial.name || '');
   const [stockItemId, setStockItemId] = useState(initial.stockItemId || '');
-  const [effectiveFrom, setEffectiveFrom] = useState(
-    initial.effectiveFrom || new Date().toISOString().slice(0, 10)
-  );
+  const [effectiveFrom, setEffectiveFrom] = useState(initial.effectiveFrom || todayIso());
   const [slabs, setSlabs] = useState<
     { fromQty: string; toQty: string; rate: string; discount: string }[]
   >(() => {
@@ -2117,7 +2120,7 @@ function PriceListForm({
           name: name.trim(),
           stockItemId,
           stockItemName: selectedItem?.name || initial.stockItemName || '',
-          effectiveFrom: effectiveFrom || new Date().toISOString().slice(0, 10),
+          effectiveFrom: effectiveFrom || todayIso(),
           ratePaise: first.ratePaise,
           discountPercent: first.discountPercent,
           slabs: bounded,
@@ -2553,7 +2556,7 @@ export function StockItemForm({
         }))
       : [{ stockItemId: '', qty: '1', godownId: '' }]
   );
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const currentDateIso = todayIso();
   const [stdCostHistory, setStdCostHistory] = useState<StandardRateEntry[]>(() =>
     sortRateHistory(initial.standardCostHistory, 'desc')
   );
@@ -2567,10 +2570,10 @@ export function StockItemForm({
           (initial.standardPriceHistory && initial.standardPriceHistory.length > 0)
       )
   );
-  const [newCostDate, setNewCostDate] = useState(todayIso);
+  const [newCostDate, setNewCostDate] = useState(currentDateIso);
   const [newCostRate, setNewCostRate] = useState('');
   const [newCostNote, setNewCostNote] = useState('');
-  const [newPriceDate, setNewPriceDate] = useState(todayIso);
+  const [newPriceDate, setNewPriceDate] = useState(currentDateIso);
   const [newPriceRate, setNewPriceRate] = useState('');
   const [newPriceNote, setNewPriceNote] = useState('');
   const [autoLogRateChange, setAutoLogRateChange] = useState(true);
@@ -2652,13 +2655,13 @@ export function StockItemForm({
       ) {
         if (!nextCostHist.some((h) => h.ratePaise === initial.purchaseRatePaise)) {
           nextCostHist.push({
-            effectiveFrom: company.fyStart || todayIso,
+            effectiveFrom: company.fyStart || currentDateIso,
             ratePaise: initial.purchaseRatePaise,
             note: 'Previous rate',
           });
         }
         nextCostHist.push({
-          effectiveFrom: todayIso,
+          effectiveFrom: currentDateIso,
           ratePaise: nextPurchasePaise,
           note: 'Updated master rate',
         });
@@ -2670,13 +2673,13 @@ export function StockItemForm({
       ) {
         if (!nextPriceHist.some((h) => h.ratePaise === initial.salesRatePaise)) {
           nextPriceHist.push({
-            effectiveFrom: company.fyStart || todayIso,
+            effectiveFrom: company.fyStart || currentDateIso,
             ratePaise: initial.salesRatePaise,
             note: 'Previous rate',
           });
         }
         nextPriceHist.push({
-          effectiveFrom: todayIso,
+          effectiveFrom: currentDateIso,
           ratePaise: nextSalesPaise,
           note: 'Updated master rate',
         });
@@ -3936,7 +3939,7 @@ function GenericMasterForm({
         code: f1 || `EMP-${Date.now().toString().slice(-3)}`,
         groupName: f2 || 'General',
         designation: String(initial.designation || 'Staff'),
-        dateOfJoining: String(initial.dateOfJoining || new Date().toISOString().slice(0, 10)),
+        dateOfJoining: String(initial.dateOfJoining || todayIso()),
         basicSalaryPaise: toMinor(f3),
         hraPaise: toMinor(f4),
         allowancesPaise: toMinor(f5),
@@ -3975,7 +3978,7 @@ function GenericMasterForm({
         stockItemName: itm?.name || '',
         ratePaise: toMinor(f3),
         discountPercent: Number(f2) || 0,
-        effectiveFrom: f4 || new Date().toISOString().slice(0, 10),
+        effectiveFrom: f4 || todayIso(),
       };
     } else if (tab === 'payHeads') {
       payload = { id, name: name.trim(), type: f2 || 'Earnings', calculationType: 'Flat', defaultValue: Number(f3) || 0 };

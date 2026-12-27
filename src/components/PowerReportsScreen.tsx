@@ -19,7 +19,7 @@ import {
   computeProfitAndLoss,
 } from '../utils/accountingEngine';
 import { exportRowsToExcel, printElementHtml } from '../utils/exportUtils';
-import { formatDateDisplay, formatDrCr, formatMoney, numberToWordsINR, toMinor } from '../utils/money';
+import { formatDateDisplay, formatDrCr, formatMoney, numberToWordsINR, todayIso, toMinor } from '../utils/money';
 import { buildMailtoUrl, buildWhatsAppUrl } from '../utils/partyCashflow';
 
 type PowerTab = 'scenario' | 'confirmation' | 'consolidation';
@@ -215,6 +215,7 @@ export function PowerReportsScreen({
     companies.map((c) => c.id)
   );
   const [loadingCons, setLoadingCons] = useState(false);
+  const [consError, setConsError] = useState('');
   const [consSnapshots, setConsSnapshots] = useState<
     Array<{
       company: Company;
@@ -227,6 +228,7 @@ export function PowerReportsScreen({
     const targets = companies.filter((c) => selectedCoIds.includes(c.id));
     if (targets.length === 0) return;
     setLoadingCons(true);
+    setConsError('');
     try {
       const snaps = [];
       for (const co of targets) {
@@ -238,6 +240,8 @@ export function PowerReportsScreen({
         });
       }
       setConsSnapshots(snaps);
+    } catch (err) {
+      setConsError(err instanceof Error ? err.message : 'Failed to load company data for consolidation.');
     } finally {
       setLoadingCons(false);
     }
@@ -557,7 +561,7 @@ export function PowerReportsScreen({
                     </div>
                     <div className="text-right shrink-0">
                       <div className="text-[13px] font-extrabold text-[#0f1f35] tracking-wide uppercase">Confirmation of Accounts</div>
-                      <div className="text-[11px] font-mono text-slate-600 mt-1">Date: {formatDateDisplay(new Date().toISOString().slice(0, 10))}</div>
+                      <div className="text-[11px] font-mono text-slate-600 mt-1">Date: {formatDateDisplay(todayIso())}</div>
                     </div>
                   </div>
 
@@ -676,6 +680,11 @@ export function PowerReportsScreen({
                 {loadingCons ? 'Consolidating...' : 'Refresh Group Report'}
               </button>
             </div>
+            {consError && (
+              <div className="rounded-[2px] border border-[var(--sa-danger)] bg-red-50 dark:bg-red-950/40 px-3 py-2 text-[12.5px] font-medium text-red-700 dark:text-red-300">
+                {consError}
+              </div>
+            )}
 
             <section className="sa-card overflow-hidden">
               <div className="sa-section-head">

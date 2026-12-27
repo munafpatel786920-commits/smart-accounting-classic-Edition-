@@ -54,14 +54,25 @@ interface TallyPayrollScreenProps {
   company: Company;
   dataset: CompanyDataset;
   onSavePayroll: (
-    rec: Omit<PayrollRecord, 'companyId' | 'createdBy' | 'createdAt' | 'updatedAt'>
+    rec: Omit<PayrollRecord, 'companyId' | 'createdBy' | 'createdAt' | 'updatedAt'>,
+    options?: { skipRefresh?: boolean }
   ) => Promise<void>;
-  onSaveMaster: (subCol: string, data: Record<string, unknown>, label: string) => Promise<string>;
-  onDeleteMaster?: (subCol: string, id: string, label: string) => Promise<void>;
+  onSaveMaster: (
+    subCol: string,
+    data: Record<string, unknown>,
+    label: string,
+    options?: { skipRefresh?: boolean }
+  ) => Promise<string>;
+  onDeleteMaster?: (
+    subCol: string,
+    id: string,
+    label: string,
+    options?: { skipRefresh?: boolean }
+  ) => Promise<void>;
   onSaveVoucher: (
     payload: Omit<Voucher, 'id' | 'companyId' | 'createdBy' | 'createdAt' | 'updatedAt'> & { id?: string }
   ) => Promise<Voucher>;
-  onDeleteVoucher?: (v: Voucher) => Promise<void>;
+  onDeleteVoucher?: (v: Voucher, options?: { skipRefresh?: boolean }) => Promise<void>;
   onNavigate?: (screen: ScreenId, opts?: NavOptions) => void;
   onBack: () => void;
 }
@@ -814,11 +825,18 @@ export function EasyPayrollScreen({
     }
     setBusy(true);
     setNotice(null);
+    const usedPayNos = new Set(dataset.payrollRecords.map((r) => r.voucherNo));
     let seq = dataset.payrollRecords.length;
     try {
-      for (const row of checkedRunRows) {
+      for (let i = 0; i < checkedRunRows.length; i++) {
+        const row = checkedRunRows[i];
         seq += 1;
-        const vNo = `PAY-${month.replace('-', '')}-${String(seq).padStart(3, '0')}`;
+        let vNo = `PAY-${month.replace('-', '')}-${String(seq).padStart(3, '0')}`;
+        while (usedPayNos.has(vNo)) {
+          seq += 1;
+          vNo = `PAY-${month.replace('-', '')}-${String(seq).padStart(3, '0')}`;
+        }
+        usedPayNos.add(vNo);
         const baseAllowances = Math.max(
           0,
           row.calc.allowances -
@@ -854,31 +872,34 @@ export function EasyPayrollScreen({
         }
         if (advOnly > 0) lines.push({ name: 'Advance / Loan Deduction', type: 'Deductions', amountPaise: advOnly });
 
-        await onSavePayroll({
-          id: makeSafeId('prl'),
-          employeeId: row.emp.id,
-          employeeName: row.emp.name,
-          month,
-          voucherNo: vNo,
-          date: todayIso(),
-          daysPresent: row.calc.paidDays,
-          totalDays: row.calc.totalDays,
-          overtimeHours: row.calc.overtimeHours,
-          basicPaise: row.calc.basic,
-          daPaise: row.calc.da,
-          hraPaise: row.calc.hra,
-          allowancesPaise: row.calc.allowances,
-          overtimePaise: row.calc.overtime,
-          bonusPaise: row.calc.bonus,
-          grossPaise: row.calc.gross,
-          pfPaise: row.calc.pfEe,
-          esiPaise: row.calc.esiEe,
-          ptPaise: row.calc.pt,
-          tdsPaise: row.calc.tds,
-          otherDeductionPaise: row.calc.otherDed,
-          netPayPaise: row.calc.netPay,
-          payHeadLines: lines,
-        });
+        await onSavePayroll(
+          {
+            id: makeSafeId('prl'),
+            employeeId: row.emp.id,
+            employeeName: row.emp.name,
+            month,
+            voucherNo: vNo,
+            date: todayIso(),
+            daysPresent: row.calc.paidDays,
+            totalDays: row.calc.totalDays,
+            overtimeHours: row.calc.overtimeHours,
+            basicPaise: row.calc.basic,
+            daPaise: row.calc.da,
+            hraPaise: row.calc.hra,
+            allowancesPaise: row.calc.allowances,
+            overtimePaise: row.calc.overtime,
+            bonusPaise: row.calc.bonus,
+            grossPaise: row.calc.gross,
+            pfPaise: row.calc.pfEe,
+            esiPaise: row.calc.esiEe,
+            ptPaise: row.calc.pt,
+            tdsPaise: row.calc.tds,
+            otherDeductionPaise: row.calc.otherDed,
+            netPayPaise: row.calc.netPay,
+            payHeadLines: lines,
+          },
+          { skipRefresh: i < checkedRunRows.length - 1 }
+        );
       }
       setSelectedRunIds({});
       setTab('payslips');
@@ -952,9 +973,16 @@ export function EasyPayrollScreen({
         };
       }
 
+      const usedVchNos = new Set(dataset.vouchers.map((v) => v.voucherNo));
+      let spSeq = dataset.vouchers.length + 1;
+      let spNo = `SP-${month.replace('-', '')}-${String(spSeq).padStart(3, '0')}`;
+      while (usedVchNos.has(spNo)) {
+        spSeq += 1;
+        spNo = `SP-${month.replace('-', '')}-${String(spSeq).padStart(3, '0')}`;
+      }
       const savedVch = await onSaveVoucher({
         voucherType: 'Payment',
-        voucherNo: `SP-${month.replace('-', '')}-${String(dataset.vouchers.length + 1).padStart(3, '0')}`,
+        voucherNo: spNo,
         date: payDate || todayIso(),
         mode: 'accounting',
         narration: `Salary Payment for ${monthLabel(month)} (${recordsToPay.length} emp: ${recordsToPay
@@ -979,13 +1007,17 @@ export function EasyPayrollScreen({
         isOptional: false,
       });
 
-      for (const rec of recordsToPay) {
-        await onSavePayroll({
-          ...rec,
-          paidVoucherNo: savedVch.voucherNo,
-          paidDate: payDate || todayIso(),
-          paidBankLedgerName: effectivePayLedger.name,
-        });
+      for (let i = 0; i < recordsToPay.length; i++) {
+        const rec = recordsToPay[i];
+        await onSavePayroll(
+          {
+            ...rec,
+            paidVoucherNo: savedVch.voucherNo,
+            paidDate: payDate || todayIso(),
+            paidBankLedgerName: effectivePayLedger.name,
+          },
+          { skipRefresh: i < recordsToPay.length - 1 }
+        );
       }
       setPaySelectedIds({});
       setNotice({
@@ -1011,19 +1043,23 @@ export function EasyPayrollScreen({
       const payVoucher = dataset.vouchers.find(
         (v) => v.voucherType === 'Payment' && v.voucherNo === targetVoucherNo
       );
-      if (payVoucher && onDeleteVoucher) {
-        await onDeleteVoucher(payVoucher);
-      }
       const affectedRecs = dataset.payrollRecords.filter(
         (r) => r.paidVoucherNo === targetVoucherNo
       );
-      for (const r of affectedRecs) {
-        await onSavePayroll({
-          ...r,
-          paidVoucherNo: '',
-          paidDate: '',
-          paidBankLedgerName: '',
-        });
+      if (payVoucher && onDeleteVoucher) {
+        await onDeleteVoucher(payVoucher, { skipRefresh: affectedRecs.length > 0 });
+      }
+      for (let i = 0; i < affectedRecs.length; i++) {
+        const r = affectedRecs[i];
+        await onSavePayroll(
+          {
+            ...r,
+            paidVoucherNo: '',
+            paidDate: '',
+            paidBankLedgerName: '',
+          },
+          { skipRefresh: i < affectedRecs.length - 1 }
+        );
       }
       setDeleteTarget(null);
       setNotice({
@@ -1113,33 +1149,39 @@ export function EasyPayrollScreen({
       const snapshotVouchers = [...dataset.vouchers];
       const deletedVoucherIds = new Set<string>();
 
-      for (const rec of snapshotRecs) {
-        await onDeleteMaster(
-          'payrollRecords',
-          rec.id,
-          `${rec.employeeName} (${rec.month})`
-        );
+      for (let i = 0; i < snapshotRecs.length; i++) {
+        const rec = snapshotRecs[i];
+        const isLastRec = i === snapshotRecs.length - 1;
         const accrual = snapshotVouchers.find(
           (v) =>
             v.voucherType === 'Journal' &&
             v.voucherNo === rec.voucherNo &&
             !deletedVoucherIds.has(v.id)
         );
+        const payVch = rec.paidVoucherNo
+          ? snapshotVouchers.find(
+              (v) =>
+                v.voucherType === 'Payment' &&
+                v.voucherNo === rec.paidVoucherNo &&
+                !deletedVoucherIds.has(v.id)
+            )
+          : undefined;
+        const hasAccrual = Boolean(accrual && onDeleteVoucher);
+        const hasPay = Boolean(payVch && onDeleteVoucher);
+
+        await onDeleteMaster(
+          'payrollRecords',
+          rec.id,
+          `${rec.employeeName} (${rec.month})`,
+          { skipRefresh: !isLastRec || hasAccrual || hasPay }
+        );
         if (accrual && onDeleteVoucher) {
           deletedVoucherIds.add(accrual.id);
-          await onDeleteVoucher(accrual);
+          await onDeleteVoucher(accrual, { skipRefresh: !isLastRec || hasPay });
         }
-        if (rec.paidVoucherNo) {
-          const payVch = snapshotVouchers.find(
-            (v) =>
-              v.voucherType === 'Payment' &&
-              v.voucherNo === rec.paidVoucherNo &&
-              !deletedVoucherIds.has(v.id)
-          );
-          if (payVch && onDeleteVoucher) {
-            deletedVoucherIds.add(payVch.id);
-            await onDeleteVoucher(payVch);
-          }
+        if (payVch && onDeleteVoucher) {
+          deletedVoucherIds.add(payVch.id);
+          await onDeleteVoucher(payVch, { skipRefresh: !isLastRec });
         }
       }
       setPreviewSlip(null);

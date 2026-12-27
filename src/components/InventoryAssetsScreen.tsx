@@ -15,7 +15,13 @@ import type { Company, CompanyDataset, Voucher } from '../types/accounting';
 import { computeLedgerBalances, computeStockSummary } from '../utils/accountingEngine';
 import { isGroupDescendant } from '../utils/constants';
 import { exportRowsToExcel } from '../utils/exportUtils';
-import { formatDateDisplay, formatMoney, toMinor } from '../utils/money';
+import {
+  addMonthsIsoLocal,
+  formatDateDisplay,
+  formatMoney,
+  todayIso as getTodayIso,
+  toMinor,
+} from '../utils/money';
 
 interface SerialRecord {
   id: string;
@@ -75,10 +81,7 @@ function saveAssetCfgs(cid: string, map: Record<string, AssetDepConfig>): void {
 }
 
 function addMonthsIso(iso: string, months: number): string {
-  const d = new Date(iso + 'T00:00:00');
-  if (Number.isNaN(d.getTime())) return iso;
-  d.setMonth(d.getMonth() + months);
-  return d.toISOString().slice(0, 10);
+  return addMonthsIsoLocal(iso, months);
 }
 
 interface InventoryAssetsScreenProps {
@@ -100,7 +103,7 @@ export function InventoryAssetsScreen({
   onNotify,
   onBack,
 }: InventoryAssetsScreenProps) {
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = getTodayIso();
   const [tab, setTab] = useState<'alerts' | 'serials' | 'assets'>('alerts');
   const [search, setSearch] = useState('');
   const [expiryHorizonDays, setExpiryHorizonDays] = useState(90);
@@ -311,12 +314,19 @@ export function InventoryAssetsScreen({
     setPostingDep(true);
     try {
       const total = activeAssets.reduce((s, r) => s + r.annualDepPaise, 0);
+      const baseDepNo = `DEP-${depDate.slice(0, 7).replace('-', '')}`;
+      const existingDepNos = new Set(dataset.vouchers.map((vx) => vx.voucherNo));
+      let depNo = baseDepNo;
+      let depSuffix = 2;
+      while (existingDepNos.has(depNo)) {
+        depNo = `${baseDepNo}-${depSuffix++}`;
+      }
       const voucher: Voucher = {
         id: `vch_dep_${Date.now()}`,
         companyId: company.id,
         createdBy: '',
         voucherType: 'Journal',
-        voucherNo: `DEP-${depDate.slice(0, 7).replace('-', '')}`,
+        voucherNo: depNo,
         date: depDate,
         mode: 'accounting',
         entryMode: 'double',

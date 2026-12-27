@@ -34,6 +34,7 @@ import {
   updateCompanyRecord,
 } from './services/firestoreService';
 import {
+  isActivationInProgress,
   isSuperAdminEmail,
   validateActiveLicenseForUid,
   type LicensedUserProfile,
@@ -330,6 +331,7 @@ function AccountingApp() {
   const [showSuperAdmin, setShowSuperAdmin] = useState<boolean>(false);
   const [superAdminLaunch, setSuperAdminLaunch] = useState<{
     notice?: string;
+    authMode?: 'signin' | 'setup';
   }>({});
   const [freeWorkspaceMode, setFreeWorkspaceMode] = useState<boolean>(false);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
@@ -383,14 +385,22 @@ function AccountingApp() {
   const [showReportPrintPreview, setShowReportPrintPreview] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(() => isAppFullscreen());
   const [toast, setToast] = useState('');
+  const [bootAuthError, setBootAuthError] = useState('');
 
   const userMenuRef = useRef<HTMLDivElement>(null);
   const activePrintRootRef = useRef<HTMLDivElement>(null);
   const companySavingLockRef = useRef(false);
+  const toastTimerRef = useRef<number | null>(null);
 
   const showToast = useCallback((msg: string) => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
     setToast(msg);
-    window.setTimeout(() => setToast(''), 3000);
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast('');
+      toastTimerRef.current = null;
+    }, 3000);
   }, []);
 
   const openDateModalRestricted = useCallback(() => {
@@ -474,6 +484,31 @@ function AccountingApp() {
     return () => document.removeEventListener('mousedown', onDocClick);
   }, []);
 
+  const loadCloudBooksForCurrentUser = useCallback(async () => {
+    try {
+      await ensureUserProfile();
+      const list = await fetchUserCompanies();
+      setCompanies(list);
+      if (list.length > 0) {
+        const lastId = localStorage.getItem('ca_last_company_id');
+        const picked = list.find((c) => c.id === lastId) || list[0];
+        setActiveCompany(picked);
+        setPeriodFrom(picked.fyStart);
+        setPeriodTo(picked.fyEnd);
+        setTabs([{ id: 'tab_overview', screen: 'dashboard', title: 'Dashboard' }]);
+        setActiveTabId('tab_overview');
+      } else {
+        setActiveCompany(null);
+        setDataset(EMPTY_DATASET);
+        setTabs([{ id: 'tab_company_setup', screen: 'company_form', title: 'Create Company' }]);
+        setActiveTabId('tab_company_setup');
+      }
+    } catch (err) {
+      console.error('Failed to load Google Firebase workspace:', err);
+      setToast('Unable to load cloud books from Firebase Firestore. Check permissions or connection.');
+    }
+  }, []);
+
   useEffect(() => {
     void testConnection();
     const onOnline = () => setIsOnline(true);
@@ -482,6 +517,9 @@ function AccountingApp() {
     window.addEventListener('offline', onOffline);
 
     const unsub = onAuthStateChanged(auth, async (u) => {
+      if (isActivationInProgress()) {
+        return;
+      }
       setUser(u);
       setAuthReady(true);
       if (u) {
@@ -493,46 +531,44 @@ function AccountingApp() {
         setFreeWorkspaceMode(false);
 
         const isAdminUser = isSuperAdminEmail(u.email || '');
-        if (isAdminUser && sessionStorage.getItem('sa_admin_workspace_mode') !== '1') {
+        const adminInWorkspaceMode = (() => {
+          try {
+            return sessionStorage.getItem('sa_admin_workspace_mode') === '1';
+          } catch {
+            return false;
+          }
+        })();
+
+        if (isAdminUser && !adminInWorkspaceMode) {
+          setActiveLicense(null);
           setShowSuperAdmin(true);
+          void ensureUserProfile().catch(() => {});
+          return;
         }
 
         try {
           if (!isAdminUser) {
             const lic = await validateActiveLicenseForUid(u.uid);
+            if (!lic) {
+              setActiveLicense(null);
+              setBootAuthError('No active license found for this Login ID. Please activate a license first.');
+              await signOut(auth).catch(() => {});
+              return;
+            }
+            setBootAuthError('');
             setActiveLicense(lic);
           } else {
+            setBootAuthError('');
             setActiveLicense(null);
           }
         } catch (licErr) {
           setActiveLicense(null);
-          setToast(licErr instanceof Error ? licErr.message : 'License validation failed.');
+          setBootAuthError(licErr instanceof Error ? licErr.message : 'License validation failed.');
           await signOut(auth).catch(() => {});
           return;
         }
 
-        try {
-          await ensureUserProfile();
-          const list = await fetchUserCompanies();
-          setCompanies(list);
-          if (list.length > 0) {
-            const lastId = localStorage.getItem('ca_last_company_id');
-            const picked = list.find((c) => c.id === lastId) || list[0];
-            setActiveCompany(picked);
-            setPeriodFrom(picked.fyStart);
-            setPeriodTo(picked.fyEnd);
-            setTabs([{ id: 'tab_overview', screen: 'dashboard', title: 'Dashboard' }]);
-            setActiveTabId('tab_overview');
-          } else {
-            setActiveCompany(null);
-            setDataset(EMPTY_DATASET);
-            setTabs([{ id: 'tab_company_setup', screen: 'company_form', title: 'Create Company' }]);
-            setActiveTabId('tab_company_setup');
-          }
-        } catch (err) {
-          console.error('Failed to load Google Firebase workspace:', err);
-          setToast('Unable to load cloud books from Firebase Firestore. Check permissions or connection.');
-        }
+        await loadCloudBooksForCurrentUser();
       } else {
         try {
           localStorage.removeItem('sa_free_workspace_active');
@@ -555,7 +591,7 @@ function AccountingApp() {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
     };
-  }, []);
+  }, [loadCloudBooksForCurrentUser]);
 
   const refreshDataset = useCallback(
     async (companyId: string, companyMeta?: Company) => {
@@ -567,7 +603,7 @@ function AccountingApp() {
       setLoadingData(true);
       try {
         let ds = await loadCompanyDataset(companyId);
-        if (companyMeta && ds.groups.length === 0) {
+        if (companyMeta && (ds.groups.length === 0 || ds.voucherTypes.length === 0)) {
           await seedCompanyDefaults(companyId, {
             name: companyMeta.name,
             address: companyMeta.address,
@@ -1236,6 +1272,7 @@ function AccountingApp() {
     return (
       <SuperAdminPanel
         initialNotice={superAdminLaunch.notice || ''}
+        initialAuthMode={superAdminLaunch.authMode || 'signin'}
         onOpenWorkspace={() => {
           try {
             sessionStorage.setItem('sa_admin_workspace_mode', '1');
@@ -1244,6 +1281,7 @@ function AccountingApp() {
           }
           setShowSuperAdmin(false);
           setSuperAdminLaunch({});
+          void loadCloudBooksForCurrentUser();
         }}
         onBack={() => {
           try {
@@ -1265,6 +1303,8 @@ function AccountingApp() {
   if (!hasAuthenticatedUser && !freeWorkspaceMode) {
     return (
       <LoginScreen
+        initialError={bootAuthError}
+        onClearInitialError={() => setBootAuthError('')}
         onStartFreeWorkspace={enterFreeWorkspace}
         onLicenseLogin={(session) => {
           handleLicenseLogin(session);
@@ -1359,7 +1399,12 @@ function AccountingApp() {
     showToast(`Deleted company "${c.name}".`);
   };
 
-  const handleSaveMaster = async (subCol: string, data: Record<string, unknown>, label: string) => {
+  const handleSaveMaster = async (
+    subCol: string,
+    data: Record<string, unknown>,
+    label: string,
+    options?: { skipRefresh?: boolean }
+  ) => {
     if (!activeCompany) throw new Error('No active company');
     if (isFreeWorkspace) {
       const res = saveFreeMaster(activeCompany.id, subCol, data, {
@@ -1375,11 +1420,18 @@ function AccountingApp() {
       entityType: subCol,
       summary: `Saved ${subCol}: ${label}`,
     });
-    await refreshDataset(activeCompany.id);
+    if (!options?.skipRefresh) {
+      await refreshDataset(activeCompany.id);
+    }
     return id;
   };
 
-  const handleDeleteMaster = async (subCol: string, id: string, label: string) => {
+  const handleDeleteMaster = async (
+    subCol: string,
+    id: string,
+    label: string,
+    options?: { skipRefresh?: boolean }
+  ) => {
     if (!activeCompany) return;
     if (isFreeWorkspace) {
       const nextDs = deleteFreeMaster(activeCompany.id, subCol, id, {
@@ -1393,12 +1445,15 @@ function AccountingApp() {
       entityType: subCol,
       summary: `Deleted ${subCol}: ${label}`,
     });
-    await refreshDataset(activeCompany.id);
+    if (!options?.skipRefresh) {
+      await refreshDataset(activeCompany.id);
+    }
   };
 
   const handleSaveVoucher = async (
     payload: Omit<Voucher, 'id' | 'companyId' | 'createdBy' | 'createdAt' | 'updatedAt'> & { id?: string },
-    autoCfg?: { voucherTypeId: string; prefix: string }
+    autoCfg?: { voucherTypeId: string; prefix: string; minNextNumber?: number },
+    options?: { skipRefresh?: boolean }
   ) => {
     if (!activeCompany) throw new Error('No active company');
     const safePayload = isDateRestricted ? { ...payload, date: liveTodayDate } : payload;
@@ -1464,11 +1519,13 @@ function AccountingApp() {
     }
     const saved = await saveVoucherAtomic(activeCompany.id, safePayload, autoCfg);
     emitEditLog(saved);
-    await refreshDataset(activeCompany.id);
+    if (!options?.skipRefresh) {
+      await refreshDataset(activeCompany.id);
+    }
     return saved;
   };
 
-  const handleDeleteVoucher = async (v: Voucher) => {
+  const handleDeleteVoucher = async (v: Voucher, options?: { skipRefresh?: boolean }) => {
     if (!activeCompany) return;
     const logUserName =
       activeLicense?.customerName ||
@@ -1502,12 +1559,15 @@ function AccountingApp() {
       summary: `Deleted ${v.voucherType} #${v.voucherNo}`,
     });
     logDelete();
-    await refreshDataset(activeCompany.id);
+    if (!options?.skipRefresh) {
+      await refreshDataset(activeCompany.id);
+    }
     showToast(`Deleted ${v.voucherType} #${v.voucherNo}.`);
   };
 
   const handleSavePayroll = async (
-    rec: Omit<PayrollRecord, 'companyId' | 'createdBy' | 'createdAt' | 'updatedAt'>
+    rec: Omit<PayrollRecord, 'companyId' | 'createdBy' | 'createdAt' | 'updatedAt'>,
+    options?: { skipRefresh?: boolean }
   ) => {
     if (!activeCompany) return;
     const payrollDate = isDateRestricted ? liveTodayDate : rec.date;
@@ -1564,13 +1624,11 @@ function AccountingApp() {
         totalCreditPaise: rec.grossPaise,
         narration: `Monthly salary posted for ${rec.employeeName} (${rec.month}) · Days ${rec.daysPresent}/${rec.totalDays}${dedParts.length ? ` · Ded: ${dedParts.join(', ')}` : ''} · Net ${(rec.netPayPaise / 100).toFixed(2)}`,
       };
-      if (isFreeWorkspace) {
-        saveFreeVoucher(activeCompany.id, journalPayload);
-      } else {
-        await saveVoucherAtomic(activeCompany.id, journalPayload);
-      }
+      await handleSaveVoucher(journalPayload, undefined, { skipRefresh: true });
     }
-    await refreshDataset(activeCompany.id);
+    if (!options?.skipRefresh) {
+      await refreshDataset(activeCompany.id);
+    }
   };
 
   const activeVoucherCtx =
@@ -1804,6 +1862,23 @@ function AccountingApp() {
                 >
                   Workspace Preferences
                 </button>
+                {user && isSuperAdminEmail(user.email || '') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowUserMenu(false);
+                      try {
+                        sessionStorage.removeItem('sa_admin_workspace_mode');
+                      } catch {
+                        // ignore
+                      }
+                      setShowSuperAdmin(true);
+                    }}
+                    className="w-full px-3 py-1.5 text-left text-[13.5px] font-semibold text-[var(--sa-accent-text)] hover:bg-[var(--sa-select-bg)] cursor-pointer"
+                  >
+                    Super Admin Panel
+                  </button>
+                )}
                 <div className="my-1 border-t border-[var(--sa-border)]" />
                 {isFreeWorkspace ? (
                   <>
@@ -1995,6 +2070,39 @@ function AccountingApp() {
                     />
                   )}
 
+                  {!activeCompany &&
+                    tab.screen !== 'companies' &&
+                    tab.screen !== 'company_form' &&
+                    tab.screen !== 'settings' &&
+                    tab.screen !== 'company_config' && (
+                      <div className="h-full w-full flex items-center justify-center p-6 bg-[var(--sa-bg)]">
+                        <div className="sa-card max-w-md w-full p-6 text-center space-y-4">
+                          <h2 className="font-display text-lg font-bold text-[var(--sa-text)]">
+                            No Company Selected
+                          </h2>
+                          <p className="text-[13.5px] text-[var(--sa-muted)]">
+                            Select an existing company or create a new company workspace to continue.
+                          </p>
+                          <div className="flex items-center justify-center gap-2.5">
+                            <button
+                              type="button"
+                              onClick={() => navigate('companies')}
+                              className="sa-btn"
+                            >
+                              Open Companies
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => navigate('company_form', { companyEditId: null, forceNewTab: true })}
+                              className="sa-btn-primary"
+                            >
+                              Create Company
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
                   {tab.screen === 'company_users' && activeCompany && (
                     <CompanyUsersScreen
                       company={activeCompany}
@@ -2006,15 +2114,28 @@ function AccountingApp() {
                         }
                         await saveCompanyMember(activeCompany.id, m);
                         if (addUid && !activeCompany.memberUids.includes(m.uid) && activeCompany.memberUids.length < 25) {
-                          await updateCompanyRecord(activeCompany.id, {
-                            memberUids: [...activeCompany.memberUids, m.uid],
-                          });
+                          const nextUids = [...activeCompany.memberUids, m.uid];
+                          await updateCompanyRecord(activeCompany.id, { memberUids: nextUids });
+                          const updatedCo = { ...activeCompany, memberUids: nextUids };
+                          setActiveCompany(updatedCo);
+                          setCompanies((prev) =>
+                            prev.map((c) => (c.id === activeCompany.id ? updatedCo : c))
+                          );
                         }
                         await refreshDataset(activeCompany.id);
                       }}
                       onDeleteMember={async (uid) => {
                         if (isFreeWorkspace) return;
                         await deleteCompanyMember(activeCompany.id, uid);
+                        if (uid !== activeCompany.ownerId && activeCompany.memberUids.includes(uid)) {
+                          const nextUids = activeCompany.memberUids.filter((id) => id !== uid);
+                          await updateCompanyRecord(activeCompany.id, { memberUids: nextUids });
+                          const updatedCo = { ...activeCompany, memberUids: nextUids };
+                          setActiveCompany(updatedCo);
+                          setCompanies((prev) =>
+                            prev.map((c) => (c.id === activeCompany.id ? updatedCo : c))
+                          );
+                        }
                         await refreshDataset(activeCompany.id);
                       }}
                       onBack={() => closeTab(tab.id)}
@@ -2161,23 +2282,15 @@ function AccountingApp() {
 
                   {tab.screen === 'bank_reconciliation' && activeCompany && (
                     <BankReconciliationScreen
+                      key={activeCompany.id}
                       isActive={isTabActive}
                       company={activeCompany}
                       dataset={dataset}
                       onSaveVoucherDate={async (v, bankDate) => {
-                        if (isFreeWorkspace) {
-                          const res = saveFreeVoucher(activeCompany.id, {
-                            ...v,
-                            reconciledBankDate: bankDate,
-                          });
-                          setDataset(res.dataset);
-                          return;
-                        }
-                        await saveVoucherAtomic(activeCompany.id, {
+                        await handleSaveVoucher({
                           ...v,
                           reconciledBankDate: bankDate,
                         });
-                        await refreshDataset(activeCompany.id);
                       }}
                       onBack={() => closeTab(tab.id)}
                     />
@@ -2185,19 +2298,14 @@ function AccountingApp() {
 
                   {tab.screen === 'einvoice_eway' && activeCompany && (
                     <EInvoiceEWayScreen
+                      key={activeCompany.id}
                       isActive={isTabActive}
                       company={activeCompany}
                       dataset={dataset}
                       periodFrom={periodFrom}
                       periodTo={periodTo}
                       onSaveVoucher={async (v) => {
-                        if (isFreeWorkspace) {
-                          const res = saveFreeVoucher(activeCompany.id, v);
-                          setDataset(res.dataset);
-                          return;
-                        }
-                        await saveVoucherAtomic(activeCompany.id, v);
-                        await refreshDataset(activeCompany.id);
+                        await handleSaveVoucher(v);
                       }}
                       onOpenVoucher={(v) =>
                         navigate('voucher_entry', { voucherType: v.voucherType, voucher: v })
@@ -2209,6 +2317,7 @@ function AccountingApp() {
 
                   {tab.screen === 'report_gstr2b' && activeCompany && (
                     <Gstr2bReconciliationScreen
+                      key={activeCompany.id}
                       company={activeCompany}
                       dataset={dataset}
                       periodFrom={periodFrom}
@@ -2223,6 +2332,7 @@ function AccountingApp() {
 
                   {tab.screen === 'party_cashflow' && activeCompany && (
                     <PartyCashflowScreen
+                      key={activeCompany.id}
                       company={activeCompany}
                       dataset={dataset}
                       periodTo={periodTo}
@@ -2234,6 +2344,7 @@ function AccountingApp() {
 
                   {tab.screen === 'banking_cheques' && activeCompany && (
                     <BankingToolsScreen
+                      key={activeCompany.id}
                       company={activeCompany}
                       dataset={dataset}
                       initialTab={
@@ -2246,13 +2357,7 @@ function AccountingApp() {
                           | undefined) || 'cheque_print'
                       }
                       onSaveVoucher={async (v) => {
-                        if (isFreeWorkspace) {
-                          const res = saveFreeVoucher(activeCompany.id, v);
-                          setDataset(res.dataset);
-                          return;
-                        }
-                        await saveVoucherAtomic(activeCompany.id, v);
-                        await refreshDataset(activeCompany.id);
+                        await handleSaveVoucher(v);
                       }}
                       onSaveLedger={async (ledger) => {
                         await handleSaveMaster('ledgers', ledger as unknown as Record<string, unknown>, ledger.name);
@@ -2275,18 +2380,13 @@ function AccountingApp() {
 
                   {tab.screen === 'inventory_assets' && activeCompany && (
                     <InventoryAssetsScreen
+                      key={activeCompany.id}
                       company={activeCompany}
                       dataset={dataset}
                       periodFrom={periodFrom}
                       periodTo={periodTo}
                       onSaveVoucher={async (v) => {
-                        if (isFreeWorkspace) {
-                          const res = saveFreeVoucher(activeCompany.id, v);
-                          setDataset(res.dataset);
-                          return;
-                        }
-                        await saveVoucherAtomic(activeCompany.id, v);
-                        await refreshDataset(activeCompany.id);
+                        await handleSaveVoucher(v);
                       }}
                       onNotify={showToast}
                       onBack={() => closeTab(tab.id)}
@@ -2295,18 +2395,13 @@ function AccountingApp() {
 
                   {tab.screen === 'automation_tools' && activeCompany && (
                     <AutomationToolsScreen
+                      key={activeCompany.id}
                       company={activeCompany}
                       dataset={dataset}
                       periodFrom={periodFrom}
                       periodTo={periodTo}
                       onSaveVoucher={async (v) => {
-                        if (isFreeWorkspace) {
-                          const res = saveFreeVoucher(activeCompany.id, v);
-                          setDataset(res.dataset);
-                          return;
-                        }
-                        await saveVoucherAtomic(activeCompany.id, v);
-                        await refreshDataset(activeCompany.id);
+                        await handleSaveVoucher(v);
                       }}
                       onLogBackup={async (fileName) => {
                         await handleSaveMaster(
@@ -2327,6 +2422,7 @@ function AccountingApp() {
 
                   {tab.screen === 'payroll_entry' && activeCompany && (
                     <TallyPayrollScreen
+                      key={activeCompany.id}
                       isActive={isTabActive}
                       company={activeCompany}
                       dataset={dataset}
@@ -2342,6 +2438,7 @@ function AccountingApp() {
 
                   {tab.screen === 'import_export' && activeCompany && (
                     <ImportExportScreen
+                      key={activeCompany.id}
                       isActive={isTabActive}
                       company={activeCompany}
                       dataset={dataset}
@@ -2352,6 +2449,7 @@ function AccountingApp() {
 
                   {tab.screen === 'backup_restore' && activeCompany && (
                     <BackupRestoreScreen
+                      key={activeCompany.id}
                       isActive={isTabActive}
                       company={activeCompany}
                       dataset={dataset}
@@ -2378,6 +2476,7 @@ function AccountingApp() {
 
                   {tab.screen === 'audit_logs' && activeCompany && (
                     <AuditLogScreen
+                      key={activeCompany.id}
                       isActive={isTabActive}
                       company={activeCompany}
                       dataset={dataset}
@@ -2387,6 +2486,7 @@ function AccountingApp() {
 
                   {tab.screen === 'exception_audit' && activeCompany && (
                     <ExceptionAuditScreen
+                      key={activeCompany.id}
                       company={activeCompany}
                       dataset={dataset}
                       fromDate={periodFrom}
@@ -2401,6 +2501,7 @@ function AccountingApp() {
 
                   {tab.screen === 'advanced_inventory' && activeCompany && (
                     <AdvancedInventoryScreen
+                      key={activeCompany.id}
                       company={activeCompany}
                       dataset={dataset}
                       fromDate={periodFrom}
@@ -2415,6 +2516,7 @@ function AccountingApp() {
 
                   {tab.screen === 'power_reports' && activeCompany && (
                     <PowerReportsScreen
+                      key={activeCompany.id}
                       company={activeCompany}
                       dataset={dataset}
                       companies={companies}
@@ -2432,6 +2534,7 @@ function AccountingApp() {
 
                   {tab.screen === 'statutory_utilities' && activeCompany && (
                     <StatutoryUtilitiesScreen
+                      key={activeCompany.id}
                       company={activeCompany}
                       dataset={dataset}
                       fromDate={periodFrom}

@@ -55,11 +55,12 @@ function loadAttachments(companyId: string): VoucherAttachment[] {
   }
 }
 
-function saveAttachments(companyId: string, list: VoucherAttachment[]) {
+function saveAttachments(companyId: string, list: VoucherAttachment[]): boolean {
   try {
     localStorage.setItem(`${ATT_KEY}${companyId}`, JSON.stringify(list));
+    return true;
   } catch {
-    // ignore storage quota errors
+    return false;
   }
 }
 
@@ -247,11 +248,15 @@ export function StatutoryUtilitiesScreen({
   const empPayrollHistory = useMemo(
     () =>
       activeEmployee
-        ? dataset.payrollRecords.filter((r) => r.employeeId === activeEmployee.id)
+        ? dataset.payrollRecords
+            .filter((r) => r.employeeId === activeEmployee.id)
+            .sort((a, b) => (b.month || '').localeCompare(a.month || '') || (b.date || '').localeCompare(a.date || ''))
         : [],
     [activeEmployee, dataset.payrollRecords]
   );
-  const latestSlip = empPayrollHistory[0];
+  const latestSlip =
+    (payMonth !== 'all' ? empPayrollHistory.find((r) => r.month === payMonth) : undefined) ||
+    empPayrollHistory[0];
   const annualTotals = empPayrollHistory.reduce(
     (a, r) => ({
       gross: a.gross + r.grossPaise,
@@ -306,8 +311,11 @@ export function StatutoryUtilitiesScreen({
         uploadedAt: new Date().toISOString(),
       };
       const next = [rec, ...attachments];
+      if (!saveAttachments(company.id, next)) {
+        setAttMsg('Browser storage limit reached. Remove older attachments or attach an external link instead.');
+        return;
+      }
       setAttachments(next);
-      saveAttachments(company.id, next);
       setAttMsg(`Attached "${file.name}" to ${activeAttVoucher.voucherType} #${activeAttVoucher.voucherNo}.`);
     };
     reader.readAsDataURL(file);
@@ -330,8 +338,11 @@ export function StatutoryUtilitiesScreen({
       uploadedAt: new Date().toISOString(),
     };
     const next = [rec, ...attachments];
+    if (!saveAttachments(company.id, next)) {
+      setAttMsg('Browser storage limit reached. Remove older attachments to save new links.');
+      return;
+    }
     setAttachments(next);
-    saveAttachments(company.id, next);
     setExtUrl('');
     setExtName('');
     setAttMsg(`Linked bill URL to ${activeAttVoucher.voucherType} #${activeAttVoucher.voucherNo}.`);
@@ -339,8 +350,11 @@ export function StatutoryUtilitiesScreen({
 
   const handleRemoveAttachment = (id: string) => {
     const next = attachments.filter((a) => a.id !== id);
+    if (!saveAttachments(company.id, next)) {
+      setAttMsg('Could not update saved attachments in browser storage.');
+      return;
+    }
     setAttachments(next);
-    saveAttachments(company.id, next);
   };
 
   const tabBtn = (id: StatTab, label: string, icon: React.ReactNode) => (
@@ -768,7 +782,21 @@ export function StatutoryUtilitiesScreen({
                       </tbody>
                     </table>
                     <div className="text-[11px] text-slate-600">
-                      <strong>In Words:</strong> {numberToWordsINR(docMode === 'payslip' ? latestSlip?.netPayPaise ?? 0 : annualTotals.tds)}
+                      <strong>In Words:</strong>{' '}
+                      {numberToWordsINR(
+                        docMode === 'payslip' && activeEmployee
+                          ? latestSlip?.netPayPaise ??
+                              Math.max(
+                                0,
+                                activeEmployee.basicSalaryPaise +
+                                  (activeEmployee.daPaise || 0) +
+                                  activeEmployee.hraPaise +
+                                  activeEmployee.allowancesPaise -
+                                  activeEmployee.ptPaise -
+                                  activeEmployee.tdsPaise
+                              )
+                          : annualTotals.tds
+                      )}
                     </div>
                   </div>
                 )}

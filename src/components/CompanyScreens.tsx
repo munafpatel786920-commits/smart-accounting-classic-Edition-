@@ -28,7 +28,7 @@ function CompanyUnlockModal({
   onCancel,
 }: {
   company: Company;
-  purpose: 'open' | 'alter';
+  purpose: 'open' | 'alter' | 'delete';
   onUnlocked: () => void;
   onCancel: () => void;
 }) {
@@ -90,7 +90,11 @@ function CompanyUnlockModal({
           <div className="flex items-center gap-2 min-w-0">
             <Lock className="w-4 h-4 text-[#5eead4] shrink-0" />
             <span className="font-display text-[14px] font-bold truncate">
-              {purpose === 'alter' ? 'Unlock to Edit Company' : 'Company Security'}
+              {purpose === 'alter'
+                ? 'Unlock to Edit Company'
+                : purpose === 'delete'
+                ? 'Unlock to Delete Company'
+                : 'Company Security'}
             </span>
           </div>
           <button
@@ -202,7 +206,7 @@ export function CompanyListScreen({
   const [sortKey, setSortKey] = useState<string>('name');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [pendingDelete, setPendingDelete] = useState<Company | null>(null);
-  const [unlockTarget, setUnlockTarget] = useState<{ company: Company; purpose: 'open' | 'alter' } | null>(null);
+  const [unlockTarget, setUnlockTarget] = useState<{ company: Company; purpose: 'open' | 'alter' | 'delete' } | null>(null);
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; item: Company } | null>(null);
 
   const requestOpen = (c: Company) => {
@@ -218,6 +222,14 @@ export function CompanyListScreen({
       setUnlockTarget({ company: c, purpose: 'alter' });
     } else {
       onAlter(c);
+    }
+  };
+
+  const requestDelete = (c: Company) => {
+    if (isCompanyLocked(c)) {
+      setUnlockTarget({ company: c, purpose: 'delete' });
+    } else {
+      setPendingDelete(c);
     }
   };
 
@@ -248,7 +260,7 @@ export function CompanyListScreen({
   useEffect(() => {
     if (!isActive) return;
     const onEditActive = () => {
-      if (filtered[selIdx]) onAlter(filtered[selIdx]);
+      if (filtered[selIdx]) requestAlter(filtered[selIdx]);
     };
     window.addEventListener('sa-edit-active', onEditActive);
     return () => window.removeEventListener('sa-edit-active', onEditActive);
@@ -293,7 +305,7 @@ export function CompanyListScreen({
         const tag = (document.activeElement as HTMLElement | null)?.tagName;
         if (tag !== 'INPUT' && tag !== 'TEXTAREA') {
           e.preventDefault();
-          setPendingDelete(filtered[selIdx]);
+          requestDelete(filtered[selIdx]);
         }
       }
     };
@@ -306,7 +318,7 @@ export function CompanyListScreen({
         { id: 'open', label: 'Open Company Workspace', shortcut: 'Enter', onSelect: () => requestOpen(ctxMenu.item) },
         { id: 'edit', label: 'Edit Company Details', shortcut: 'Ctrl+E', onSelect: () => requestAlter(ctxMenu.item) },
         { id: 'new', label: 'Create New Company', shortcut: 'Ctrl+N', dividerBefore: true, onSelect: onCreate },
-        { id: 'del', label: 'Delete Company', danger: true, dividerBefore: true, onSelect: () => setPendingDelete(ctxMenu.item) },
+        { id: 'del', label: 'Delete Company', danger: true, dividerBefore: true, onSelect: () => requestDelete(ctxMenu.item) },
       ]
     : [];
 
@@ -457,7 +469,7 @@ export function CompanyListScreen({
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setPendingDelete(c);
+                                requestDelete(c);
                               }}
                               className="sa-btn text-[var(--sa-danger)]"
                               title="Delete Company"
@@ -509,6 +521,7 @@ export function CompanyListScreen({
             const { company: target, purpose } = unlockTarget;
             setUnlockTarget(null);
             if (purpose === 'alter') onAlter(target);
+            else if (purpose === 'delete') setPendingDelete(target);
             else onSelect(target);
           }}
         />
@@ -1337,6 +1350,8 @@ export function CompanyUsersScreen({
   const [canDeleteVoucher, setCanDeleteVoucher] = useState(false);
   const [canViewReports, setCanViewReports] = useState(true);
   const [msg, setMsg] = useState('');
+  const [msgIsErr, setMsgIsErr] = useState(false);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -1352,27 +1367,46 @@ export function CompanyUsersScreen({
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!uid.trim() || !email.trim()) {
+    const cleanUid = uid.trim();
+    const cleanEmail = email.trim();
+    if (!cleanUid || !cleanEmail) {
+      setMsgIsErr(true);
       setMsg('User UID and Email are required.');
       return;
     }
-    await onSaveMember(
-      {
-        uid: uid.trim(),
-        email: email.trim(),
-        displayName: (displayName || email.split('@')[0]).trim(),
-        role,
-        canCreateVoucher,
-        canAlterVoucher,
-        canDeleteVoucher,
-        canViewReports,
-      },
-      true
-    );
-    setUid('');
-    setEmail('');
-    setDisplayName('');
-    setMsg('User permissions saved.');
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanUid)) {
+      setMsgIsErr(true);
+      setMsg('User UID must contain only letters, numbers, underscores, or hyphens.');
+      return;
+    }
+    setBusy(true);
+    setMsg('');
+    setMsgIsErr(false);
+    try {
+      await onSaveMember(
+        {
+          uid: cleanUid,
+          email: cleanEmail,
+          displayName: (displayName || cleanEmail.split('@')[0]).trim(),
+          role,
+          canCreateVoucher,
+          canAlterVoucher,
+          canDeleteVoucher,
+          canViewReports,
+        },
+        true
+      );
+      setUid('');
+      setEmail('');
+      setDisplayName('');
+      setMsgIsErr(false);
+      setMsg('User permissions saved.');
+    } catch (err) {
+      setMsgIsErr(true);
+      setMsg(err instanceof Error ? err.message : 'Failed to save user permissions.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -1423,7 +1457,25 @@ export function CompanyUsersScreen({
                       {m.uid === company.ownerId ? (
                         <span className="text-[12.5px] text-[var(--sa-muted)]">Owner</span>
                       ) : (
-                        <button type="button" onClick={() => onDeleteMember(m.uid)} className="sa-btn text-[var(--sa-danger)]">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={async () => {
+                            setBusy(true);
+                            setMsg('');
+                            setMsgIsErr(false);
+                            try {
+                              await onDeleteMember(m.uid);
+                              setMsg(`Removed ${m.displayName || m.email}.`);
+                            } catch (err) {
+                              setMsgIsErr(true);
+                              setMsg(err instanceof Error ? err.message : 'Failed to remove member.');
+                            } finally {
+                              setBusy(false);
+                            }
+                          }}
+                          className="sa-btn text-[var(--sa-danger)]"
+                        >
                           Remove
                         </button>
                       )}
@@ -1440,7 +1492,11 @@ export function CompanyUsersScreen({
             Assign or Update Member Access
           </div>
           <div className="p-5 space-y-4">
-            {msg && <div className="text-[13px] font-medium text-[var(--sa-accent-text)]">{msg}</div>}
+            {msg && (
+              <div className={`text-[13px] font-medium ${msgIsErr ? 'text-[var(--sa-danger)]' : 'text-[var(--sa-accent-text)]'}`}>
+                {msg}
+              </div>
+            )}
             <div className="grid grid-cols-1 lg:grid-cols-2 lg:gap-x-8">
               <div>
                 <div className="sa-form-row">

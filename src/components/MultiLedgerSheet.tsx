@@ -20,7 +20,12 @@ export interface MultiLedgerSheetProps {
   company: Company;
   groups: AccountGroup[];
   ledgers: Ledger[];
-  onSaveMaster: (subCol: string, data: Record<string, unknown>, label: string) => Promise<string>;
+  onSaveMaster: (
+    subCol: string,
+    data: Record<string, unknown>,
+    label: string,
+    options?: { skipRefresh?: boolean }
+  ) => Promise<string>;
   onSavedSummary: (message: string) => void;
   onCancel: () => void;
 }
@@ -550,7 +555,9 @@ export function MultiLedgerSheet({
           costCenterApplicable: orig?.costCenterApplicable ?? false,
         };
 
-        await onSaveMaster('ledgers', payload, row.name.trim());
+        await onSaveMaster('ledgers', payload, row.name.trim(), {
+          skipRefresh: savedCount < actionableRows.length - 1,
+        });
         savedCount++;
         setSaveProgress({ done: savedCount, total: actionableRows.length });
       }

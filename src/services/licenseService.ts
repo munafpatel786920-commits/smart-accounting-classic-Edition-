@@ -23,6 +23,8 @@ import { makeSafeId, todayIso } from '../utils/money';
 export const SUPER_ADMIN_EMAIL = 'patelmunaf90@gmail.com';
 const FIREBASE_PROVIDERS_URL =
   'https://console.firebase.google.com/project/inspired-stratum-652jj/authentication/providers';
+const FIREBASE_USERS_URL =
+  'https://console.firebase.google.com/project/inspired-stratum-652jj/authentication/users';
 
 export type LicenseStatus = 'pending' | 'active' | 'suspended';
 
@@ -75,6 +77,10 @@ export function isEmailPasswordDisabledError(err: unknown): boolean {
 
 export function getFirebaseProvidersUrl(): string {
   return FIREBASE_PROVIDERS_URL;
+}
+
+export function getFirebaseUsersUrl(): string {
+  return FIREBASE_USERS_URL;
 }
 
 export function toFirebaseAuthEmail(userId: string): string {
@@ -155,61 +161,82 @@ function formatAuthError(err: unknown, context: 'login' | 'activate' | 'admin_lo
 }
 
 export async function validateActiveLicenseForUid(uid: string): Promise<LicensedUserProfile | null> {
-  const userPath = `users/${uid}`;
-  let userData: Record<string, unknown> | undefined;
+  const existing = pendingLicenseChecks.get(uid);
+  if (existing) return existing;
+
+  const task = (async (): Promise<LicensedUserProfile | null> => {
+    const userPath = `users/${uid}`;
+    let userData: Record<string, unknown> | undefined;
+    try {
+      const snap = await getDoc(doc(db, 'users', uid));
+      if (!snap.exists()) return null;
+      userData = snap.data() as Record<string, unknown>;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, userPath);
+    }
+
+    const activationKey = typeof userData?.activationKey === 'string' ? userData.activationKey : '';
+    if (!activationKey) return null;
+
+    const codePath = `activation_codes/${activationKey}`;
+    try {
+      const codeSnap = await getDoc(doc(db, 'activation_codes', activationKey));
+      if (!codeSnap.exists()) {
+        throw new Error('License record not found. Contact administrator.');
+      }
+      const codeData = codeSnap.data() as Record<string, unknown>;
+      const claimedByUid = typeof codeData.claimedByUid === 'string' ? codeData.claimedByUid : '';
+      const status = String(codeData.status || 'pending');
+      const expiresAt = typeof codeData.expiresAt === 'string' ? codeData.expiresAt : '';
+
+      if (claimedByUid !== uid || status === 'pending') {
+        throw new Error('License activation was reset by administrator. Please re-activate with your new key.');
+      }
+      if (status === 'suspended') {
+        throw new Error('Your license access has been suspended by administrator.');
+      }
+      if (expiresAt && expiresAt < todayIso()) {
+        throw new Error(`Your license expired on ${expiresAt}. Contact administrator to renew.`);
+      }
+
+      return {
+        id: String(codeData.licenseId || userData?.licenseId || uid),
+        userId: String(codeData.userId || userData?.userId || uid),
+        customerName: String(codeData.customerName || userData?.customerName || 'Licensed Customer'),
+        contactEmail: String(userData?.email || ''),
+        planName: String(codeData.planName || userData?.planName || 'Classic Pro'),
+        maxCompanies: Number(codeData.maxCompanies ?? userData?.maxCompanies ?? 5),
+        allowCustomDates: Boolean(codeData.allowCustomDates ?? userData?.allowCustomDates ?? true),
+        expiresAt,
+        activationKey,
+      };
+    } catch (err) {
+      if (err instanceof Error && !err.message.startsWith('{') && !err.message.includes('Missing or insufficient permissions')) {
+        throw err;
+      }
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'permission-denied' || String(err).includes('Missing or insufficient permissions')) {
+        throw new Error('License activation is no longer active for this Login ID. Contact administrator.');
+      }
+      handleFirestoreError(err, OperationType.GET, codePath);
+    }
+  })();
+
+  pendingLicenseChecks.set(uid, task);
   try {
-    const snap = await getDoc(doc(db, 'users', uid));
-    if (!snap.exists()) return null;
-    userData = snap.data() as Record<string, unknown>;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, userPath);
+    return await task;
+  } finally {
+    if (pendingLicenseChecks.get(uid) === task) {
+      pendingLicenseChecks.delete(uid);
+    }
   }
+}
 
-  const activationKey = typeof userData?.activationKey === 'string' ? userData.activationKey : '';
-  if (!activationKey) return null;
+let activationInProgress = false;
+const pendingLicenseChecks = new Map<string, Promise<LicensedUserProfile | null>>();
 
-  const codePath = `activation_codes/${activationKey}`;
-  try {
-    const codeSnap = await getDoc(doc(db, 'activation_codes', activationKey));
-    if (!codeSnap.exists()) {
-      throw new Error('License record not found. Contact administrator.');
-    }
-    const codeData = codeSnap.data() as Record<string, unknown>;
-    const claimedByUid = typeof codeData.claimedByUid === 'string' ? codeData.claimedByUid : '';
-    const status = String(codeData.status || 'pending');
-    const expiresAt = typeof codeData.expiresAt === 'string' ? codeData.expiresAt : '';
-
-    if (claimedByUid !== uid || status === 'pending') {
-      throw new Error('License activation was reset by administrator. Please re-activate with your new key.');
-    }
-    if (status === 'suspended') {
-      throw new Error('Your license access has been suspended by administrator.');
-    }
-    if (expiresAt && expiresAt < todayIso()) {
-      throw new Error(`Your license expired on ${expiresAt}. Contact administrator to renew.`);
-    }
-
-    return {
-      id: String(codeData.licenseId || userData?.licenseId || uid),
-      userId: String(codeData.userId || userData?.userId || uid),
-      customerName: String(codeData.customerName || userData?.customerName || 'Licensed Customer'),
-      contactEmail: String(userData?.email || ''),
-      planName: String(codeData.planName || userData?.planName || 'Classic Pro'),
-      maxCompanies: Number(codeData.maxCompanies ?? userData?.maxCompanies ?? 5),
-      allowCustomDates: Boolean(codeData.allowCustomDates ?? userData?.allowCustomDates ?? true),
-      expiresAt,
-      activationKey,
-    };
-  } catch (err) {
-    if (err instanceof Error && !err.message.startsWith('{') && !err.message.includes('Missing or insufficient permissions')) {
-      throw err;
-    }
-    const code = (err as { code?: string })?.code || '';
-    if (code === 'permission-denied' || String(err).includes('Missing or insufficient permissions')) {
-      throw new Error('License activation is no longer active for this Login ID. Contact administrator.');
-    }
-    handleFirestoreError(err, OperationType.GET, codePath);
-  }
+export function isActivationInProgress(): boolean {
+  return activationInProgress;
 }
 
 // --- Customer Activation & Auth ---
@@ -239,22 +266,62 @@ export async function activateLicense(payload: {
   }
 
   const loginEmail = toFirebaseAuthEmail(cleanId);
-  let cred;
-  try {
-    cred = await createUserWithEmailAndPassword(auth, loginEmail, payload.password);
-  } catch (err) {
-    throw formatAuthError(err, 'activate');
-  }
+  activationInProgress = true;
+  let cred: Awaited<ReturnType<typeof createUserWithEmailAndPassword>> | null = null;
+  let createdFreshAuthUser = false;
 
   const rollbackAuth = async () => {
     try {
-      await deleteUser(cred.user);
+      if (createdFreshAuthUser && cred?.user) {
+        await deleteUser(cred.user);
+      } else {
+        await signOut(auth).catch(() => {});
+      }
     } catch {
       await signOut(auth).catch(() => {});
     }
   };
 
   try {
+    try {
+      cred = await createUserWithEmailAndPassword(auth, loginEmail, payload.password);
+      createdFreshAuthUser = true;
+    } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/email-already-in-use') {
+        try {
+          const signedIn = await signInWithEmailAndPassword(auth, loginEmail, payload.password);
+          const existingProfile = await getDoc(doc(db, 'users', signedIn.user.uid)).catch(() => null);
+          const prevKey = existingProfile?.exists() ? String(existingProfile.data()?.activationKey || '') : '';
+          if (prevKey) {
+            let prevStillActiveForUser = false;
+            try {
+              const prevCodeSnap = await getDoc(doc(db, 'activation_codes', prevKey));
+              if (prevCodeSnap.exists()) {
+                const pd = prevCodeSnap.data() as Record<string, unknown>;
+                prevStillActiveForUser = pd.status !== 'pending' && pd.claimedByUid === signedIn.user.uid;
+              }
+            } catch {
+              // Deleted or unclaimed activation code permits re-activation with a new key
+            }
+            if (prevStillActiveForUser) {
+              await signOut(auth).catch(() => {});
+              throw new Error('This Login ID is already registered with a license. Please use License Login instead.');
+            }
+          }
+          cred = signedIn;
+          createdFreshAuthUser = false;
+        } catch (recoverErr) {
+          if (recoverErr instanceof Error && recoverErr.message.includes('already registered')) {
+            throw recoverErr;
+          }
+          throw new Error('This Login ID is already registered. Please enter its current password or choose another Login ID.');
+        }
+      } else {
+        throw formatAuthError(err, 'activate');
+      }
+    }
+
     const codeRef = doc(db, 'activation_codes', codeId);
     let snap;
     try {
@@ -297,6 +364,9 @@ export async function activateLicense(payload: {
 
     await updateProfile(cred.user, { displayName: customerName }).catch(() => {});
 
+    const userRef = doc(db, 'users', cred.user.uid);
+    const existingUserSnap = await getDoc(userRef).catch(() => null);
+
     const batch = writeBatch(db);
     batch.update(codeRef, {
       status: 'active',
@@ -306,25 +376,53 @@ export async function activateLicense(payload: {
       activatedAt: new Date().toISOString(),
       updatedAt: serverTimestamp(),
     });
-    batch.set(doc(db, 'users', cred.user.uid), {
-      uid: cred.user.uid,
-      displayName: customerName,
-      email: loginEmail.slice(0, 180),
-      userId: cleanId.slice(0, 64),
-      licenseId,
-      activationKey: codeId,
-      customerName,
-      planName,
-      maxCompanies,
-      allowCustomDates,
-      expiresAt: expiresAt.slice(0, 12),
-      licenseStatus: 'active',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-    await batch.commit();
 
-    await signOut(auth);
+    if (existingUserSnap?.exists()) {
+      batch.update(userRef, {
+        displayName: customerName,
+        email: loginEmail.slice(0, 180),
+        userId: cleanId.slice(0, 64),
+        licenseId,
+        activationKey: codeId,
+        customerName,
+        planName,
+        maxCompanies,
+        allowCustomDates,
+        expiresAt: expiresAt.slice(0, 12),
+        licenseStatus: 'active',
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      batch.set(userRef, {
+        uid: cred.user.uid,
+        displayName: customerName,
+        email: loginEmail.slice(0, 180),
+        userId: cleanId.slice(0, 64),
+        licenseId,
+        activationKey: codeId,
+        customerName,
+        planName,
+        maxCompanies,
+        allowCustomDates,
+        expiresAt: expiresAt.slice(0, 12),
+        licenseStatus: 'active',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    try {
+      await batch.commit();
+    } catch (commitErr) {
+      await rollbackAuth();
+      const errCode = (commitErr as { code?: string })?.code || '';
+      if (errCode === 'permission-denied') {
+        throw new Error('Could not complete license activation (permission denied). Check that the key is pending and try again.');
+      }
+      throw commitErr;
+    }
+
+    await signOut(auth).catch(() => {});
     return {
       activated: true,
       userId: cleanId,
@@ -332,10 +430,66 @@ export async function activateLicense(payload: {
       planName,
     };
   } catch (err) {
-    if (auth.currentUser?.uid === cred.user.uid) {
+    if (cred?.user && auth.currentUser?.uid === cred.user.uid) {
       await rollbackAuth();
     }
     throw err instanceof Error ? err : new Error('License activation failed.');
+  } finally {
+    activationInProgress = false;
+  }
+}
+
+async function ensureSuperAdminUserDoc(uid: string): Promise<void> {
+  try {
+    const userRef = doc(db, 'users', uid);
+    const snap = await getDoc(userRef);
+    if (!snap.exists()) {
+      await setDoc(userRef, {
+        uid,
+        displayName: 'Super Admin',
+        email: SUPER_ADMIN_EMAIL,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch {
+    // Non-blocking profile write
+  }
+}
+
+async function signInOrAutoSetupSuperAdmin(password: string): Promise<{ admin: { email: string } }> {
+  try {
+    const cred = await signInWithEmailAndPassword(auth, SUPER_ADMIN_EMAIL, password);
+    void ensureSuperAdminUserDoc(cred.user.uid);
+    return { admin: { email: SUPER_ADMIN_EMAIL } };
+  } catch (err) {
+    const code = (err as { code?: string })?.code || '';
+    const maybeNotCreatedYet =
+      code === 'auth/invalid-credential' ||
+      code === 'auth/wrong-password' ||
+      code === 'auth/user-not-found';
+
+    if (maybeNotCreatedYet) {
+      if (password.length < 6) {
+        throw new Error('Super Admin password must be at least 6 characters.');
+      }
+      try {
+        const created = await createUserWithEmailAndPassword(auth, SUPER_ADMIN_EMAIL, password);
+        await updateProfile(created.user, { displayName: 'Super Admin' }).catch(() => {});
+        await ensureSuperAdminUserDoc(created.user.uid);
+        return { admin: { email: SUPER_ADMIN_EMAIL } };
+      } catch (createErr) {
+        const createCode = (createErr as { code?: string })?.code || '';
+        if (createCode === 'auth/email-already-in-use') {
+          throw new Error(
+            `${SUPER_ADMIN_EMAIL} is already registered in Firebase (wrong password, or created earlier via Google Sign-In without a password). Click "Forgot Password? Reset via Email" below to set your password via email link.`
+          );
+        }
+        throw formatAuthError(createErr, 'admin_login');
+      }
+    }
+
+    throw formatAuthError(err, 'admin_login');
   }
 }
 
@@ -349,12 +503,8 @@ export async function loginWithLicense(payload: {
   }
 
   if (isSuperAdminEmail(cleanId)) {
-    try {
-      await signInWithEmailAndPassword(auth, SUPER_ADMIN_EMAIL, payload.password);
-      return { role: 'super_admin', admin: { email: SUPER_ADMIN_EMAIL } };
-    } catch (err) {
-      throw formatAuthError(err, 'admin_login');
-    }
+    const adminRes = await signInOrAutoSetupSuperAdmin(payload.password);
+    return { role: 'super_admin', admin: adminRes.admin };
   }
 
   const loginEmail = toFirebaseAuthEmail(cleanId);
@@ -387,12 +537,7 @@ export async function loginSuperAdmin(payload: {
   if (!isSuperAdminEmail(cleanEmail)) {
     throw new Error(`Only the authorized Super Admin (${SUPER_ADMIN_EMAIL}) can sign in here.`);
   }
-  try {
-    await signInWithEmailAndPassword(auth, SUPER_ADMIN_EMAIL, payload.password);
-    return { admin: { email: SUPER_ADMIN_EMAIL } };
-  } catch (err) {
-    throw formatAuthError(err, 'admin_login');
-  }
+  return signInOrAutoSetupSuperAdmin(payload.password);
 }
 
 export async function claimSuperAdmin(payload: {

@@ -308,7 +308,34 @@ service cloud.firestore {
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt']);
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt'])
+          || (
+            (
+              !('activationKey' in existing())
+              || !(existing().activationKey is string)
+              || !isValidId(existing().activationKey)
+              || !exists(/databases/$(database)/documents/activation_codes/$(existing().activationKey))
+              || get(/databases/$(database)/documents/activation_codes/$(existing().activationKey)).data.status == 'pending'
+              || get(/databases/$(database)/documents/activation_codes/$(existing().activationKey)).data.claimedByUid != request.auth.uid
+            )
+            && 'activationKey' in incoming()
+            && isValidId(incoming().activationKey)
+            && getAfter(/databases/$(database)/documents/activation_codes/$(incoming().activationKey)).data.claimedByUid == request.auth.uid
+            && getAfter(/databases/$(database)/documents/activation_codes/$(incoming().activationKey)).data.status == 'active'
+            && incoming().licenseId == getAfter(/databases/$(database)/documents/activation_codes/$(incoming().activationKey)).data.licenseId
+            && incoming().maxCompanies == getAfter(/databases/$(database)/documents/activation_codes/$(incoming().activationKey)).data.maxCompanies
+            && incoming().planName == getAfter(/databases/$(database)/documents/activation_codes/$(incoming().activationKey)).data.planName
+            && incoming().allowCustomDates == getAfter(/databases/$(database)/documents/activation_codes/$(incoming().activationKey)).data.allowCustomDates
+            && incoming().expiresAt == getAfter(/databases/$(database)/documents/activation_codes/$(incoming().activationKey)).data.expiresAt
+            && incoming().licenseStatus == 'active'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'email', 'userId', 'licenseId', 'activationKey',
+              'customerName', 'planName', 'maxCompanies', 'allowCustomDates',
+              'expiresAt', 'licenseStatus', 'updatedAt'
+            ])
+          )
+        );
       allow delete: if false;
     }
 
@@ -380,25 +407,31 @@ service cloud.firestore {
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && isCompanyAdmin(companyId)
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'memberUids', 'name', 'mailingName', 'address', 'city', 'state', 'country',
-          'pinCode', 'phone', 'email', 'gstin', 'pan', 'fyStart', 'fyEnd', 'booksBegin',
-          'currencySymbol', 'decimalPlaces', 'dateFormat', 'voucherNumbering',
-          'gstEnabled', 'inventoryEnabled', 'payrollEnabled', 'tdsEnabled',
-          'vatEnabled', 'exciseEnabled', 'serviceTaxEnabled',
-          'billWiseEnabled', 'costCenterEnabled',
-          'maintainAccounts', 'interestCalcEnabled', 'integrateAccountsInventory',
-          'priceLevelsEnabled', 'batchesEnabled', 'batchExpiryEnabled',
-          'jobOrderEnabled', 'costTrackingEnabled', 'jobCostingEnabled',
-          'discountColumnEnabled', 'actualBilledQtyEnabled', 'tcsEnabled',
-          'browserReportsEnabled', 'remoteSyncEnabled', 'payrollStatutoryEnabled',
-          'paymentRequestEnabled', 'multipleAddressEnabled', 'markModifiedVouchers',
-          'theme', 'logoText', 'logoDataUrl',
-          'securityEnabled', 'securityId', 'securityPasswordHash', 'securitySalt',
-          'gstRates', 'voucherPrefixes', 'seeded', 'updatedAt'
-        ]);
-      allow delete: if isSignedIn() && isValidId(companyId) && isCompanyOwner(companyId);
+        && (existing().ownerId == request.auth.uid || (memberExists(companyId) && memberData(companyId).role == 'admin'))
+        && (
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['seeded', 'updatedAt'])
+            && incoming().seeded == true
+          )
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'memberUids', 'name', 'mailingName', 'address', 'city', 'state', 'country',
+            'pinCode', 'phone', 'email', 'gstin', 'pan', 'fyStart', 'fyEnd', 'booksBegin',
+            'currencySymbol', 'decimalPlaces', 'dateFormat', 'voucherNumbering',
+            'gstEnabled', 'inventoryEnabled', 'payrollEnabled', 'tdsEnabled',
+            'vatEnabled', 'exciseEnabled', 'serviceTaxEnabled',
+            'billWiseEnabled', 'costCenterEnabled',
+            'maintainAccounts', 'interestCalcEnabled', 'integrateAccountsInventory',
+            'priceLevelsEnabled', 'batchesEnabled', 'batchExpiryEnabled',
+            'jobOrderEnabled', 'costTrackingEnabled', 'jobCostingEnabled',
+            'discountColumnEnabled', 'actualBilledQtyEnabled', 'tcsEnabled',
+            'browserReportsEnabled', 'remoteSyncEnabled', 'payrollStatutoryEnabled',
+            'paymentRequestEnabled', 'multipleAddressEnabled', 'markModifiedVouchers',
+            'theme', 'logoText', 'logoDataUrl',
+            'securityEnabled', 'securityId', 'securityPasswordHash', 'securitySalt',
+            'gstRates', 'voucherPrefixes', 'seeded', 'updatedAt'
+          ])
+        );
+      allow delete: if isSignedIn() && isValidId(companyId) && existing().ownerId == request.auth.uid;
 
       // Company RBAC members
       match /members/{memberId} {
@@ -444,7 +477,16 @@ service cloud.firestore {
           && incoming().createdBy == existing().createdBy
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && canAlterAccounting(companyId);
+          && (
+            canAlterAccounting(companyId)
+            || (
+              subCol == 'voucherTypes'
+              && canCreateAccounting(companyId)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['nextNumber', 'updatedAt'])
+              && incoming().nextNumber is int
+              && incoming().nextNumber >= existing().nextNumber
+            )
+          );
         allow delete: if isSignedIn() && isValidId(companyId) && isValidId(recordId)
           && isAllowedSubcollection(subCol)
           && subCol != 'auditLogs'

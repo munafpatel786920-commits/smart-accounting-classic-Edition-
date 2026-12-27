@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Download, Printer, X } from 'lucide-react';
 import type { Company } from '../types/accounting';
 import { downloadPrintableHtml, printElementHtml } from '../utils/exportUtils';
-import { formatDateDisplay } from '../utils/money';
+import { dateToIsoLocal, formatDateDisplay } from '../utils/money';
 import { matchesCharKey } from '../utils/keyboard';
 
 interface ReportPrintPreviewModalProps {
@@ -147,7 +147,7 @@ export function ReportPrintPreviewModal({
 
   const printedAtLabel = useMemo(() => {
     const now = new Date();
-    return `${formatDateDisplay(now.toISOString().slice(0, 10), company?.dateFormat)} ${now.toLocaleTimeString([], {
+    return `${formatDateDisplay(dateToIsoLocal(now), company?.dateFormat)} ${now.toLocaleTimeString([], {
       hour: '2-digit',
       minute: '2-digit',
     })}`;

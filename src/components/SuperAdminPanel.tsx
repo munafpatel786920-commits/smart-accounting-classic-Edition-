@@ -31,6 +31,7 @@ import {
   createCustomerLicense,
   deleteCustomerLicense,
   getFirebaseProvidersUrl,
+  getFirebaseUsersUrl,
   isEmailPasswordDisabledError,
   isSuperAdminEmail,
   listCustomerLicenses,
@@ -46,6 +47,7 @@ interface SuperAdminPanelProps {
   onBack: () => void;
   onOpenWorkspace?: () => void;
   initialNotice?: string;
+  initialAuthMode?: 'signin' | 'setup';
 }
 
 function addDaysIso(days: number): string {
@@ -98,8 +100,9 @@ export function SuperAdminPanel({
   onBack,
   onOpenWorkspace,
   initialNotice = '',
+  initialAuthMode = 'signin',
 }: SuperAdminPanelProps) {
-  const [authMode, setAuthMode] = useState<'signin' | 'setup'>('signin');
+  const [authMode, setAuthMode] = useState<'signin' | 'setup'>(initialAuthMode);
   const [isAdminSignedIn, setIsAdminSignedIn] = useState<boolean>(() =>
     Boolean(auth.currentUser && isSuperAdminEmail(auth.currentUser.email || ''))
   );
@@ -531,6 +534,26 @@ export function SuperAdminPanel({
                     className="rounded-[2px] border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 px-3 py-2 text-[13px] font-medium space-y-1.5"
                   >
                     <div>{authError}</div>
+                    {!showAuthProviderHelp && (
+                      <div className="flex flex-wrap items-center gap-3 text-[12px] pt-0.5">
+                        <button
+                          type="button"
+                          disabled={authBusy}
+                          onClick={() => void handleForgotPassword()}
+                          className="font-bold underline text-[#152c4e] dark:text-[#5eead4] cursor-pointer"
+                        >
+                          Forgot Password? Reset via Email →
+                        </button>
+                        <a
+                          href={getFirebaseUsersUrl()}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-semibold underline text-[var(--sa-text-secondary)]"
+                        >
+                          Firebase Auth Users
+                        </a>
+                      </div>
+                    )}
                     {showAuthProviderHelp && (
                       <div className="text-[12px]">
                         <a

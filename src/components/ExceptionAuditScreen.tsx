@@ -173,7 +173,7 @@ export function ExceptionAuditScreen({
       }
     }
     return issues;
-  }, [dataset, asOf]);
+  }, [dataset, fromDate, company.fyStart, asOf]);
 
   // 2. Edit Log (Before vs After Diff)
   const editLogs = useMemo(() => loadVoucherEditLogs(company.id), [company.id, dataset.vouchers.length, dataset.auditLogs.length]);

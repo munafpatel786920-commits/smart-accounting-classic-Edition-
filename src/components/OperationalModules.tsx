@@ -149,13 +149,18 @@ export function BankReconciliationScreen({
   }, [activeBank?.name, isActive, rows]);
 
   const handleImportStatement = async (file: File) => {
-    const parsed = await parseSpreadsheetFile(file);
-    const matchedRows = matchBankStatementRows(parsed as Record<string, unknown>[], rows);
-    setStmtPreview(matchedRows);
-    const autoCount = matchedRows.filter((m) => m.selected).length;
-    setStmtMsg(
-      `Parsed ${matchedRows.length} bank statement row(s) — ${autoCount} ready to auto-match. Review below and click Apply Matches.`
-    );
+    try {
+      const parsed = await parseSpreadsheetFile(file);
+      const matchedRows = matchBankStatementRows(parsed as Record<string, unknown>[], rows);
+      setStmtPreview(matchedRows);
+      const autoCount = matchedRows.filter((m) => m.selected).length;
+      setStmtMsg(
+        `Parsed ${matchedRows.length} bank statement row(s) — ${autoCount} ready to auto-match. Review below and click Apply Matches.`
+      );
+    } catch (err) {
+      setStmtPreview(null);
+      setStmtMsg(err instanceof Error ? `Failed to parse bank statement: ${err.message}` : 'Failed to parse bank statement file.');
+    }
   };
 
   const handleLoadSampleStatement = () => {
@@ -198,6 +203,8 @@ export function BankReconciliationScreen({
       }
       setStmtMsg(`Successfully reconciled ${applied} transaction(s) from bank statement.`);
       setStmtPreview(null);
+    } catch (err) {
+      setStmtMsg(err instanceof Error ? `Failed to apply matches: ${err.message}` : 'Failed to apply bank matches.');
     } finally {
       setApplyingMatches(false);
     }
@@ -428,7 +435,12 @@ export function BankReconciliationScreen({
                           type="date"
                           className="sa-input font-mono"
                           value={r.voucher.reconciledBankDate || ''}
-                          onChange={(e) => void onSaveVoucherDate(r.voucher, e.target.value)}
+                          onChange={(e) => {
+                            const nextDate = e.target.value;
+                            void onSaveVoucherDate(r.voucher, nextDate).catch((err) => {
+                              setStmtMsg(err instanceof Error ? `Failed to update bank date: ${err.message}` : 'Failed to update bank clearing date.');
+                            });
+                          }}
                         />
                       </td>
                     </tr>
@@ -522,12 +534,20 @@ export function PayrollEntryScreen({
 
   const handleSave = useCallback(async () => {
     if (!emp || !calc) return;
+    const prefix = `PRL-${month.replace('-', '')}-`;
+    const usedNos = new Set(dataset.payrollRecords.map((r) => r.voucherNo));
+    let seq = dataset.payrollRecords.length + 1;
+    let voucherNo = `${prefix}${String(seq).padStart(3, '0')}`;
+    while (usedNos.has(voucherNo)) {
+      seq += 1;
+      voucherNo = `${prefix}${String(seq).padStart(3, '0')}`;
+    }
     const rec: Omit<PayrollRecord, 'companyId' | 'createdBy' | 'createdAt' | 'updatedAt'> = {
       id: makeSafeId('prl'),
       employeeId: emp.id,
       employeeName: emp.name,
       month,
-      voucherNo: `PRL-${month.replace('-', '')}-${String(dataset.payrollRecords.length + 1).padStart(3, '0')}`,
+      voucherNo,
       date: todayIso(),
       daysPresent: calc.dp,
       totalDays: calc.td,
@@ -544,10 +564,14 @@ export function PayrollEntryScreen({
       otherDeductionPaise: calc.other,
       netPayPaise: calc.net,
     };
-    await onSavePayroll(rec);
-    setNotice(`Posted Payroll Voucher ${rec.voucherNo} for ${emp.name}.`);
-    setSlip({ ...rec, companyId: company.id, createdBy: '' });
-  }, [calc, company.id, dataset.payrollRecords.length, emp, month, onSavePayroll, overtimeHours]);
+    try {
+      await onSavePayroll(rec);
+      setNotice(`Posted Payroll Voucher ${rec.voucherNo} for ${emp.name}.`);
+      setSlip({ ...rec, companyId: company.id, createdBy: '' });
+    } catch (err) {
+      setNotice(err instanceof Error ? `Failed to post payroll: ${err.message}` : 'Failed to post payroll voucher.');
+    }
+  }, [calc, company.id, dataset.payrollRecords, emp, month, onSavePayroll, overtimeHours]);
 
   useEffect(() => {
     if (!isActive) return;
@@ -953,12 +977,18 @@ export function ImportExportScreen({
   isActive?: boolean;
   company: Company;
   dataset: CompanyDataset;
-  onSaveMaster: (subCol: string, data: Record<string, unknown>, label: string) => Promise<string>;
+  onSaveMaster: (
+    subCol: string,
+    data: Record<string, unknown>,
+    label: string,
+    options?: { skipRefresh?: boolean }
+  ) => Promise<string>;
   onBack: () => void;
 }) {
   const [target, setTarget] = useState<'ledgers' | 'stockItems'>('ledgers');
   const [previewRows, setPreviewRows] = useState<Record<string, unknown>[]>([]);
   const [status, setStatus] = useState('');
+  const [importing, setImporting] = useState(false);
 
   useEffect(() => {
     if (!isActive) return;
@@ -974,70 +1004,86 @@ export function ImportExportScreen({
   }, [isActive, onBack]);
 
   const handleFile = async (file: File) => {
-    const rows = await parseSpreadsheetFile(file);
-    setPreviewRows(rows.slice(0, 100));
-    setStatus(`Loaded ${rows.length} row(s) for preview. Review before confirming import.`);
+    try {
+      const rows = await parseSpreadsheetFile(file);
+      setPreviewRows(rows.slice(0, 100));
+      setStatus(`Loaded ${rows.length} row(s) for preview. Review before confirming import.`);
+    } catch (err) {
+      setPreviewRows([]);
+      setStatus(err instanceof Error ? `Failed to read file: ${err.message}` : 'Failed to parse spreadsheet file.');
+    }
   };
 
   const commitImport = async () => {
-    let imported = 0;
-    let skipped = 0;
-    for (const r of previewRows) {
-      const name = String(r.Name || r.name || '').trim();
-      if (!name) {
-        skipped++;
-        continue;
-      }
-      if (target === 'ledgers') {
-        const dup = dataset.ledgers.some((l) => l.name.toLowerCase() === name.toLowerCase());
-        if (dup) {
+    if (importing) return;
+    setImporting(true);
+    try {
+      let skipped = 0;
+      const seenNames = new Set<string>(
+        target === 'ledgers'
+          ? dataset.ledgers.map((l) => l.name.toLowerCase())
+          : dataset.stockItems.map((i) => i.name.toLowerCase())
+      );
+      const validRows: { name: string; row: Record<string, unknown> }[] = [];
+      for (const r of previewRows) {
+        const name = String(r.Name || r.name || '').trim();
+        if (!name || seenNames.has(name.toLowerCase())) {
           skipped++;
           continue;
         }
-        const grpName = String(r.Group || r.Under || 'Sundry Debtors');
-        const grp = dataset.groups.find((g) => g.name.toLowerCase() === grpName.toLowerCase()) || dataset.groups[0];
-        await onSaveMaster(
-          'ledgers',
-          {
-            id: makeSafeId('ldg'),
+        seenNames.add(name.toLowerCase());
+        validRows.push({ name, row: r });
+      }
+      let imported = 0;
+      for (let idx = 0; idx < validRows.length; idx++) {
+        const { name, row: r } = validRows[idx];
+        const isLast = idx === validRows.length - 1;
+        if (target === 'ledgers') {
+          const grpName = String(r.Group || r.Under || 'Sundry Debtors');
+          const grp = dataset.groups.find((g) => g.name.toLowerCase() === grpName.toLowerCase()) || dataset.groups[0];
+          await onSaveMaster(
+            'ledgers',
+            {
+              id: makeSafeId('ldg'),
+              name,
+              underGroupId: grp.id,
+              underGroupName: grp.name,
+              openingBalancePaise: toMinor(String(r.OpeningBalance || 0)),
+              openingBalanceType: String(r.DrCr || 'Dr').toUpperCase() === 'CR' ? 'Cr' : 'Dr',
+              gstin: String(r.GSTIN || '').toUpperCase(),
+              state: String(r.State || company.state || 'Maharashtra'),
+            },
             name,
-            underGroupId: grp.id,
-            underGroupName: grp.name,
-            openingBalancePaise: toMinor(String(r.OpeningBalance || 0)),
-            openingBalanceType: String(r.DrCr || 'Dr').toUpperCase() === 'CR' ? 'Cr' : 'Dr',
-            gstin: String(r.GSTIN || '').toUpperCase(),
-            state: String(r.State || company.state || 'Maharashtra'),
-          },
-          name
-        );
-        imported++;
-      } else {
-        const dup = dataset.stockItems.some((i) => i.name.toLowerCase() === name.toLowerCase());
-        if (dup) {
-          skipped++;
-          continue;
+            { skipRefresh: !isLast }
+          );
+        } else {
+          await onSaveMaster(
+            'stockItems',
+            {
+              id: makeSafeId('itm'),
+              name,
+              hsnCode: String(r.HSN || ''),
+              unitSymbol: String(r.Unit || 'Nos'),
+              gstRate: Number(r.GSTRate || 18),
+              purchaseRatePaise: toMinor(String(r.PurchaseRate || 0)),
+              salesRatePaise: toMinor(String(r.SalesRate || 0)),
+              openingQty: Number(r.OpeningQty || 0),
+              openingRatePaise: toMinor(String(r.PurchaseRate || 0)),
+              openingValuePaise: Math.round(Number(r.OpeningQty || 0) * toMinor(String(r.PurchaseRate || 0))),
+            },
+            name,
+            { skipRefresh: !isLast }
+          );
         }
-        await onSaveMaster(
-          'stockItems',
-          {
-            id: makeSafeId('itm'),
-            name,
-            hsnCode: String(r.HSN || ''),
-            unitSymbol: String(r.Unit || 'Nos'),
-            gstRate: Number(r.GSTRate || 18),
-            purchaseRatePaise: toMinor(String(r.PurchaseRate || 0)),
-            salesRatePaise: toMinor(String(r.SalesRate || 0)),
-            openingQty: Number(r.OpeningQty || 0),
-            openingRatePaise: toMinor(String(r.PurchaseRate || 0)),
-            openingValuePaise: Math.round(Number(r.OpeningQty || 0) * toMinor(String(r.PurchaseRate || 0))),
-          },
-          name
-        );
         imported++;
       }
+      setStatus(`Import complete: ${imported} imported, ${skipped} skipped (empty or duplicate).`);
+      setPreviewRows([]);
+    } catch (err) {
+      setStatus(err instanceof Error ? `Import stopped: ${err.message}` : 'Import failed.');
+    } finally {
+      setImporting(false);
     }
-    setStatus(`Import complete: ${imported} imported, ${skipped} skipped (empty or duplicate).`);
-    setPreviewRows([]);
   };
 
   return (
@@ -1150,8 +1196,13 @@ export function ImportExportScreen({
                 />
               </label>
               {previewRows.length > 0 && (
-                <button type="button" onClick={() => void commitImport()} className="sa-btn-primary">
-                  Confirm &amp; Import ({previewRows.length} rows)
+                <button
+                  type="button"
+                  disabled={importing}
+                  onClick={() => void commitImport()}
+                  className="sa-btn-primary"
+                >
+                  {importing ? 'Importing...' : `Confirm & Import (${previewRows.length} rows)`}
                 </button>
               )}
             </div>
@@ -1222,10 +1273,14 @@ export function BackupRestoreScreen({
   }, [isActive, onBack, pendingPayload]);
 
   const downloadBackup = async () => {
-    const fileName = `${company.name.replace(/[^a-zA-Z0-9]/g, '_')}_Backup_${todayIso()}.json`;
-    exportJsonFile({ version: '1.0', exportedAt: new Date().toISOString(), company: company.name, data: dataset }, fileName);
-    await onLogBackup(fileName);
-    setMsg(`Backup downloaded: ${fileName}`);
+    try {
+      const fileName = `${company.name.replace(/[^a-zA-Z0-9]/g, '_')}_Backup_${todayIso()}.json`;
+      exportJsonFile({ version: '1.0', exportedAt: new Date().toISOString(), company: company.name, data: dataset }, fileName);
+      await onLogBackup(fileName);
+      setMsg(`Backup downloaded: ${fileName}`);
+    } catch (err) {
+      setMsg(err instanceof Error ? `Backup downloaded, but logging failed: ${err.message}` : 'Backup downloaded, but history log could not be saved.');
+    }
   };
 
   const handleRestoreFile = async (file: File) => {
@@ -1344,8 +1399,12 @@ export function BackupRestoreScreen({
           onConfirm={async () => {
             const payload = pendingPayload;
             setPendingPayload(null);
-            const res = await onRestoreBackup(payload);
-            setMsg(`Successfully restored ${res.restoredCount} records.`);
+            try {
+              const res = await onRestoreBackup(payload);
+              setMsg(`Successfully restored ${res.restoredCount} records.`);
+            } catch (err) {
+              setMsg(err instanceof Error ? `Restore failed: ${err.message}` : 'Failed to restore backup.');
+            }
           }}
           onCancel={() => setPendingPayload(null)}
         />

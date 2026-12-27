@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -15,7 +15,7 @@ import type { Company, CompanyDataset } from '../types/accounting';
 import { computeLedgerBalances } from '../utils/accountingEngine';
 import { isGroupDescendant } from '../utils/constants';
 import { exportRowsToExcel } from '../utils/exportUtils';
-import { formatDateDisplay, formatMoney } from '../utils/money';
+import { formatDateDisplay, formatMoney, todayIso } from '../utils/money';
 import {
   buildMailtoUrl,
   buildWhatsAppUrl,
@@ -45,7 +45,7 @@ export function PartyCashflowScreen({
 }: PartyCashflowScreenProps) {
   const [tab, setTab] = useState<'reminders' | 'interest' | 'credit_limits'>('reminders');
   const [side, setSide] = useState<'receivables' | 'payables'>('receivables');
-  const [asOfDate, setAsOfDate] = useState(periodTo || new Date().toISOString().slice(0, 10));
+  const [asOfDate, setAsOfDate] = useState(periodTo || todayIso());
   const [search, setSearch] = useState('');
   const [filterMode, setFilterMode] = useState<'all' | 'overdue' | 'no_mobile'>('all');
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
@@ -385,8 +385,8 @@ export function PartyCashflowScreen({
                 filteredReminders.map((p) => {
                   const isOpen = expandedIds.has(p.ledgerId);
                   return (
-                    <>
-                      <tr key={p.ledgerId} className="hover:bg-[var(--sa-surface-hover)]">
+                    <Fragment key={p.ledgerId}>
+                      <tr className="hover:bg-[var(--sa-surface-hover)]">
                         <td className="px-3 py-2">
                           <div className="flex items-start gap-1.5">
                             <button
@@ -522,7 +522,7 @@ export function PartyCashflowScreen({
                           </td>
                         </tr>
                       )}
-                    </>
+                    </Fragment>
                   );
                 })
               )}

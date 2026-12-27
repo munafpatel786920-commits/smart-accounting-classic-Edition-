@@ -36,7 +36,15 @@ import {
   type ChequeTemplate,
   type PdcRow,
 } from '../utils/chequeLayouts';
-import { formatDateDisplay, formatMoney, makeSafeId, numberToWordsINR, toMinor } from '../utils/money';
+import {
+  addDaysIsoLocal,
+  formatDateDisplay,
+  formatMoney,
+  makeSafeId,
+  numberToWordsINR,
+  todayIso as getTodayIso,
+  toMinor,
+} from '../utils/money';
 
 type BankingTabId = 'cheque_print' | 'cheque_register' | 'pdc_register' | 'deposit_slip' | 'payment_advice';
 
@@ -63,7 +71,7 @@ export function BankingToolsScreen({
   onNotify,
   onBack,
 }: BankingToolsScreenProps) {
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = getTodayIso();
   const [tab, setTab] = useState<BankingTabId>(initialTab);
   const depositSlipRef = useRef<HTMLDivElement>(null);
   const adviceRef = useRef<HTMLDivElement>(null);
@@ -119,11 +127,7 @@ export function BankingToolsScreen({
   const [newPdcPartyId, setNewPdcPartyId] = useState('');
   const [newPdcBankId, setNewPdcBankId] = useState(bankLedgers[0]?.id || '');
   const [newPdcChequeNo, setNewPdcChequeNo] = useState('');
-  const [newPdcDate, setNewPdcDate] = useState(() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 15);
-    return d.toISOString().slice(0, 10);
-  });
+  const [newPdcDate, setNewPdcDate] = useState(() => addDaysIsoLocal(getTodayIso(), 15));
   const [newPdcAmount, setNewPdcAmount] = useState('');
   const [newPdcNote, setNewPdcNote] = useState('');
 
@@ -310,7 +314,13 @@ export function BankingToolsScreen({
     }
     setSavingPdc(true);
     try {
-      const vNo = `PDC-${newPdcChequeNo.trim().slice(-6)}`;
+      const baseNo = `PDC-${newPdcChequeNo.trim().slice(-6)}`;
+      const existingNos = new Set(dataset.vouchers.map((v) => v.voucherNo));
+      let vNo = baseNo;
+      let suffix = 2;
+      while (existingNos.has(vNo)) {
+        vNo = `${baseNo}-${suffix++}`;
+      }
       const voucher: Voucher = {
         id: `vch_pdc_${Date.now()}`,
         companyId: company.id,

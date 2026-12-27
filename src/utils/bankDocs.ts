@@ -1,5 +1,5 @@
 import type { Company, Ledger, Voucher } from '../types/accounting';
-import { formatDateDisplay, formatMoney, numberToWordsINR, toMinor } from './money';
+import { dateToIsoLocal, formatDateDisplay, formatMoney, numberToWordsINR, todayIso, toMinor } from './money';
 
 export interface ParsedBankStmtRow {
   idx: number;
@@ -25,7 +25,7 @@ export interface BookBankRow {
 
 function normalizeDateIso(raw: unknown): string {
   const s = String(raw ?? '').trim();
-  if (!s) return new Date().toISOString().slice(0, 10);
+  if (!s) return todayIso();
   // Already YYYY-MM-DD
   if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
   // DD/MM/YYYY or DD-MM-YYYY or DD/MM/YY
@@ -37,13 +37,14 @@ function normalizeDateIso(raw: unknown): string {
     if (yyyy.length === 2) yyyy = `20${yyyy}`;
     return `${yyyy}-${mm}-${dd}`;
   }
-  // Excel numeric serial date
+  // Excel numeric serial date (epoch Dec 30 1899 in local calendar)
   const num = Number(s);
   if (Number.isFinite(num) && num > 25000 && num < 80000) {
-    const d = new Date(Math.round((num - 25569) * 86400 * 1000));
-    if (!Number.isNaN(d.getTime())) return d.toISOString().slice(0, 10);
+    const d = new Date(1899, 11, 30);
+    d.setDate(d.getDate() + Math.round(num));
+    if (!Number.isNaN(d.getTime())) return dateToIsoLocal(d);
   }
-  return new Date().toISOString().slice(0, 10);
+  return todayIso();
 }
 
 function pickField(row: Record<string, unknown>, candidates: string[]): unknown {

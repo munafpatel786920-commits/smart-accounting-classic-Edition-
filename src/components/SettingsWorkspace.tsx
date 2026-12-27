@@ -46,6 +46,7 @@ export function SettingsWorkspace({
   const [decimalPlaces, setDecimalPlaces] = useState(company?.decimalPlaces ?? 2);
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [saveError, setSaveError] = useState('');
   const [capturingId, setCapturingId] = useState<ShortcutId | null>(null);
 
   useEffect(() => {
@@ -91,15 +92,21 @@ export function SettingsWorkspace({
   const handleSavePrefs = async () => {
     if (!company) return;
     setSaving(true);
-    await onSaveCompanyConfig({
-      dateFormat,
-      voucherNumbering,
-      currencySymbol,
-      decimalPlaces,
-    });
-    setSaving(false);
-    setSavedNotice(true);
-    window.setTimeout(() => setSavedNotice(false), 2200);
+    setSaveError('');
+    try {
+      await onSaveCompanyConfig({
+        dateFormat,
+        voucherNumbering,
+        currencySymbol,
+        decimalPlaces,
+      });
+      setSavedNotice(true);
+      window.setTimeout(() => setSavedNotice(false), 2200);
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Failed to save workspace preferences.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -203,6 +210,11 @@ export function SettingsWorkspace({
                 )}
               </button>
             </div>
+            {saveError && (
+              <div className="mx-4 mt-3 rounded-[2px] border border-[var(--sa-danger)] bg-red-50 dark:bg-red-950/40 px-3 py-1.5 text-[13px] font-medium text-red-700 dark:text-red-300">
+                {saveError}
+              </div>
+            )}
 
             <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-[14px]">
               <label className="block font-medium text-[var(--sa-text-secondary)]">

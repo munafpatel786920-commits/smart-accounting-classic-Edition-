@@ -96,12 +96,35 @@ export function formatDateDisplay(iso: string, fmt = 'DD-MM-YYYY'): string {
   return `${d}-${m}-${y}`;
 }
 
-export function todayIso(): string {
-  const d = new Date();
+export function dateToIsoLocal(d: Date): string {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
+}
+
+export function todayIso(): string {
+  return dateToIsoLocal(new Date());
+}
+
+export function addDaysIsoLocal(isoDate: string, days: number): string {
+  const base = (isoDate || '').slice(0, 10);
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(base) ? new Date(`${base}T00:00:00`) : new Date();
+  if (Number.isNaN(d.getTime())) return todayIso();
+  d.setDate(d.getDate() + days);
+  return dateToIsoLocal(d);
+}
+
+export function addMonthsIsoLocal(isoDate: string, months: number): string {
+  const base = (isoDate || '').slice(0, 10);
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(base) ? new Date(`${base}T00:00:00`) : new Date();
+  if (Number.isNaN(d.getTime())) return todayIso();
+  const origDay = d.getDate();
+  d.setDate(1);
+  d.setMonth(d.getMonth() + months);
+  const maxDayInMonth = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  d.setDate(Math.min(origDay, maxDayInMonth));
+  return dateToIsoLocal(d);
 }
 
 export function currentFinancialYear(refDate = new Date()): { fyStart: string; fyEnd: string } {

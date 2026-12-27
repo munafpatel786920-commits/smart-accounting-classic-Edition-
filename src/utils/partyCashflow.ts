@@ -147,10 +147,14 @@ export interface PartyReminderSummary {
 }
 
 function addDaysIso(isoDate: string, days: number): string {
-  const d = new Date(isoDate + 'T00:00:00');
+  const base = (isoDate || '').slice(0, 10);
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(base) ? new Date(`${base}T00:00:00`) : new Date();
   if (Number.isNaN(d.getTime())) return isoDate;
   d.setDate(d.getDate() + days);
-  return d.toISOString().slice(0, 10);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
 }
 
 export function computePartyRemindersAndInterest(
