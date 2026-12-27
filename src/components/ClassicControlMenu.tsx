@@ -1085,7 +1085,7 @@ export function ClassicControlMenu({
       }`}
     >
       {/* Integrated Search Header */}
-      <div className="px-4 sm:px-6 py-2.5 bg-[var(--sa-surface)] border-b border-[var(--sa-border)] flex items-center gap-3 shrink-0">
+      <div className={`px-4 sm:px-6 ${isDrawer ? 'py-2.5' : 'py-1.5'} bg-[var(--sa-surface)] border-b border-[var(--sa-border)] flex items-center gap-3 shrink-0`}>
         <Search className="w-4 h-4 text-[#0d7468] dark:text-[#2dd4bf] shrink-0" />
         <input
           ref={filterRef}
@@ -1097,7 +1097,7 @@ export function ClassicControlMenu({
           }}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={`Jump to any voucher, master, or report${companyName ? ` in ${companyName}` : ''}…`}
-          className="w-full bg-transparent text-[14.5px] font-medium text-[var(--sa-text)] placeholder:text-[var(--sa-muted)] focus:outline-none"
+          className="w-full bg-transparent text-[13.5px] font-medium text-[var(--sa-text)] placeholder:text-[var(--sa-muted)] focus:outline-none"
         />
         {query && (
           <button
@@ -1130,9 +1130,9 @@ export function ClassicControlMenu({
 
       {/* Recent Quick-Jump Strip (Embedded Smart Desk root only) */}
       {!isDrawer && !isSearching && !activeGroup && recentScreens.length > 0 && (
-        <div className="px-4 sm:px-6 py-1.5 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border)] flex items-center gap-2 overflow-x-auto no-scrollbar shrink-0">
-          <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)] shrink-0">
-            <Clock className="w-3.5 h-3.5 text-[#0d7468] dark:text-[#2dd4bf]" />
+        <div className="px-4 sm:px-6 py-1 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border)] flex items-center gap-2 overflow-x-auto no-scrollbar shrink-0">
+          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)] shrink-0">
+            <Clock className="w-3 h-3 text-[#0d7468] dark:text-[#2dd4bf]" />
             <span>Recent:</span>
           </span>
           <div className="flex items-center gap-1 divide-x divide-[var(--sa-border)]">
@@ -1141,7 +1141,7 @@ export function ClassicControlMenu({
                 key={rec.screen}
                 type="button"
                 onClick={() => patchedCallbacks.onNavigate(rec.screen)}
-                className="px-2.5 py-0.5 rounded-[4px] text-[12px] font-medium text-[var(--sa-text-secondary)] hover:text-[#152c4e] dark:hover:text-[#5eead4] hover:bg-[#e4ecf7] dark:hover:bg-[#1a2942] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                className="px-2 py-0.5 rounded-[4px] text-[11.5px] font-medium text-[var(--sa-text-secondary)] hover:text-[#152c4e] dark:hover:text-[#5eead4] hover:bg-[#e4ecf7] dark:hover:bg-[#1a2942] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
               >
                 {rec.title}
               </button>
@@ -1151,7 +1151,11 @@ export function ClassicControlMenu({
       )}
 
       {/* Professional Accounting ERP Command Desk */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-4" role="menu" aria-label="Command Navigator">
+      <div
+        className={`flex-1 min-h-0 overflow-y-auto ${isDrawer ? 'px-4 sm:px-6 py-4' : 'px-3 sm:px-5 py-2.5 lg:flex lg:flex-col lg:justify-between'}`}
+        role="menu"
+        aria-label="Command Navigator"
+      >
         {isSearching ? (
           <div className="sa-card p-4">
             {renderSearchGrid('grid-cols-1 sm:grid-cols-2 lg:grid-cols-3')}
@@ -1161,7 +1165,7 @@ export function ClassicControlMenu({
             {renderSubmenuPanel('grid-cols-1 sm:grid-cols-2 lg:grid-cols-3')}
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 items-stretch">
+          <div className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 ${isDrawer ? 'gap-4' : 'gap-2.5 lg:my-auto'} items-stretch`}>
             {orderedColumns.map((col) => {
               const isFullSpan = Boolean(col.fullSpan);
               const Icon = col.icon;
@@ -1172,32 +1176,32 @@ export function ClassicControlMenu({
                     isFullSpan ? 'sm:col-span-2 lg:col-span-3' : ''
                   }`}
                 >
-                  <div className="px-3.5 py-2 bg-[#f3f6fb] dark:bg-[#162238] border-b border-[var(--sa-border)] flex items-center justify-between gap-2 shrink-0">
+                  <div className={`px-3 ${isDrawer ? 'py-2' : 'py-1.5'} bg-[#f3f6fb] dark:bg-[#162238] border-b border-[var(--sa-border)] flex items-center justify-between gap-2 shrink-0`}>
                     <div className="flex items-center gap-2 min-w-0">
-                      <Icon className="w-4 h-4 shrink-0 text-[#0d7468] dark:text-[#2dd4bf]" />
-                      <span className="font-display text-[13px] font-bold tracking-[0.01em] truncate text-[#152c4e] dark:text-[#e2e8f0]">
+                      <Icon className="w-3.5 h-3.5 shrink-0 text-[#0d7468] dark:text-[#2dd4bf]" />
+                      <span className="font-display text-[12.5px] font-bold tracking-[0.01em] truncate text-[#152c4e] dark:text-[#e2e8f0]">
                         {col.title}
                       </span>
                     </div>
-                    <span className="text-[11px] font-medium truncate text-[var(--sa-muted)]">
+                    <span className="text-[10.5px] font-medium truncate text-[var(--sa-muted)]">
                       {col.subtitle}
                     </span>
                   </div>
                   <div
-                    className={`p-2 flex-1 ${
+                    className={`${isDrawer ? 'p-2' : 'p-1.5'} flex-1 ${
                       isFullSpan
-                        ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-3'
+                        ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-2'
                         : 'space-y-0.5'
                     }`}
                   >
                     {col.groups.map((grp, gIdx) => (
                       <div key={grp.subTitle || gIdx} className="min-w-0 space-y-0.5">
                         {grp.subTitle && (
-                          <div className="px-3 pt-1 pb-1 mb-1 border-b border-[var(--sa-border)] text-[11px] font-bold tracking-[0.03em] text-[#0b6e63] dark:text-[#5eead4]">
+                          <div className="px-2.5 pt-0.5 pb-1 mb-0.5 border-b border-[var(--sa-border)] text-[10.5px] font-bold tracking-[0.03em] text-[#0b6e63] dark:text-[#5eead4]">
                             {grp.subTitle}
                           </div>
                         )}
-                        {grp.items.map(({ node, flatIdx }) => renderCommandRow(node, flatIdx, false, false))}
+                        {grp.items.map(({ node, flatIdx }) => renderCommandRow(node, flatIdx, false, !isDrawer))}
                       </div>
                     ))}
                   </div>
@@ -1208,7 +1212,7 @@ export function ClassicControlMenu({
         )}
       </div>
 
-      <div className="px-4 sm:px-6 py-2 bg-[var(--sa-surface-alt)] border-t border-[var(--sa-border)] text-[11.5px] text-[var(--sa-muted)] flex flex-wrap items-center justify-between gap-2 shrink-0">
+      <div className={`px-4 sm:px-6 ${isDrawer ? 'py-2' : 'py-1'} bg-[var(--sa-surface-alt)] border-t border-[var(--sa-border)] text-[11px] text-[var(--sa-muted)] flex flex-wrap items-center justify-between gap-2 shrink-0`}>
         <span className="inline-flex items-center gap-2 flex-wrap">
           <span className="inline-flex items-center gap-1"><span className="sa-kbd">↑↓</span> Move</span>
           <span className="inline-flex items-center gap-1"><span className="sa-kbd">←→</span> Columns</span>

@@ -36,8 +36,9 @@ interface AutocompleteSelectProps {
 
 function toneClass(tone?: AutocompleteOption['rightTextTone'], active?: boolean): string {
   if (active) {
-    if (tone === 'negative') return 'text-red-700 dark:text-red-300';
-    return 'text-[var(--sa-select-text)]';
+    if (tone === 'negative') return 'text-red-200';
+    if (tone === 'warning') return 'text-amber-200';
+    return 'text-[#5eead4]';
   }
   switch (tone) {
     case 'positive':
@@ -359,18 +360,26 @@ export function AutocompleteSelect({
                       type="button"
                       onMouseEnter={() => setHighlightIdx(idx)}
                       onClick={() => commitPick(opt.value)}
-                      className={`w-full px-2.5 py-1.5 text-left flex items-center justify-between gap-3 text-[13.5px] cursor-pointer ${
+                      className={`w-full px-2.5 py-1.5 text-left flex items-center justify-between gap-3 text-[13.5px] cursor-pointer transition-colors duration-75 ${
                         active
-                          ? 'bg-[var(--sa-select-bg)] text-[var(--sa-select-text)]'
+                          ? 'bg-[#152c4e] dark:bg-[#0f766e] text-white font-semibold'
                           : isSelected
-                          ? 'bg-[var(--sa-surface-alt)] font-semibold'
+                          ? 'bg-[#dbeafe] dark:bg-[#1d3557] text-[#0f294d] dark:text-white font-semibold border-l-[3px] border-l-[#152c4e] dark:border-l-[#2dd4bf]'
                           : 'hover:bg-[var(--sa-surface-hover)] text-[var(--sa-text)]'
                       }`}
                     >
                       <div className="min-w-0">
-                        <div className="truncate font-medium">{opt.label}</div>
+                        <div className={`truncate ${active || isSelected ? 'font-semibold' : 'font-medium'}`}>
+                          {opt.label}
+                        </div>
                         {opt.sublabel && (
-                          <div className="truncate text-[11.5px] text-[var(--sa-muted)]">{opt.sublabel}</div>
+                          <div
+                            className={`truncate text-[11.5px] ${
+                              active ? 'text-slate-200 dark:text-teal-100' : 'text-[var(--sa-muted)]'
+                            }`}
+                          >
+                            {opt.sublabel}
+                          </div>
                         )}
                       </div>
                       {opt.rightText && (
@@ -512,13 +521,17 @@ export function DesktopContextMenu({ x, y, items, onClose }: DesktopContextMenuP
             }}
             className={`w-full px-3 py-1.5 text-left flex items-center justify-between gap-2 text-[13.5px] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
               activeIdx === idx
-                ? 'bg-[var(--sa-select-bg)] text-[var(--sa-select-text)]'
-                : 'hover:bg-[var(--sa-surface-hover)]'
-            } ${item.danger ? 'text-[var(--sa-danger)]' : 'text-[var(--sa-text)]'}`}
+                ? `bg-[#152c4e] dark:bg-[#0f766e] ${item.danger ? 'text-red-200' : 'text-white'}`
+                : `hover:bg-[var(--sa-surface-hover)] ${item.danger ? 'text-[var(--sa-danger)]' : 'text-[var(--sa-text)]'}`
+            }`}
           >
             <span className="truncate font-medium">{item.label}</span>
             {item.shortcut && (
-              <span className="font-mono text-[11px] text-[var(--sa-muted)] shrink-0">
+              <span
+                className={`font-mono text-[11px] shrink-0 ${
+                  activeIdx === idx ? 'text-[#5eead4]' : 'text-[var(--sa-muted)]'
+                }`}
+              >
                 {item.shortcut}
               </span>
             )}

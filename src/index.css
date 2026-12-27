@@ -829,72 +829,68 @@ a:focus-visible,
 }
 
 .sa-desk-cmd-row {
-  padding: 3px 12px;
-  min-height: 25px;
+  padding: 2.5px 10px;
+  min-height: 24px;
 }
 
 .sa-desk-cmd-sec {
-  padding: 7px 12px 2px;
+  padding: 6px 10px 2px;
 }
 
 .sa-desk-recent-row {
-  padding: 7px 20px;
+  padding: 6px 20px;
 }
 
 .sa-desk-summary-cell {
-  padding: 9px 14px;
+  padding: 8px 12px;
 }
 
 @media (max-height: 760px) {
-  .sa-desk-cmd-footer {
-    display: none !important;
-  }
-
   .sa-desk-cmd-row {
     padding: 2px 10px;
     min-height: 22px;
   }
 
   .sa-desk-cmd-sec {
-    padding: 5px 10px 1px;
+    padding: 4px 10px 1px;
   }
 
   .sa-desk-summary-cell {
-    padding: 6px 12px;
+    padding: 5px 12px;
   }
 
   .sa-desk-recent-row {
-    padding: 5px 18px;
+    padding: 4px 18px;
   }
 }
 
 @media (min-height: 860px) {
   .sa-desk-cmd-row {
-    padding: 4px 14px;
-    min-height: 28px;
+    padding: 4px 12px;
+    min-height: 27px;
   }
 
   .sa-desk-cmd-sec {
-    padding: 10px 14px 3px;
+    padding: 9px 12px 3px;
   }
 
   .sa-desk-summary-cell {
-    padding: 11px 16px;
+    padding: 10px 14px;
   }
 
   .sa-desk-recent-row {
-    padding: 8px 24px;
+    padding: 7px 24px;
   }
 }
 
 @media (min-height: 980px) {
   .sa-desk-cmd-row {
-    padding: 5px 16px;
-    min-height: 31px;
+    padding: 5px 14px;
+    min-height: 30px;
   }
 
   .sa-desk-cmd-sec {
-    padding: 12px 16px 4px;
+    padding: 11px 14px 4px;
   }
 }
 

@@ -470,13 +470,13 @@ export function DashboardScreen({
       {/* Main Area */}
       <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
         {/* Unified Clean Context & Navigation Bar */}
-        <div className="min-h-[42px] bg-[var(--sa-surface)] border-b border-[var(--sa-border)] px-3 sm:px-5 py-1.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 shrink-0 no-print">
-          <div className="flex flex-wrap items-center gap-3 min-w-0">
+        <div className="min-h-[38px] bg-[var(--sa-surface)] border-b border-[var(--sa-border)] px-3 sm:px-4 py-1 flex flex-wrap lg:flex-nowrap items-center justify-between gap-x-3 gap-y-1 shrink-0 no-print">
+          <div className="flex flex-wrap items-center gap-2.5 min-w-0">
             <div className="inline-flex items-center gap-0.5 rounded-[5px] p-0.5 bg-[var(--sa-surface-alt)] border border-[var(--sa-border)] shrink-0">
               <button
                 type="button"
                 onClick={() => switchHomeView('desk')}
-                className={`px-2.5 py-1 rounded-[4px] text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                className={`px-2.5 py-0.5 rounded-[4px] text-[11.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
                   homeView === 'desk'
                     ? 'bg-[var(--sa-navy)] text-white shadow-xs'
                     : 'text-[var(--sa-text-secondary)] hover:bg-[var(--sa-surface-hover)]'
@@ -488,7 +488,7 @@ export function DashboardScreen({
               <button
                 type="button"
                 onClick={() => switchHomeView('overview')}
-                className={`px-2.5 py-1 rounded-[4px] text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                className={`px-2.5 py-0.5 rounded-[4px] text-[11.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
                   homeView === 'overview'
                     ? 'bg-[var(--sa-navy)] text-white shadow-xs'
                     : 'text-[var(--sa-text-secondary)] hover:bg-[var(--sa-surface-hover)]'
@@ -500,7 +500,7 @@ export function DashboardScreen({
               <button
                 type="button"
                 onClick={() => onNavigate('companies')}
-                className="px-2.5 py-1 rounded-[4px] text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors text-[var(--sa-text-secondary)] hover:bg-[var(--sa-surface-hover)] whitespace-nowrap"
+                className="px-2.5 py-0.5 rounded-[4px] text-[11.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors text-[var(--sa-text-secondary)] hover:bg-[var(--sa-surface-hover)] whitespace-nowrap"
                 title="Select / Switch Company (F3)"
               >
                 <Building2 className="w-3.5 h-3.5" />
@@ -510,11 +510,11 @@ export function DashboardScreen({
 
             <div className="hidden sm:block h-4 w-px bg-[var(--sa-border)] shrink-0" />
 
-            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 min-w-0">
-              <h1 className="font-display text-[14.5px] font-bold text-[var(--sa-text)] truncate max-w-[260px]">
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
+              <h1 className="font-display text-[14px] font-bold text-[var(--sa-text)] truncate max-w-[240px]">
                 {company.name}
               </h1>
-              <span className="hidden md:inline text-[11.5px] text-[var(--sa-muted)] font-mono tabular-nums whitespace-nowrap">
+              <span className="hidden md:inline text-[11px] text-[var(--sa-muted)] font-mono tabular-nums whitespace-nowrap">
                 {dataset.vouchers.length} voucher{dataset.vouchers.length === 1 ? '' : 's'} · {dataset.ledgers.length} ledger{dataset.ledgers.length === 1 ? '' : 's'}
                 {lastEntryDate ? ` · Last: ${formatDateDisplay(lastEntryDate, company.dateFormat)}` : ''}
                 {company.gstin ? ` · ${company.gstin}` : ''}
@@ -527,7 +527,7 @@ export function DashboardScreen({
               type="button"
               onClick={() => onOpenDateModal?.()}
               title="Change Active Voucher Date (F2)"
-              className="text-[12px] font-mono font-semibold text-[var(--sa-text)] hover:text-[var(--sa-accent-text)] cursor-pointer whitespace-nowrap shrink-0"
+              className="text-[11.5px] font-mono font-semibold text-[var(--sa-text)] hover:text-[var(--sa-accent-text)] cursor-pointer whitespace-nowrap shrink-0"
             >
               <span className="font-sans font-medium text-[var(--sa-muted)] mr-1">Date:</span>
               {formatWeekdayDate(currentDate || toDate, company.dateFormat)}
@@ -539,7 +539,7 @@ export function DashboardScreen({
               type="button"
               onClick={() => onOpenPeriodModal?.()}
               title="Change Accounting Period (Alt+F2)"
-              className="hidden lg:inline-flex items-center text-[12px] font-mono font-semibold text-[var(--sa-text)] hover:text-[var(--sa-accent-text)] cursor-pointer whitespace-nowrap shrink-0"
+              className="hidden lg:inline-flex items-center text-[11.5px] font-mono font-semibold text-[var(--sa-text)] hover:text-[var(--sa-accent-text)] cursor-pointer whitespace-nowrap shrink-0"
             >
               <span className="font-sans font-medium text-[var(--sa-muted)] mr-1">Period:</span>
               {formatDateDisplay(fromDate, company.dateFormat)} – {formatDateDisplay(toDate, company.dateFormat)}
@@ -549,7 +549,7 @@ export function DashboardScreen({
               <button
                 type="button"
                 onClick={() => onNavigate('bank_reconciliation')}
-                className="text-[12px] font-semibold text-[var(--sa-warning)] hover:underline cursor-pointer whitespace-nowrap shrink-0"
+                className="text-[11.5px] font-semibold text-[var(--sa-warning)] hover:underline cursor-pointer whitespace-nowrap shrink-0"
               >
                 BRS ({unreconciledCount})
               </button>
@@ -560,21 +560,21 @@ export function DashboardScreen({
             <button
               type="button"
               onClick={() => onNavigate('company_features')}
-              className="h-7 px-2.5 rounded-[4px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface-alt)] hover:bg-[var(--sa-surface-hover)] text-[11.5px] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              className="h-6.5 px-2 rounded-[4px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface-alt)] hover:bg-[var(--sa-surface-hover)] text-[11px] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
               title="F11 — Company Features: GST, Inventory, Payroll, Cost Centres, Multi-Currency"
             >
-              <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)]" />
-              <span className="sa-kbd !py-0.5 !px-1 !text-[10px]">F11</span>
+              <SlidersHorizontal className="w-3 h-3 text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)]" />
+              <span className="sa-kbd !py-0 !px-1 !text-[9.5px]">F11</span>
               <span className="font-semibold text-[var(--sa-text)]">Features</span>
             </button>
             <button
               type="button"
               onClick={() => onNavigate('settings')}
-              className="h-7 px-2.5 rounded-[4px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface-alt)] hover:bg-[var(--sa-surface-hover)] text-[11.5px] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              className="h-6.5 px-2 rounded-[4px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface-alt)] hover:bg-[var(--sa-surface-hover)] text-[11px] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
               title="F12 — Configure: Settings, Theme, Display, Keyboard Shortcuts"
             >
-              <Settings className="w-3.5 h-3.5 text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)]" />
-              <span className="sa-kbd !py-0.5 !px-1 !text-[10px]">F12</span>
+              <Settings className="w-3 h-3 text-[var(--sa-navy)] dark:text-[var(--sa-accent-text)]" />
+              <span className="sa-kbd !py-0 !px-1 !text-[9.5px]">F12</span>
               <span className="font-semibold text-[var(--sa-text)]">Configure</span>
             </button>
           </div>
@@ -594,82 +594,82 @@ export function DashboardScreen({
             </div>
 
             {/* Compact Single-Row Account Summary Footer Strip */}
-            <div className="bg-[var(--sa-surface-alt)] border-t border-[var(--sa-border)] px-3 sm:px-5 py-1.5 flex items-center divide-x divide-[var(--sa-border)] overflow-x-auto no-scrollbar shrink-0 no-print">
+            <div className="bg-[var(--sa-surface-alt)] border-t border-[var(--sa-border)] px-3 sm:px-5 py-1 flex items-center divide-x divide-[var(--sa-border)] overflow-x-auto no-scrollbar shrink-0 no-print">
               {snapshotRows.map((row) => (
                 <button
                   key={row.label}
                   type="button"
                   onClick={row.onClick}
-                  className="px-3 first:pl-1 py-1 hover:bg-[var(--sa-surface-hover)] rounded-[4px] text-left flex items-baseline gap-2 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                  className="px-2.5 first:pl-1 py-0.5 hover:bg-[var(--sa-surface-hover)] rounded-[4px] text-left flex items-baseline gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
                 >
-                  <span className="text-[11.5px] font-medium text-[var(--sa-muted)]">{row.label}</span>
-                  <span className={`font-mono text-[12.5px] font-bold tabular-nums ${row.cls}`}>{row.value}</span>
+                  <span className="text-[11px] font-medium text-[var(--sa-muted)]">{row.label}</span>
+                  <span className={`font-mono text-[12px] font-bold tabular-nums ${row.cls}`}>{row.value}</span>
                 </button>
               ))}
             </div>
           </div>
         ) : (
           /* CLASSIC ACCOUNTING SOFTWARE DASHBOARD: Crisp Ledger Grids, Function-Key Toolbar & 3-Column Financial Sheet */
-          <div className="flex-1 min-h-0 overflow-y-auto bg-[#e6ecf4] dark:bg-[#09101d]">
-            <div className="w-full px-3 sm:px-4 py-2.5 flex flex-col gap-2.5">
+          <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden bg-[#e6ecf4] dark:bg-[#09101d]">
+            <div className="w-full lg:h-full px-2.5 sm:px-3.5 py-1.5 flex flex-col gap-1.5">
               {/* Classic Function-Key Accounting Toolbar + Books Health Strip */}
-              <div className="bg-[var(--sa-surface)] border border-[#b9c7da] dark:border-[#2c3d59] rounded-[3px] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 shadow-2xs no-print">
-                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#152c4e] dark:text-[#93c5fd] mr-1 whitespace-nowrap">
+              <div className="bg-[var(--sa-surface)] border border-[#b9c7da] dark:border-[#2c3d59] rounded-[3px] px-2.5 py-1 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 shadow-2xs shrink-0 no-print">
+                <div className="flex items-center gap-1 overflow-x-auto no-scrollbar shrink-0">
+                  <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#152c4e] dark:text-[#93c5fd] mr-0.5 whitespace-nowrap">
                     Voucher Entry:
                   </span>
                   <button
                     type="button"
                     onClick={() => triggerVoucherCreate('Sales')}
-                    className="h-7 px-2.5 rounded-[3px] bg-[#152c4e] hover:bg-[#1d3c6a] dark:bg-[#0d7468] dark:hover:bg-[#0f8678] text-white text-[11.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                    className="h-6 px-2 rounded-[3px] bg-[#152c4e] hover:bg-[#1d3c6a] dark:bg-[#0d7468] dark:hover:bg-[#0f8678] text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
                   >
-                    <span className="font-mono text-[10px] px-1 py-0.2 bg-white/15 rounded-[2px]">F8</span>
+                    <span className="font-mono text-[9.5px] px-1 bg-white/15 rounded-[2px]">F8</span>
                     <span>Sales</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => triggerVoucherCreate('Purchase')}
-                    className="h-7 px-2.5 rounded-[3px] border border-[#b9c7da] dark:border-[#36496b] bg-[#f4f7fb] dark:bg-[#162238] hover:bg-[#e5edf7] dark:hover:bg-[#1e2e4a] text-[var(--sa-text)] text-[11.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                    className="h-6 px-2 rounded-[3px] border border-[#b9c7da] dark:border-[#36496b] bg-[#f4f7fb] dark:bg-[#162238] hover:bg-[#e5edf7] dark:hover:bg-[#1e2e4a] text-[var(--sa-text)] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
                   >
-                    <span className="sa-kbd !py-0 !px-1 !text-[10px]">F9</span>
+                    <span className="sa-kbd !py-0 !px-1 !text-[9.5px]">F9</span>
                     <span>Purchase</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => triggerVoucherCreate('Receipt')}
-                    className="h-7 px-2.5 rounded-[3px] border border-[#b9c7da] dark:border-[#36496b] bg-[#f4f7fb] dark:bg-[#162238] hover:bg-[#e5edf7] dark:hover:bg-[#1e2e4a] text-[var(--sa-text)] text-[11.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                    className="h-6 px-2 rounded-[3px] border border-[#b9c7da] dark:border-[#36496b] bg-[#f4f7fb] dark:bg-[#162238] hover:bg-[#e5edf7] dark:hover:bg-[#1e2e4a] text-[var(--sa-text)] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
                   >
-                    <span className="sa-kbd !py-0 !px-1 !text-[10px]">F6</span>
+                    <span className="sa-kbd !py-0 !px-1 !text-[9.5px]">F6</span>
                     <span>Receipt</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => triggerVoucherCreate('Payment')}
-                    className="h-7 px-2.5 rounded-[3px] border border-[#b9c7da] dark:border-[#36496b] bg-[#f4f7fb] dark:bg-[#162238] hover:bg-[#e5edf7] dark:hover:bg-[#1e2e4a] text-[var(--sa-text)] text-[11.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                    className="h-6 px-2 rounded-[3px] border border-[#b9c7da] dark:border-[#36496b] bg-[#f4f7fb] dark:bg-[#162238] hover:bg-[#e5edf7] dark:hover:bg-[#1e2e4a] text-[var(--sa-text)] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
                   >
-                    <span className="sa-kbd !py-0 !px-1 !text-[10px]">F5</span>
+                    <span className="sa-kbd !py-0 !px-1 !text-[9.5px]">F5</span>
                     <span>Payment</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => triggerVoucherCreate('Journal')}
-                    className="h-7 px-2.5 rounded-[3px] border border-[#b9c7da] dark:border-[#36496b] bg-[#f4f7fb] dark:bg-[#162238] hover:bg-[#e5edf7] dark:hover:bg-[#1e2e4a] text-[var(--sa-text)] text-[11.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                    className="h-6 px-2 rounded-[3px] border border-[#b9c7da] dark:border-[#36496b] bg-[#f4f7fb] dark:bg-[#162238] hover:bg-[#e5edf7] dark:hover:bg-[#1e2e4a] text-[var(--sa-text)] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
                   >
-                    <span className="sa-kbd !py-0 !px-1 !text-[10px]">F7</span>
+                    <span className="sa-kbd !py-0 !px-1 !text-[9.5px]">F7</span>
                     <span>Journal</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => onNavigate('masters_create', { masterTab: 'ledgers', multiLedgerMode: 'create' })}
-                    className="h-7 px-2.5 rounded-[3px] border border-[#b9c7da] dark:border-[#36496b] bg-[#f4f7fb] dark:bg-[#162238] hover:bg-[#e5edf7] dark:hover:bg-[#1e2e4a] text-[var(--sa-text)] text-[11.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                    className="h-6 px-2 rounded-[3px] border border-[#b9c7da] dark:border-[#36496b] bg-[#f4f7fb] dark:bg-[#162238] hover:bg-[#e5edf7] dark:hover:bg-[#1e2e4a] text-[var(--sa-text)] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
                   >
-                    <span className="sa-kbd !py-0 !px-1 !text-[10px]">Alt+M</span>
+                    <span className="sa-kbd !py-0 !px-1 !text-[9.5px]">Alt+M</span>
                     <span>Multi-Ledger</span>
                   </button>
                 </div>
 
                 {/* Live Audit & Books Health */}
-                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px]">
+                <div className="flex items-center gap-x-2 text-[11px] overflow-x-auto no-scrollbar min-w-0">
                   {attentionItems.length === 0 ? (
                     <span className="inline-flex items-center gap-1.5 text-[var(--sa-accent-text)] font-semibold whitespace-nowrap">
                       <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
@@ -677,12 +677,12 @@ export function DashboardScreen({
                     </span>
                   ) : (
                     <>
-                      <span className="inline-flex items-center gap-1 text-[var(--sa-muted)] font-semibold whitespace-nowrap">
+                      <span className="inline-flex items-center gap-1 text-[var(--sa-muted)] font-semibold whitespace-nowrap shrink-0">
                         <AlertTriangle className="w-3.5 h-3.5 text-[var(--sa-warning)] shrink-0" />
                         <span>Audit Watch:</span>
                       </span>
                       {attentionItems.map((item, idx) => (
-                        <span key={item.id} className="inline-flex items-center gap-2.5 whitespace-nowrap">
+                        <span key={item.id} className="inline-flex items-center gap-2 whitespace-nowrap shrink-0">
                           {idx > 0 && <span className="text-[var(--sa-border-strong)]">|</span>}
                           <button
                             type="button"
@@ -700,9 +700,9 @@ export function DashboardScreen({
 
               {/* Classic Accountant's 8-Cell Financial Summary Matrix */}
               <section className="bg-[var(--sa-surface)] border border-[#b9c7da] dark:border-[#2c3d59] rounded-[3px] overflow-hidden shrink-0 shadow-2xs">
-                <div className="bg-[#152c4e] dark:bg-[#132238] text-white px-3 py-1 flex items-center justify-between text-[11px] font-semibold tracking-wide">
-                  <span className="uppercase">Financial Snapshot — {company.name}</span>
-                  <span className="font-mono text-white/80">
+                <div className="bg-[#152c4e] dark:bg-[#132238] text-white px-2.5 py-0.5 flex items-center justify-between text-[10.5px] font-semibold tracking-wide">
+                  <span className="uppercase truncate">Financial Snapshot — {company.name}</span>
+                  <span className="font-mono text-white/80 whitespace-nowrap shrink-0">
                     {formatDateDisplay(fromDate, company.dateFormat)} to {formatDateDisplay(toDate, company.dateFormat)}
                   </span>
                 </div>
@@ -712,31 +712,31 @@ export function DashboardScreen({
                       key={k.label}
                       type="button"
                       onClick={k.onClick}
-                      className="px-3 py-2 text-left hover:bg-[#eaf1fa] dark:hover:bg-[#182740] cursor-pointer flex flex-col justify-between gap-0.5 min-w-0 transition-colors"
+                      className="px-2.5 py-1 text-left hover:bg-[#eaf1fa] dark:hover:bg-[#182740] cursor-pointer flex flex-col justify-between gap-0 min-w-0 transition-colors"
                     >
-                      <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--sa-muted)] truncate">{k.label}</span>
-                      <span className={`font-mono text-[14px] font-bold tabular-nums leading-tight truncate ${k.cls}`}>{k.value}</span>
-                      <span className="text-[10.5px] font-mono text-[var(--sa-muted)] truncate">{k.sub}</span>
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--sa-muted)] truncate">{k.label}</span>
+                      <span className={`font-mono text-[13px] font-bold tabular-nums leading-tight truncate ${k.cls}`}>{k.value}</span>
+                      <span className="text-[10px] font-mono text-[var(--sa-muted)] leading-tight truncate">{k.sub}</span>
                     </button>
                   ))}
                 </div>
               </section>
 
               {/* 3-Column Classic Accounting Ledger Sheet */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-stretch">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-2 items-stretch lg:flex-1 lg:min-h-0">
                 {/* Column 1 (5/12): Period Analysis Graph + Day Book Register */}
-                <div className="lg:col-span-5 flex flex-col gap-2.5 min-w-0">
+                <div className="lg:col-span-5 flex flex-col gap-2 min-w-0 lg:h-full lg:min-h-0">
                   <section className="bg-[var(--sa-surface)] border border-[#b9c7da] dark:border-[#2c3d59] rounded-[3px] overflow-hidden flex flex-col shrink-0 shadow-2xs">
-                    <div className="bg-[#eef3fa] dark:bg-[#18253b] border-b border-[#b9c7da] dark:border-[#324666] px-3 py-1.5 flex items-center justify-between gap-2 shrink-0">
+                    <div className="bg-[#eef3fa] dark:bg-[#18253b] border-b border-[#b9c7da] dark:border-[#324666] px-2.5 py-1 flex items-center justify-between gap-2 shrink-0">
                       <div className="flex items-center gap-2 min-w-0">
-                        <span className="text-[12px] font-bold uppercase tracking-wide text-[#152c4e] dark:text-[#e2eaf6] truncate">
+                        <span className="text-[11.5px] font-bold uppercase tracking-wide text-[#152c4e] dark:text-[#e2eaf6] truncate">
                           Monthly Ledger Analysis
                         </span>
                         <div className="inline-flex border border-[#b9c7da] dark:border-[#36496b] rounded-[3px] overflow-hidden bg-[var(--sa-surface)] no-print">
                           <button
                             type="button"
                             onClick={() => setChartMode('trade')}
-                            className={`px-2 py-0.5 text-[10.5px] font-bold cursor-pointer whitespace-nowrap transition-colors ${
+                            className={`px-1.5 py-0.5 text-[10px] font-bold cursor-pointer whitespace-nowrap transition-colors ${
                               chartMode === 'trade'
                                 ? 'bg-[#152c4e] dark:bg-[#0d7468] text-white'
                                 : 'text-[var(--sa-text-secondary)] hover:bg-[var(--sa-surface-hover)]'
@@ -747,7 +747,7 @@ export function DashboardScreen({
                           <button
                             type="button"
                             onClick={() => setChartMode('cashflow')}
-                            className={`px-2 py-0.5 text-[10.5px] font-bold cursor-pointer whitespace-nowrap border-l border-[#b9c7da] dark:border-[#36496b] transition-colors ${
+                            className={`px-1.5 py-0.5 text-[10px] font-bold cursor-pointer whitespace-nowrap border-l border-[#b9c7da] dark:border-[#36496b] transition-colors ${
                               chartMode === 'cashflow'
                                 ? 'bg-[#152c4e] dark:bg-[#0d7468] text-white'
                                 : 'text-[var(--sa-text-secondary)] hover:bg-[var(--sa-surface-hover)]'
@@ -757,64 +757,64 @@ export function DashboardScreen({
                           </button>
                         </div>
                       </div>
-                      <div className="hidden sm:flex items-center gap-3 text-[11px] font-semibold text-[var(--sa-text-secondary)] shrink-0">
+                      <div className="hidden sm:flex items-center gap-2.5 text-[10.5px] font-semibold text-[var(--sa-text-secondary)] shrink-0">
                         <span className="inline-flex items-center gap-1">
-                          <span className="w-2.5 h-2.5 bg-[#152c4e] dark:bg-[#38bdf8] inline-block" />
+                          <span className="w-2 h-2 bg-[#152c4e] dark:bg-[#38bdf8] inline-block" />
                           {chartMode === 'trade' ? 'Sales' : 'Receipts'}
                         </span>
                         <span className="inline-flex items-center gap-1">
-                          <span className="w-2.5 h-2.5 bg-[#0d7468] dark:bg-[#2dd4bf] inline-block" />
+                          <span className="w-2 h-2 bg-[#0d7468] dark:bg-[#2dd4bf] inline-block" />
                           {chartMode === 'trade' ? 'Purchases' : 'Payments'}
                         </span>
                       </div>
                     </div>
 
-                    <div className="p-3">
+                    <div className="p-2">
                       {monthlyData.length === 0 ? (
-                        <div className="py-8 text-center text-[12.5px] text-[var(--sa-muted)]">Select a valid accounting period to inspect monthly trends.</div>
+                        <div className="py-5 text-center text-[12px] text-[var(--sa-muted)]">Select a valid accounting period to inspect monthly trends.</div>
                       ) : (
-                        <div className="flex gap-2">
-                          <div className="w-14 shrink-0 flex flex-col justify-between text-right text-[10.5px] font-mono text-[var(--sa-muted)] tabular-nums h-40 pb-5">
+                        <div className="flex gap-1.5">
+                          <div className="w-12 shrink-0 flex flex-col justify-between text-right text-[10px] font-mono text-[var(--sa-muted)] tabular-nums h-[96px] pb-4">
                             <span>{formatCompactAxis(maxMonthlyVal, sym)}</span>
                             <span>{formatCompactAxis(Math.round(maxMonthlyVal * 0.5), sym)}</span>
                             <span>{sym}0</span>
                           </div>
-                          <div className="flex-1 min-w-0 overflow-x-auto">
-                            <div className="min-w-[340px] relative">
-                              <div className="absolute inset-x-0 top-0 h-[140px] flex flex-col justify-between pointer-events-none">
+                          <div className="flex-1 min-w-0 overflow-x-auto no-scrollbar">
+                            <div className="min-w-[320px] relative">
+                              <div className="absolute inset-x-0 top-0 h-[80px] flex flex-col justify-between pointer-events-none">
                                 <div className="border-t border-dashed border-[#d5dfec] dark:border-[#2a3b56]" />
                                 <div className="border-t border-dashed border-[#d5dfec] dark:border-[#2a3b56]" />
                                 <div className="border-t border-dashed border-[#d5dfec] dark:border-[#2a3b56]" />
                                 <div className="border-t border-[#9fb1c8] dark:border-[#3c5070]" />
                               </div>
-                              <div className="relative flex items-end justify-between gap-1 h-40">
+                              <div className="relative flex items-end justify-between gap-1 h-[96px]">
                                 {monthlyData.map((m) => {
                                   const primaryVal = chartMode === 'trade' ? m.sales : m.receipts;
                                   const secondaryVal = chartMode === 'trade' ? m.purchases : m.payments;
-                                  const sH = maxMonthlyVal > 0 ? Math.max(primaryVal > 0 ? 4 : 0, Math.round((primaryVal / totalBarBase) * 134)) : 0;
-                                  const pH = maxMonthlyVal > 0 ? Math.max(secondaryVal > 0 ? 4 : 0, Math.round((secondaryVal / totalBarBase) * 134)) : 0;
+                                  const sH = maxMonthlyVal > 0 ? Math.max(primaryVal > 0 ? 3 : 0, Math.round((primaryVal / totalBarBase) * 76)) : 0;
+                                  const pH = maxMonthlyVal > 0 ? Math.max(secondaryVal > 0 ? 3 : 0, Math.round((secondaryVal / totalBarBase) * 76)) : 0;
                                   const isSelected = selectedMonth?.key === m.key;
                                   return (
                                     <button
                                       key={m.key}
                                       type="button"
                                       onClick={() => setSelectedMonthKey(m.key)}
-                                      className={`flex-1 flex flex-col items-center gap-1 min-w-[26px] py-0.5 cursor-pointer transition-colors ${
+                                      className={`flex-1 flex flex-col items-center gap-0.5 min-w-[24px] py-0.5 cursor-pointer transition-colors ${
                                         isSelected ? 'bg-[#e6eef9] dark:bg-[#192842]' : 'hover:bg-[var(--sa-surface-alt)]'
                                       }`}
                                       title={`${m.label} — ${chartMode === 'trade' ? `Sales ${fmt(m.sales)} · Purchases ${fmt(m.purchases)}` : `Receipts ${fmt(m.receipts)} · Payments ${fmt(m.payments)}`}`}
                                     >
-                                      <div className="w-full flex items-end justify-center gap-[2px] h-[136px]">
+                                      <div className="w-full flex items-end justify-center gap-[2px] h-[78px]">
                                         <div
                                           style={{ height: `${sH}px` }}
-                                          className="w-3 bg-[#152c4e] dark:bg-[#38bdf8] transition-all"
+                                          className="w-2.5 bg-[#152c4e] dark:bg-[#38bdf8] transition-all"
                                         />
                                         <div
                                           style={{ height: `${pH}px` }}
-                                          className="w-3 bg-[#0d7468] dark:bg-[#2dd4bf] transition-all"
+                                          className="w-2.5 bg-[#0d7468] dark:bg-[#2dd4bf] transition-all"
                                         />
                                       </div>
-                                      <span className={`text-[10px] font-mono whitespace-nowrap ${isSelected ? 'font-bold text-[#152c4e] dark:text-[#5eead4]' : 'text-[var(--sa-muted)]'}`}>
+                                      <span className={`text-[9.5px] font-mono leading-none whitespace-nowrap ${isSelected ? 'font-bold text-[#152c4e] dark:text-[#5eead4]' : 'text-[var(--sa-muted)]'}`}>
                                         {m.label}
                                       </span>
                                     </button>
@@ -828,7 +828,7 @@ export function DashboardScreen({
 
                       {/* Selected Month Breakdown Bar */}
                       {selectedMonth && (
-                        <div className="mt-2 px-2.5 py-1.5 bg-[#f4f7fb] dark:bg-[#152033] border border-[#cfdbe9] dark:border-[#2c3d59] flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+                        <div className="mt-1.5 px-2 py-1 bg-[#f4f7fb] dark:bg-[#152033] border border-[#cfdbe9] dark:border-[#2c3d59] flex items-center justify-between gap-2 text-[11px]">
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono tabular-nums">
                             <span className="font-sans font-bold text-[#152c4e] dark:text-[#93c5fd]">
                               {selectedMonth.label}:
@@ -876,12 +876,12 @@ export function DashboardScreen({
 
                     {/* Classic Trading & P&L Summary Register Strip */}
                     <div className="border-t border-[#b9c7da] dark:border-[#324666]">
-                      <table className="w-full text-[11.5px] border-collapse">
+                      <table className="w-full text-[11px] border-collapse">
                         <thead>
-                          <tr className="bg-[#f4f7fb] dark:bg-[#162238] border-b border-[#d3deec] dark:border-[#2a3b56] text-[10.5px] uppercase tracking-wider text-[var(--sa-muted)]">
-                            <th className="px-2.5 py-1 text-left font-bold border-r border-[#e1e8f2] dark:border-[#26354d]">Trading / Flow Head</th>
-                            <th className="px-2.5 py-1 text-right font-bold border-r border-[#e1e8f2] dark:border-[#26354d]">Amount ({sym})</th>
-                            <th className="px-2.5 py-1 text-right font-bold">Share</th>
+                          <tr className="bg-[#f4f7fb] dark:bg-[#162238] border-b border-[#d3deec] dark:border-[#2a3b56] text-[10px] uppercase tracking-wider text-[var(--sa-muted)]">
+                            <th className="px-2.5 py-0.5 text-left font-bold border-r border-[#e1e8f2] dark:border-[#26354d]">Trading / Flow Head</th>
+                            <th className="px-2.5 py-0.5 text-right font-bold border-r border-[#e1e8f2] dark:border-[#26354d]">Amount ({sym})</th>
+                            <th className="px-2.5 py-0.5 text-right font-bold">Share</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[#e3eaf3] dark:divide-[#24324b]">
@@ -907,11 +907,11 @@ export function DashboardScreen({
                                 onClick={item.onClick}
                                 className={`cursor-pointer hover:bg-[#eaf1fa] dark:hover:bg-[#192842] transition-colors ${idx % 2 === 1 ? 'bg-[#fafcff] dark:bg-[#131d30]' : ''}`}
                               >
-                                <td className="px-2.5 py-1 font-semibold text-[var(--sa-text-secondary)] border-r border-[#e3eaf3] dark:border-[#24324b]">{item.label}</td>
-                                <td className={`px-2.5 py-1 text-right font-mono font-bold tabular-nums border-r border-[#e3eaf3] dark:border-[#24324b] ${item.cls}`}>
+                                <td className="px-2.5 py-[3px] font-semibold text-[var(--sa-text-secondary)] border-r border-[#e3eaf3] dark:border-[#24324b]">{item.label}</td>
+                                <td className={`px-2.5 py-[3px] text-right font-mono font-bold tabular-nums border-r border-[#e3eaf3] dark:border-[#24324b] ${item.cls}`}>
                                   {fmt(Math.abs(item.amt))}
                                 </td>
-                                <td className="px-2.5 py-1 text-right font-mono text-[10.5px] text-[var(--sa-muted)] tabular-nums">{pct}%</td>
+                                <td className="px-2.5 py-[3px] text-right font-mono text-[10px] text-[var(--sa-muted)] tabular-nums">{pct}%</td>
                               </tr>
                             );
                           })}
@@ -920,10 +920,10 @@ export function DashboardScreen({
                     </div>
                   </section>
 
-                  <section className="bg-[var(--sa-surface)] border border-[#b9c7da] dark:border-[#2c3d59] rounded-[3px] overflow-hidden flex flex-col flex-1 min-h-[250px] shadow-2xs">
-                    <div className="bg-[#eef3fa] dark:bg-[#18253b] border-b border-[#b9c7da] dark:border-[#324666] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                  <section className="bg-[var(--sa-surface)] border border-[#b9c7da] dark:border-[#2c3d59] rounded-[3px] overflow-hidden flex flex-col flex-1 min-h-[210px] lg:min-h-0 shadow-2xs">
+                    <div className="bg-[#eef3fa] dark:bg-[#18253b] border-b border-[#b9c7da] dark:border-[#324666] px-2.5 py-1 flex flex-wrap items-center justify-between gap-2 shrink-0">
                       <div className="flex items-center gap-2">
-                        <span className="text-[12px] font-bold uppercase tracking-wide text-[#152c4e] dark:text-[#e2eaf6]">
+                        <span className="text-[11.5px] font-bold uppercase tracking-wide text-[#152c4e] dark:text-[#e2eaf6]">
                           Day Book ({dataset.vouchers.length})
                         </span>
                         <div className="inline-flex border border-[#b9c7da] dark:border-[#36496b] rounded-[3px] overflow-hidden bg-[var(--sa-surface)] no-print">
@@ -932,7 +932,7 @@ export function DashboardScreen({
                               key={t}
                               type="button"
                               onClick={() => setRecentTypeFilter(t)}
-                              className={`px-1.5 py-0.5 text-[10.5px] font-bold cursor-pointer whitespace-nowrap transition-colors ${
+                              className={`px-1.5 py-0.5 text-[10px] font-bold cursor-pointer whitespace-nowrap transition-colors ${
                                 i > 0 ? 'border-l border-[#d3deec] dark:border-[#2c3d59]' : ''
                               } ${
                                 recentTypeFilter === t
@@ -945,25 +945,25 @@ export function DashboardScreen({
                           ))}
                         </div>
                       </div>
-                      <button type="button" onClick={() => onNavigate('day_book')} className="text-[11px] font-bold text-[var(--sa-accent-text)] hover:underline cursor-pointer no-print">
+                      <button type="button" onClick={() => onNavigate('day_book')} className="text-[10.5px] font-bold text-[var(--sa-accent-text)] hover:underline cursor-pointer no-print">
                         Open Register ›
                       </button>
                     </div>
-                    <div className="flex-1 min-h-0 max-h-[340px] lg:max-h-none overflow-auto">
-                      <table className="w-full text-[12px] border-collapse">
+                    <div className="flex-1 min-h-0 max-h-[300px] lg:max-h-none overflow-auto">
+                      <table className="w-full text-[11.5px] border-collapse">
                         <thead className="sticky top-0 z-10 bg-[#f4f7fb] dark:bg-[#162238] border-b border-[#b9c7da] dark:border-[#324666]">
-                          <tr className="text-[10.5px] uppercase tracking-wider text-[var(--sa-muted)]">
-                            <th className="px-2.5 py-1.5 text-left font-bold border-r border-[#e1e8f2] dark:border-[#26354d]">Date</th>
-                            <th className="px-2.5 py-1.5 text-left font-bold border-r border-[#e1e8f2] dark:border-[#26354d]">Vch Type</th>
-                            <th className="px-2.5 py-1.5 text-left font-bold border-r border-[#e1e8f2] dark:border-[#26354d]">Vch No.</th>
-                            <th className="px-2.5 py-1.5 text-left font-bold border-r border-[#e1e8f2] dark:border-[#26354d]">Particulars</th>
-                            <th className="px-2.5 py-1.5 text-right font-bold">Amount</th>
+                          <tr className="text-[10px] uppercase tracking-wider text-[var(--sa-muted)]">
+                            <th className="px-2 py-1 text-left font-bold border-r border-[#e1e8f2] dark:border-[#26354d]">Date</th>
+                            <th className="px-2 py-1 text-left font-bold border-r border-[#e1e8f2] dark:border-[#26354d]">Vch Type</th>
+                            <th className="px-2 py-1 text-left font-bold border-r border-[#e1e8f2] dark:border-[#26354d]">Vch No.</th>
+                            <th className="px-2 py-1 text-left font-bold border-r border-[#e1e8f2] dark:border-[#26354d]">Particulars</th>
+                            <th className="px-2 py-1 text-right font-bold">Amount</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[#e3eaf3] dark:divide-[#24324b]">
                           {recentVouchers.length === 0 ? (
                             <tr>
-                              <td colSpan={5} className="px-3 py-8 text-center text-[var(--sa-muted)]">
+                              <td colSpan={5} className="px-3 py-6 text-center text-[var(--sa-muted)]">
                                 {recentTypeFilter === 'All' ? 'No vouchers recorded yet.' : `No ${recentTypeFilter} vouchers recorded yet.`}
                               </td>
                             </tr>
@@ -978,18 +978,18 @@ export function DashboardScreen({
                                 }}
                                 className={`hover:bg-[#e6eef9] dark:hover:bg-[#192842] cursor-pointer transition-colors ${idx % 2 === 1 ? 'bg-[#fafcff] dark:bg-[#131d30]' : ''}`}
                               >
-                                <td className="px-2.5 py-1.5 font-mono text-[var(--sa-muted)] whitespace-nowrap border-r border-[#e8eef6] dark:border-[#223047]">{formatDateDisplay(v.date, company.dateFormat)}</td>
-                                <td className={`px-2.5 py-1.5 font-semibold whitespace-nowrap border-r border-[#e8eef6] dark:border-[#223047] ${getVoucherTypeTextClass(v.voucherType)}`}>{v.voucherType}</td>
-                                <td className="px-2.5 py-1.5 font-mono whitespace-nowrap border-r border-[#e8eef6] dark:border-[#223047]">{v.voucherNo}</td>
-                                <td className="px-2.5 py-1.5 font-medium truncate max-w-[165px] border-r border-[#e8eef6] dark:border-[#223047]">{v.partyLedgerName || v.entries[0]?.ledgerName || v.narration || v.voucherType}</td>
-                                <td className="px-2.5 py-1.5 text-right font-mono font-bold tabular-nums whitespace-nowrap">{fmt(v.totalDebitPaise || v.totalCreditPaise)}</td>
+                                <td className="px-2 py-1 font-mono text-[var(--sa-muted)] whitespace-nowrap border-r border-[#e8eef6] dark:border-[#223047]">{formatDateDisplay(v.date, company.dateFormat)}</td>
+                                <td className={`px-2 py-1 font-semibold whitespace-nowrap border-r border-[#e8eef6] dark:border-[#223047] ${getVoucherTypeTextClass(v.voucherType)}`}>{v.voucherType}</td>
+                                <td className="px-2 py-1 font-mono whitespace-nowrap border-r border-[#e8eef6] dark:border-[#223047]">{v.voucherNo}</td>
+                                <td className="px-2 py-1 font-medium truncate max-w-[165px] border-r border-[#e8eef6] dark:border-[#223047]">{v.partyLedgerName || v.entries[0]?.ledgerName || v.narration || v.voucherType}</td>
+                                <td className="px-2 py-1 text-right font-mono font-bold tabular-nums whitespace-nowrap">{fmt(v.totalDebitPaise || v.totalCreditPaise)}</td>
                               </tr>
                             ))
                           )}
                         </tbody>
                       </table>
                     </div>
-                    <div className="mt-auto px-3 py-1.5 border-t-2 border-[#b9c7da] dark:border-[#324666] bg-[#eef3fa] dark:bg-[#18253b] flex items-center justify-between text-[11.5px] shrink-0 no-print">
+                    <div className="mt-auto px-2.5 py-1 border-t-2 border-[#b9c7da] dark:border-[#324666] bg-[#eef3fa] dark:bg-[#18253b] flex items-center justify-between text-[11px] shrink-0 no-print">
                       <span className="text-[var(--sa-muted)] font-medium">
                         {periodVouchers.length} posting entr{periodVouchers.length === 1 ? 'y' : 'ies'} in period
                       </span>
@@ -1001,18 +1001,18 @@ export function DashboardScreen({
                 </div>
 
                 {/* Column 2 (4/12): Bills Outstanding + Cash & Bank Book + GST Statutory Summary */}
-                <div className="lg:col-span-4 flex flex-col gap-2.5 min-w-0">
-                  <section className="bg-[var(--sa-surface)] border border-[#b9c7da] dark:border-[#2c3d59] rounded-[3px] overflow-hidden flex flex-col flex-1 min-h-[240px] shadow-2xs">
-                    <div className="bg-[#eef3fa] dark:bg-[#18253b] border-b border-[#b9c7da] dark:border-[#324666] px-3 py-1.5 flex items-center justify-between gap-2 shrink-0">
+                <div className="lg:col-span-4 flex flex-col gap-2 min-w-0 lg:h-full lg:min-h-0">
+                  <section className="bg-[var(--sa-surface)] border border-[#b9c7da] dark:border-[#2c3d59] rounded-[3px] overflow-hidden flex flex-col flex-1 min-h-[190px] lg:min-h-0 shadow-2xs">
+                    <div className="bg-[#eef3fa] dark:bg-[#18253b] border-b border-[#b9c7da] dark:border-[#324666] px-2.5 py-1 flex items-center justify-between gap-2 shrink-0">
                       <div className="flex items-center gap-2">
-                        <span className="text-[12px] font-bold uppercase tracking-wide text-[#152c4e] dark:text-[#e2eaf6]">
+                        <span className="text-[11.5px] font-bold uppercase tracking-wide text-[#152c4e] dark:text-[#e2eaf6]">
                           Bills Outstandings
                         </span>
                         <div className="inline-flex border border-[#b9c7da] dark:border-[#36496b] rounded-[3px] overflow-hidden bg-[var(--sa-surface)] no-print">
                           <button
                             type="button"
                             onClick={() => setOsView('receivables')}
-                            className={`px-2 py-0.5 text-[10.5px] font-bold cursor-pointer whitespace-nowrap transition-colors ${
+                            className={`px-1.5 py-0.5 text-[10px] font-bold cursor-pointer whitespace-nowrap transition-colors ${
                               osView === 'receivables'
                                 ? 'bg-[#152c4e] dark:bg-[#0d7468] text-white'
                                 : 'text-[var(--sa-text-secondary)] hover:bg-[var(--sa-surface-hover)]'
@@ -1023,7 +1023,7 @@ export function DashboardScreen({
                           <button
                             type="button"
                             onClick={() => setOsView('payables')}
-                            className={`px-2 py-0.5 text-[10.5px] font-bold cursor-pointer whitespace-nowrap border-l border-[#d3deec] dark:border-[#2c3d59] transition-colors ${
+                            className={`px-1.5 py-0.5 text-[10px] font-bold cursor-pointer whitespace-nowrap border-l border-[#d3deec] dark:border-[#2c3d59] transition-colors ${
                               osView === 'payables'
                                 ? 'bg-[#152c4e] dark:bg-[#0d7468] text-white'
                                 : 'text-[var(--sa-text-secondary)] hover:bg-[var(--sa-surface-hover)]'
@@ -1033,23 +1033,23 @@ export function DashboardScreen({
                           </button>
                         </div>
                       </div>
-                      <button type="button" onClick={() => onNavigate('report_outstanding', { reportTab: osView })} className="text-[11px] font-bold text-[var(--sa-accent-text)] hover:underline cursor-pointer no-print">
+                      <button type="button" onClick={() => onNavigate('report_outstanding', { reportTab: osView })} className="text-[10.5px] font-bold text-[var(--sa-accent-text)] hover:underline cursor-pointer no-print">
                         Ageing ›
                       </button>
                     </div>
-                    <div className="flex-1 min-h-0 max-h-[300px] lg:max-h-none overflow-auto">
-                      <table className="w-full text-[12px] border-collapse">
+                    <div className="flex-1 min-h-0 max-h-[260px] lg:max-h-none overflow-auto">
+                      <table className="w-full text-[11.5px] border-collapse">
                         <thead className="sticky top-0 z-10 bg-[#f4f7fb] dark:bg-[#162238] border-b border-[#b9c7da] dark:border-[#324666]">
-                          <tr className="text-[10.5px] uppercase tracking-wider text-[var(--sa-muted)]">
-                            <th className="px-2.5 py-1.5 text-left font-bold border-r border-[#e1e8f2] dark:border-[#26354d]">Date</th>
-                            <th className="px-2.5 py-1.5 text-left font-bold border-r border-[#e1e8f2] dark:border-[#26354d]">Party Account</th>
-                            <th className="px-2.5 py-1.5 text-right font-bold border-r border-[#e1e8f2] dark:border-[#26354d]">Age</th>
-                            <th className="px-2.5 py-1.5 text-right font-bold">Pending</th>
+                          <tr className="text-[10px] uppercase tracking-wider text-[var(--sa-muted)]">
+                            <th className="px-2 py-1 text-left font-bold border-r border-[#e1e8f2] dark:border-[#26354d]">Date</th>
+                            <th className="px-2 py-1 text-left font-bold border-r border-[#e1e8f2] dark:border-[#26354d]">Party Account</th>
+                            <th className="px-2 py-1 text-right font-bold border-r border-[#e1e8f2] dark:border-[#26354d]">Age</th>
+                            <th className="px-2 py-1 text-right font-bold">Pending</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[#e3eaf3] dark:divide-[#24324b]">
                           {activeOutstandings.length === 0 ? (
-                            <tr><td colSpan={4} className="px-3 py-8 text-center text-[var(--sa-muted)]">No pending {osView}.</td></tr>
+                            <tr><td colSpan={4} className="px-3 py-6 text-center text-[var(--sa-muted)]">No pending {osView}.</td></tr>
                           ) : (
                             activeOutstandings.slice(0, 15).map((o, idx) => (
                               <tr
@@ -1057,46 +1057,46 @@ export function DashboardScreen({
                                 onClick={() => onNavigate('report_ledger', { ledgerId: o.partyLedgerId })}
                                 className={`hover:bg-[#e6eef9] dark:hover:bg-[#192842] cursor-pointer transition-colors ${idx % 2 === 1 ? 'bg-[#fafcff] dark:bg-[#131d30]' : ''}`}
                               >
-                                <td className="px-2.5 py-1.5 font-mono text-[var(--sa-muted)] whitespace-nowrap border-r border-[#e8eef6] dark:border-[#223047]">{o.date === '2020-01-01' ? 'Op.' : formatDateDisplay(o.date, company.dateFormat)}</td>
-                                <td className="px-2.5 py-1.5 font-semibold truncate max-w-[145px] border-r border-[#e8eef6] dark:border-[#223047]" title={`${o.partyLedgerName} (${o.billRef})`}>{o.partyLedgerName}</td>
-                                <td className={`px-2.5 py-1.5 text-right font-mono whitespace-nowrap border-r border-[#e8eef6] dark:border-[#223047] ${o.ageDays > 30 ? 'text-[var(--sa-danger)] font-bold' : 'text-[var(--sa-muted)]'}`}>
+                                <td className="px-2 py-1 font-mono text-[var(--sa-muted)] whitespace-nowrap border-r border-[#e8eef6] dark:border-[#223047]">{o.date === '2020-01-01' ? 'Op.' : formatDateDisplay(o.date, company.dateFormat)}</td>
+                                <td className="px-2 py-1 font-semibold truncate max-w-[140px] border-r border-[#e8eef6] dark:border-[#223047]" title={`${o.partyLedgerName} (${o.billRef})`}>{o.partyLedgerName}</td>
+                                <td className={`px-2 py-1 text-right font-mono whitespace-nowrap border-r border-[#e8eef6] dark:border-[#223047] ${o.ageDays > 30 ? 'text-[var(--sa-danger)] font-bold' : 'text-[var(--sa-muted)]'}`}>
                                   {o.ageDays}d{o.ageDays > 30 ? '!' : ''}
                                 </td>
-                                <td className="px-2.5 py-1.5 text-right font-mono font-bold tabular-nums whitespace-nowrap">{fmt(o.pendingPaise)}</td>
+                                <td className="px-2 py-1 text-right font-mono font-bold tabular-nums whitespace-nowrap">{fmt(o.pendingPaise)}</td>
                               </tr>
                             ))
                           )}
                         </tbody>
                       </table>
                     </div>
-                    <div className="mt-auto px-3 py-1.5 border-t-2 border-[#b9c7da] dark:border-[#324666] bg-[#eef3fa] dark:bg-[#18253b] flex items-center justify-between text-[11.5px] shrink-0">
-                      <span className="font-bold text-[#152c4e] dark:text-[#cbd8ea]">
+                    <div className="mt-auto px-2.5 py-1 border-t-2 border-[#b9c7da] dark:border-[#324666] bg-[#eef3fa] dark:bg-[#18253b] flex items-center justify-between text-[11px] shrink-0">
+                      <span className="font-bold text-[#152c4e] dark:text-[#cbd8ea] truncate">
                         Total {osView === 'receivables' ? 'Receivable' : 'Payable'} ({activeOutstandings.length} bills)
                       </span>
-                      <span className="font-mono font-bold tabular-nums text-[#152c4e] dark:text-white">
+                      <span className="font-mono font-bold tabular-nums text-[#152c4e] dark:text-white shrink-0">
                         {fmt(osView === 'receivables' ? totalReceivablePaise : totalPayablePaise)}
                       </span>
                     </div>
                   </section>
 
                   <section className="bg-[var(--sa-surface)] border border-[#b9c7da] dark:border-[#2c3d59] rounded-[3px] overflow-hidden flex flex-col shrink-0 shadow-2xs">
-                    <div className="bg-[#eef3fa] dark:bg-[#18253b] border-b border-[#b9c7da] dark:border-[#324666] px-3 py-1.5 flex items-center justify-between gap-2 shrink-0">
-                      <span className="text-[12px] font-bold uppercase tracking-wide text-[#152c4e] dark:text-[#e2eaf6]">
+                    <div className="bg-[#eef3fa] dark:bg-[#18253b] border-b border-[#b9c7da] dark:border-[#324666] px-2.5 py-1 flex items-center justify-between gap-2 shrink-0">
+                      <span className="text-[11.5px] font-bold uppercase tracking-wide text-[#152c4e] dark:text-[#e2eaf6]">
                         Cash &amp; Bank Balances
                       </span>
-                      <button type="button" onClick={() => onNavigate('report_cash_bank', { reportTab: 'bank' })} className="text-[11px] font-bold text-[var(--sa-accent-text)] hover:underline cursor-pointer no-print">
+                      <button type="button" onClick={() => onNavigate('report_cash_bank', { reportTab: 'bank' })} className="text-[10.5px] font-bold text-[var(--sa-accent-text)] hover:underline cursor-pointer no-print">
                         Cash/Bank Book ›
                       </button>
                     </div>
-                    <div className="max-h-[200px] overflow-y-auto">
+                    <div className="max-h-[115px] overflow-y-auto">
                       {[...cashRows, ...bankRows].length === 0 ? (
-                        <div className="px-3 py-5 text-center text-[12px] text-[var(--sa-muted)]">No Cash or Bank accounts configured.</div>
+                        <div className="px-3 py-4 text-center text-[11.5px] text-[var(--sa-muted)]">No Cash or Bank accounts configured.</div>
                       ) : (
-                        <table className="w-full text-[12px] border-collapse">
-                          <thead className="bg-[#f4f7fb] dark:bg-[#162238] border-b border-[#d3deec] dark:border-[#2a3b56]">
-                            <tr className="text-[10.5px] uppercase tracking-wider text-[var(--sa-muted)]">
-                              <th className="px-2.5 py-1 text-left font-bold border-r border-[#e1e8f2] dark:border-[#26354d]">Ledger Account</th>
-                              <th className="px-2.5 py-1 text-right font-bold">Closing Bal.</th>
+                        <table className="w-full text-[11.5px] border-collapse">
+                          <thead className="sticky top-0 bg-[#f4f7fb] dark:bg-[#162238] border-b border-[#d3deec] dark:border-[#2a3b56]">
+                            <tr className="text-[10px] uppercase tracking-wider text-[var(--sa-muted)]">
+                              <th className="px-2 py-0.5 text-left font-bold border-r border-[#e1e8f2] dark:border-[#26354d]">Ledger Account</th>
+                              <th className="px-2 py-0.5 text-right font-bold">Closing Bal.</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[#e3eaf3] dark:divide-[#24324b]">
@@ -1106,11 +1106,13 @@ export function DashboardScreen({
                                 onClick={() => onNavigate('report_ledger', { ledgerId: r.ledger.id })}
                                 className={`hover:bg-[#e6eef9] dark:hover:bg-[#192842] cursor-pointer transition-colors ${idx % 2 === 1 ? 'bg-[#fafcff] dark:bg-[#131d30]' : ''}`}
                               >
-                                <td className="px-2.5 py-1.5 border-r border-[#e8eef6] dark:border-[#223047]">
-                                  <div className="font-semibold truncate leading-tight">{r.ledger.name}</div>
-                                  <div className="text-[10px] text-[var(--sa-muted)] truncate">{r.groupName}</div>
+                                <td className="px-2 py-1 border-r border-[#e8eef6] dark:border-[#223047]">
+                                  <div className="flex items-baseline justify-between gap-2 min-w-0">
+                                    <span className="font-semibold truncate">{r.ledger.name}</span>
+                                    <span className="text-[9.5px] text-[var(--sa-muted)] shrink-0">{r.groupName}</span>
+                                  </div>
                                 </td>
-                                <td className={`px-2.5 py-1.5 text-right font-mono font-bold tabular-nums whitespace-nowrap ${r.closingSignedDr < 0 ? 'text-[var(--sa-danger)]' : 'text-[var(--sa-text)]'}`}>
+                                <td className={`px-2 py-1 text-right font-mono font-bold tabular-nums whitespace-nowrap ${r.closingSignedDr < 0 ? 'text-[var(--sa-danger)]' : 'text-[var(--sa-text)]'}`}>
                                   {formatDrCr(r.closingSignedDr, { symbol: sym, decimals: dec, showZero: true })}
                                 </td>
                               </tr>
@@ -1119,7 +1121,7 @@ export function DashboardScreen({
                         </table>
                       )}
                     </div>
-                    <div className="mt-auto px-3 py-1.5 border-t-2 border-[#b9c7da] dark:border-[#324666] bg-[#eef3fa] dark:bg-[#18253b] flex items-center justify-between text-[11.5px] shrink-0">
+                    <div className="mt-auto px-2.5 py-1 border-t-2 border-[#b9c7da] dark:border-[#324666] bg-[#eef3fa] dark:bg-[#18253b] flex items-center justify-between text-[11px] shrink-0">
                       {unreconciledCount > 0 ? (
                         <>
                           <span className="text-[var(--sa-warning)] font-bold">{unreconciledCount} unreconciled item(s)</span>
@@ -1138,49 +1140,49 @@ export function DashboardScreen({
 
                   {/* Classic 4-Column GST Tax Ledger Matrix */}
                   <section className="bg-[var(--sa-surface)] border border-[#b9c7da] dark:border-[#2c3d59] rounded-[3px] overflow-hidden flex flex-col shrink-0 shadow-2xs">
-                    <div className="bg-[#eef3fa] dark:bg-[#18253b] border-b border-[#b9c7da] dark:border-[#324666] px-3 py-1.5 flex items-center justify-between gap-2 shrink-0">
-                      <span className="text-[12px] font-bold uppercase tracking-wide text-[#152c4e] dark:text-[#e2eaf6]">
+                    <div className="bg-[#eef3fa] dark:bg-[#18253b] border-b border-[#b9c7da] dark:border-[#324666] px-2.5 py-1 flex items-center justify-between gap-2 shrink-0">
+                      <span className="text-[11.5px] font-bold uppercase tracking-wide text-[#152c4e] dark:text-[#e2eaf6]">
                         GST Tax Matrix (GSTR-3B)
                       </span>
-                      <button type="button" onClick={() => onNavigate('report_gst')} className="text-[11px] font-bold text-[var(--sa-accent-text)] hover:underline cursor-pointer no-print">
+                      <button type="button" onClick={() => onNavigate('report_gst')} className="text-[10.5px] font-bold text-[var(--sa-accent-text)] hover:underline cursor-pointer no-print">
                         Open GST ›
                       </button>
                     </div>
-                    <table className="w-full text-[11.5px] border-collapse">
+                    <table className="w-full text-[11px] border-collapse">
                       <thead>
-                        <tr className="bg-[#f4f7fb] dark:bg-[#162238] border-b border-[#d3deec] dark:border-[#2a3b56] text-[10.5px] uppercase tracking-wider text-[var(--sa-muted)]">
-                          <th className="px-2.5 py-1 text-left font-bold border-r border-[#e1e8f2] dark:border-[#26354d]">Head</th>
-                          <th className="px-2.5 py-1 text-right font-bold border-r border-[#e1e8f2] dark:border-[#26354d]">Output</th>
-                          <th className="px-2.5 py-1 text-right font-bold border-r border-[#e1e8f2] dark:border-[#26354d]">Input ITC</th>
-                          <th className="px-2.5 py-1 text-right font-bold">Net</th>
+                        <tr className="bg-[#f4f7fb] dark:bg-[#162238] border-b border-[#d3deec] dark:border-[#2a3b56] text-[10px] uppercase tracking-wider text-[var(--sa-muted)]">
+                          <th className="px-2 py-0.5 text-left font-bold border-r border-[#e1e8f2] dark:border-[#26354d]">Head</th>
+                          <th className="px-2 py-0.5 text-right font-bold border-r border-[#e1e8f2] dark:border-[#26354d]">Output</th>
+                          <th className="px-2 py-0.5 text-right font-bold border-r border-[#e1e8f2] dark:border-[#26354d]">Input ITC</th>
+                          <th className="px-2 py-0.5 text-right font-bold">Net</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#e3eaf3] dark:divide-[#24324b] font-mono tabular-nums">
                         <tr onClick={() => onNavigate('report_gst')} className="hover:bg-[#e6eef9] dark:hover:bg-[#192842] cursor-pointer">
-                          <td className="px-2.5 py-1 font-sans font-semibold border-r border-[#e8eef6] dark:border-[#223047]">CGST</td>
-                          <td className="px-2.5 py-1 text-right border-r border-[#e8eef6] dark:border-[#223047]">{fmt(gst.outputCgst)}</td>
-                          <td className="px-2.5 py-1 text-right text-[var(--sa-accent-text)] border-r border-[#e8eef6] dark:border-[#223047]">{fmt(gst.inputCgst)}</td>
-                          <td className="px-2.5 py-1 text-right font-bold">{fmt(gst.netPayableCgst)}</td>
+                          <td className="px-2 py-[3px] font-sans font-semibold border-r border-[#e8eef6] dark:border-[#223047]">CGST</td>
+                          <td className="px-2 py-[3px] text-right border-r border-[#e8eef6] dark:border-[#223047]">{fmt(gst.outputCgst)}</td>
+                          <td className="px-2 py-[3px] text-right text-[var(--sa-accent-text)] border-r border-[#e8eef6] dark:border-[#223047]">{fmt(gst.inputCgst)}</td>
+                          <td className="px-2 py-[3px] text-right font-bold">{fmt(gst.netPayableCgst)}</td>
                         </tr>
                         <tr onClick={() => onNavigate('report_gst')} className="bg-[#fafcff] dark:bg-[#131d30] hover:bg-[#e6eef9] dark:hover:bg-[#192842] cursor-pointer">
-                          <td className="px-2.5 py-1 font-sans font-semibold border-r border-[#e8eef6] dark:border-[#223047]">SGST</td>
-                          <td className="px-2.5 py-1 text-right border-r border-[#e8eef6] dark:border-[#223047]">{fmt(gst.outputSgst)}</td>
-                          <td className="px-2.5 py-1 text-right text-[var(--sa-accent-text)] border-r border-[#e8eef6] dark:border-[#223047]">{fmt(gst.inputSgst)}</td>
-                          <td className="px-2.5 py-1 text-right font-bold">{fmt(gst.netPayableSgst)}</td>
+                          <td className="px-2 py-[3px] font-sans font-semibold border-r border-[#e8eef6] dark:border-[#223047]">SGST</td>
+                          <td className="px-2 py-[3px] text-right border-r border-[#e8eef6] dark:border-[#223047]">{fmt(gst.outputSgst)}</td>
+                          <td className="px-2 py-[3px] text-right text-[var(--sa-accent-text)] border-r border-[#e8eef6] dark:border-[#223047]">{fmt(gst.inputSgst)}</td>
+                          <td className="px-2 py-[3px] text-right font-bold">{fmt(gst.netPayableSgst)}</td>
                         </tr>
                         <tr onClick={() => onNavigate('report_gst')} className="hover:bg-[#e6eef9] dark:hover:bg-[#192842] cursor-pointer">
-                          <td className="px-2.5 py-1 font-sans font-semibold border-r border-[#e8eef6] dark:border-[#223047]">IGST</td>
-                          <td className="px-2.5 py-1 text-right border-r border-[#e8eef6] dark:border-[#223047]">{fmt(gst.outputIgst)}</td>
-                          <td className="px-2.5 py-1 text-right text-[var(--sa-accent-text)] border-r border-[#e8eef6] dark:border-[#223047]">{fmt(gst.inputIgst)}</td>
-                          <td className="px-2.5 py-1 text-right font-bold">{fmt(gst.netPayableIgst)}</td>
+                          <td className="px-2 py-[3px] font-sans font-semibold border-r border-[#e8eef6] dark:border-[#223047]">IGST</td>
+                          <td className="px-2 py-[3px] text-right border-r border-[#e8eef6] dark:border-[#223047]">{fmt(gst.outputIgst)}</td>
+                          <td className="px-2 py-[3px] text-right text-[var(--sa-accent-text)] border-r border-[#e8eef6] dark:border-[#223047]">{fmt(gst.inputIgst)}</td>
+                          <td className="px-2 py-[3px] text-right font-bold">{fmt(gst.netPayableIgst)}</td>
                         </tr>
                       </tbody>
                     </table>
-                    <div className="mt-auto px-3 py-1.5 border-t-2 border-[#b9c7da] dark:border-[#324666] bg-[#eef3fa] dark:bg-[#18253b] flex items-center justify-between text-[11.5px] shrink-0">
-                      <span className="font-bold text-[#152c4e] dark:text-[#cbd8ea]">
+                    <div className="mt-auto px-2.5 py-1 border-t-2 border-[#b9c7da] dark:border-[#324666] bg-[#eef3fa] dark:bg-[#18253b] flex items-center justify-between gap-2 text-[11px] shrink-0">
+                      <span className="font-bold text-[#152c4e] dark:text-[#cbd8ea] truncate">
                         {gst.netTotalPayable >= 0 ? 'Net GST Payable' : 'Excess ITC Credit'} <span className="font-mono font-normal text-[var(--sa-muted)]">({gst.b2bCount} B2B · {gst.b2cCount} B2C)</span>
                       </span>
-                      <span className={`font-mono font-bold tabular-nums ${gst.netTotalPayable > 0 ? 'text-[var(--sa-warning)]' : 'text-[var(--sa-accent-text)]'}`}>
+                      <span className={`font-mono font-bold tabular-nums shrink-0 ${gst.netTotalPayable > 0 ? 'text-[var(--sa-warning)]' : 'text-[var(--sa-accent-text)]'}`}>
                         {fmt(Math.abs(gst.netTotalPayable))}
                       </span>
                     </div>
@@ -1188,17 +1190,17 @@ export function DashboardScreen({
                 </div>
 
                 {/* Column 3 (3/12): Financial Ratios + Stock Watch + Classic Reports Index */}
-                <div className="lg:col-span-3 flex flex-col gap-2.5 min-w-0">
+                <div className="lg:col-span-3 flex flex-col gap-2 min-w-0 lg:h-full lg:min-h-0">
                   <section className="bg-[var(--sa-surface)] border border-[#b9c7da] dark:border-[#2c3d59] rounded-[3px] overflow-hidden shrink-0 shadow-2xs">
-                    <div className="bg-[#eef3fa] dark:bg-[#18253b] border-b border-[#b9c7da] dark:border-[#324666] px-3 py-1.5 flex items-center justify-between gap-2">
-                      <span className="text-[12px] font-bold uppercase tracking-wide text-[#152c4e] dark:text-[#e2eaf6]">
+                    <div className="bg-[#eef3fa] dark:bg-[#18253b] border-b border-[#b9c7da] dark:border-[#324666] px-2.5 py-1 flex items-center justify-between gap-2">
+                      <span className="text-[11.5px] font-bold uppercase tracking-wide text-[#152c4e] dark:text-[#e2eaf6]">
                         Key Financial Ratios
                       </span>
-                      <button type="button" onClick={() => onNavigate('report_ratio')} className="text-[11px] font-bold text-[var(--sa-accent-text)] hover:underline cursor-pointer no-print">
+                      <button type="button" onClick={() => onNavigate('report_ratio')} className="text-[10.5px] font-bold text-[var(--sa-accent-text)] hover:underline cursor-pointer no-print">
                         Ratio Sheet ›
                       </button>
                     </div>
-                    <table className="w-full text-[12px] border-collapse">
+                    <table className="w-full text-[11px] border-collapse">
                       <tbody className="divide-y divide-[#e3eaf3] dark:divide-[#24324b]">
                         {[
                           { label: gst.netTotalPayable >= 0 ? 'Net GST Payable' : 'Excess GST ITC', val: fmt(Math.abs(gst.netTotalPayable)), cls: gst.netTotalPayable > 0 ? 'text-[var(--sa-warning)]' : 'text-[var(--sa-accent-text)]', onClick: () => onNavigate('report_gst') },
@@ -1215,8 +1217,8 @@ export function DashboardScreen({
                             onClick={item.onClick}
                             className={`hover:bg-[#e6eef9] dark:hover:bg-[#192842] cursor-pointer transition-colors ${idx % 2 === 1 ? 'bg-[#fafcff] dark:bg-[#131d30]' : ''}`}
                           >
-                            <td className="px-2.5 py-1.5 font-medium text-[var(--sa-text-secondary)] truncate border-r border-[#e8eef6] dark:border-[#223047]">{item.label}</td>
-                            <td className={`px-2.5 py-1.5 text-right font-mono font-bold tabular-nums whitespace-nowrap ${item.cls}`}>{item.val}</td>
+                            <td className="px-2.5 py-[3px] font-medium text-[var(--sa-text-secondary)] truncate border-r border-[#e8eef6] dark:border-[#223047]">{item.label}</td>
+                            <td className={`px-2.5 py-[3px] text-right font-mono font-bold tabular-nums whitespace-nowrap ${item.cls}`}>{item.val}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -1224,53 +1226,53 @@ export function DashboardScreen({
                   </section>
 
                   <section className="bg-[var(--sa-surface)] border border-[#b9c7da] dark:border-[#2c3d59] rounded-[3px] overflow-hidden flex flex-col shrink-0 shadow-2xs">
-                    <div className="bg-[#eef3fa] dark:bg-[#18253b] border-b border-[#b9c7da] dark:border-[#324666] px-3 py-1.5 flex items-center justify-between gap-2 shrink-0">
-                      <span className="text-[12px] font-bold uppercase tracking-wide text-[#152c4e] dark:text-[#e2eaf6]">
+                    <div className="bg-[#eef3fa] dark:bg-[#18253b] border-b border-[#b9c7da] dark:border-[#324666] px-2.5 py-1 flex items-center justify-between gap-2 shrink-0">
+                      <span className="text-[11.5px] font-bold uppercase tracking-wide text-[#152c4e] dark:text-[#e2eaf6]">
                         {lowStockAlerts.length > 0 ? `Stock Alerts (${lowStockAlerts.length})` : 'Stock Valuation'}
                       </span>
-                      <button type="button" onClick={() => onNavigate('report_stock_summary')} className="text-[11px] font-bold text-[var(--sa-accent-text)] hover:underline cursor-pointer no-print">
+                      <button type="button" onClick={() => onNavigate('report_stock_summary')} className="text-[10.5px] font-bold text-[var(--sa-accent-text)] hover:underline cursor-pointer no-print">
                         Stock Summary ›
                       </button>
                     </div>
-                    <div className="max-h-[180px] overflow-y-auto">
+                    <div className="max-h-[104px] overflow-y-auto">
                       {lowStockAlerts.length > 0 ? (
-                        <table className="w-full text-[12px] border-collapse">
+                        <table className="w-full text-[11px] border-collapse">
                           <tbody className="divide-y divide-[#e3eaf3] dark:divide-[#24324b]">
                             {lowStockAlerts.slice(0, 6).map((s, idx) => (
                               <tr key={s.item.id} onClick={() => onNavigate('report_stock_ledger', { reportTab: s.item.id })} className={`hover:bg-[#e6eef9] dark:hover:bg-[#192842] cursor-pointer ${idx % 2 === 1 ? 'bg-[#fafcff] dark:bg-[#131d30]' : ''}`}>
-                                <td className="px-2.5 py-1.5 font-medium truncate max-w-[140px] border-r border-[#e8eef6] dark:border-[#223047]">{s.item.name}</td>
-                                <td className="px-2.5 py-1.5 text-right font-mono font-bold tabular-nums text-[var(--sa-warning)] whitespace-nowrap">{s.closingQty} {s.item.unitSymbol}</td>
+                                <td className="px-2.5 py-[3px] font-medium truncate max-w-[140px] border-r border-[#e8eef6] dark:border-[#223047]">{s.item.name}</td>
+                                <td className="px-2.5 py-[3px] text-right font-mono font-bold tabular-nums text-[var(--sa-warning)] whitespace-nowrap">{s.closingQty} {s.item.unitSymbol}</td>
                               </tr>
                             ))}
                           </tbody>
                         </table>
                       ) : topStockItems.length > 0 ? (
-                        <table className="w-full text-[12px] border-collapse">
+                        <table className="w-full text-[11px] border-collapse">
                           <tbody className="divide-y divide-[#e3eaf3] dark:divide-[#24324b]">
                             {topStockItems.map((s, idx) => (
                               <tr key={s.item.id} onClick={() => onNavigate('report_stock_ledger', { reportTab: s.item.id })} className={`hover:bg-[#e6eef9] dark:hover:bg-[#192842] cursor-pointer ${idx % 2 === 1 ? 'bg-[#fafcff] dark:bg-[#131d30]' : ''}`}>
-                                <td className="px-2.5 py-1.5 font-medium truncate max-w-[140px] border-r border-[#e8eef6] dark:border-[#223047]">{s.item.name}</td>
-                                <td className="px-2.5 py-1.5 text-right font-mono font-bold tabular-nums whitespace-nowrap">{fmt(s.closingValuePaise)}</td>
+                                <td className="px-2.5 py-[3px] font-medium truncate max-w-[140px] border-r border-[#e8eef6] dark:border-[#223047]">{s.item.name}</td>
+                                <td className="px-2.5 py-[3px] text-right font-mono font-bold tabular-nums whitespace-nowrap">{fmt(s.closingValuePaise)}</td>
                               </tr>
                             ))}
                           </tbody>
                         </table>
                       ) : (
-                        <div className="px-3 py-4 text-[12px] text-[var(--sa-muted)] text-center">No stock items configured yet.</div>
+                        <div className="px-3 py-3 text-[11.5px] text-[var(--sa-muted)] text-center">No stock items configured yet.</div>
                       )}
                     </div>
                   </section>
 
-                  <section className="bg-[var(--sa-surface)] border border-[#b9c7da] dark:border-[#2c3d59] rounded-[3px] overflow-hidden flex flex-col flex-1 shadow-2xs no-print">
-                    <div className="bg-[#eef3fa] dark:bg-[#18253b] border-b border-[#b9c7da] dark:border-[#324666] px-3 py-1.5 flex items-center justify-between gap-2 shrink-0">
-                      <span className="text-[12px] font-bold uppercase tracking-wide text-[#152c4e] dark:text-[#e2eaf6]">
+                  <section className="bg-[var(--sa-surface)] border border-[#b9c7da] dark:border-[#2c3d59] rounded-[3px] overflow-hidden flex flex-col flex-1 min-h-0 shadow-2xs no-print">
+                    <div className="bg-[#eef3fa] dark:bg-[#18253b] border-b border-[#b9c7da] dark:border-[#324666] px-2.5 py-1 flex items-center justify-between gap-2 shrink-0">
+                      <span className="text-[11.5px] font-bold uppercase tracking-wide text-[#152c4e] dark:text-[#e2eaf6]">
                         Statements &amp; Statutory
                       </span>
-                      <button type="button" onClick={() => onNavigate('reports_hub')} className="text-[11px] font-bold text-[var(--sa-accent-text)] hover:underline cursor-pointer">
+                      <button type="button" onClick={() => onNavigate('reports_hub')} className="text-[10.5px] font-bold text-[var(--sa-accent-text)] hover:underline cursor-pointer">
                         All Reports ›
                       </button>
                     </div>
-                    <div className="divide-y divide-[#e3eaf3] dark:divide-[#24324b] text-[12px] flex-1 min-h-0 overflow-y-auto">
+                    <div className="divide-y divide-[#e3eaf3] dark:divide-[#24324b] text-[11px] flex-1 min-h-0 overflow-y-auto">
                       {(recentReports.length >= 6
                         ? recentReports.slice(0, 7)
                         : [
@@ -1291,24 +1293,24 @@ export function DashboardScreen({
                           key={rep.screen}
                           type="button"
                           onClick={() => onNavigate(rep.screen)}
-                          className={`w-full px-3 py-1.5 flex items-center justify-between text-left hover:bg-[#e6eef9] dark:hover:bg-[#192842] cursor-pointer gap-2 transition-colors ${idx % 2 === 1 ? 'bg-[#fafcff] dark:bg-[#131d30]' : ''}`}
+                          className={`w-full px-2.5 py-[3.5px] flex items-center justify-between text-left hover:bg-[#e6eef9] dark:hover:bg-[#192842] cursor-pointer gap-2 transition-colors ${idx % 2 === 1 ? 'bg-[#fafcff] dark:bg-[#131d30]' : ''}`}
                         >
                           <span className="font-semibold truncate">{rep.title}</span>
-                          <span className="font-mono text-[10.5px] font-bold text-[var(--sa-accent-text)] shrink-0">Open ›</span>
+                          <span className="font-mono text-[10px] font-bold text-[var(--sa-accent-text)] shrink-0">Open ›</span>
                         </button>
                       ))}
                     </div>
-                    <div className="mt-auto p-2 border-t-2 border-[#b9c7da] dark:border-[#324666] bg-[#eef3fa] dark:bg-[#18253b] grid grid-cols-2 gap-1.5 shrink-0">
-                      <button type="button" onClick={() => onNavigate('report_gst')} className="px-2 py-1.5 rounded-[3px] border border-[#b9c7da] dark:border-[#36496b] bg-[var(--sa-surface)] hover:bg-[#e6eef9] dark:hover:bg-[#192842] text-[11px] font-semibold text-left truncate cursor-pointer transition-colors">
+                    <div className="mt-auto p-1.5 border-t-2 border-[#b9c7da] dark:border-[#324666] bg-[#eef3fa] dark:bg-[#18253b] grid grid-cols-2 gap-1 shrink-0">
+                      <button type="button" onClick={() => onNavigate('report_gst')} className="px-2 py-1 rounded-[3px] border border-[#b9c7da] dark:border-[#36496b] bg-[var(--sa-surface)] hover:bg-[#e6eef9] dark:hover:bg-[#192842] text-[10.5px] font-semibold text-left truncate cursor-pointer transition-colors">
                         GST &amp; E-Invoice
                       </button>
-                      <button type="button" onClick={() => onNavigate('statutory_utilities')} className="px-2 py-1.5 rounded-[3px] border border-[#b9c7da] dark:border-[#36496b] bg-[var(--sa-surface)] hover:bg-[#e6eef9] dark:hover:bg-[#192842] text-[11px] font-semibold text-left truncate cursor-pointer transition-colors">
+                      <button type="button" onClick={() => onNavigate('statutory_utilities')} className="px-2 py-1 rounded-[3px] border border-[#b9c7da] dark:border-[#36496b] bg-[var(--sa-surface)] hover:bg-[#e6eef9] dark:hover:bg-[#192842] text-[10.5px] font-semibold text-left truncate cursor-pointer transition-colors">
                         GSTR-9 / TDS / PF
                       </button>
-                      <button type="button" onClick={() => onNavigate('advanced_inventory')} className="px-2 py-1.5 rounded-[3px] border border-[#b9c7da] dark:border-[#36496b] bg-[var(--sa-surface)] hover:bg-[#e6eef9] dark:hover:bg-[#192842] text-[11px] font-semibold text-left truncate cursor-pointer transition-colors">
+                      <button type="button" onClick={() => onNavigate('advanced_inventory')} className="px-2 py-1 rounded-[3px] border border-[#b9c7da] dark:border-[#36496b] bg-[var(--sa-surface)] hover:bg-[#e6eef9] dark:hover:bg-[#192842] text-[10.5px] font-semibold text-left truncate cursor-pointer transition-colors">
                         Stock Ageing / SO-PO
                       </button>
-                      <button type="button" onClick={() => onNavigate('power_reports')} className="px-2 py-1.5 rounded-[3px] border border-[#b9c7da] dark:border-[#36496b] bg-[var(--sa-surface)] hover:bg-[#e6eef9] dark:hover:bg-[#192842] text-[11px] font-semibold text-left truncate cursor-pointer transition-colors">
+                      <button type="button" onClick={() => onNavigate('power_reports')} className="px-2 py-1 rounded-[3px] border border-[#b9c7da] dark:border-[#36496b] bg-[var(--sa-surface)] hover:bg-[#e6eef9] dark:hover:bg-[#192842] text-[10.5px] font-semibold text-left truncate cursor-pointer transition-colors">
                         Scenario / Group Co.
                       </button>
                     </div>

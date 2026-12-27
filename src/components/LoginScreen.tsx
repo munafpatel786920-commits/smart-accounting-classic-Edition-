@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -17,6 +17,7 @@ import {
   enterAppFullscreen,
   exitAppFullscreen,
   isAppFullscreen,
+  matchesCharKey,
   subscribeAppFullscreen,
 } from '../utils/keyboard';
 import {
@@ -228,6 +229,7 @@ export function LoginScreen({
   const [loginPassword, setLoginPassword] = useState('');
 
   const [isFullscreen, setIsFullscreen] = useState<boolean>(() => isAppFullscreen());
+  const gatewayMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setIsFullscreen(isAppFullscreen());
@@ -235,6 +237,23 @@ export function LoginScreen({
       setIsFullscreen(isAppFullscreen());
     });
   }, []);
+
+  useEffect(() => {
+    if (view !== 'gateway') return;
+    const id = window.setTimeout(() => {
+      const active = document.activeElement as HTMLElement | null;
+      const inInput =
+        active &&
+        (active.tagName === 'INPUT' ||
+          active.tagName === 'TEXTAREA' ||
+          active.tagName === 'SELECT' ||
+          active.isContentEditable);
+      if (!inInput) {
+        gatewayMenuRef.current?.focus({ preventScroll: true });
+      }
+    }, 10);
+    return () => window.clearTimeout(id);
+  }, [view]);
 
   const toggleFullscreen = async () => {
     try {
@@ -356,37 +375,69 @@ export function LoginScreen({
 
       if (e.key === 'Escape' && view !== 'gateway') {
         e.preventDefault();
+        e.stopPropagation();
         setError('');
         setNotice('');
         setView('gateway');
         return;
       }
 
-      if (inInput || view !== 'gateway' || loading) return;
+      if (loading) return;
+
+      // Alt+A / Alt+L / Alt+W / Alt+F / Alt+S work from any sub-view (even inside inputs)
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        const idx = GATEWAY_OPTIONS.findIndex((o) => matchesCharKey(e, o.hotkey));
+        if (idx >= 0) {
+          e.preventDefault();
+          e.stopPropagation();
+          setActiveIndex(idx);
+          activateOption(GATEWAY_OPTIONS[idx].id);
+          return;
+        }
+      }
+
+      if (inInput) return;
+
+      // Plain A / L / W / F / S hotkeys work on Gateway, Modules, and Shortcuts screens
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && (view === 'gateway' || view === 'modules' || view === 'shortcuts')) {
+        const idx = GATEWAY_OPTIONS.findIndex((o) => matchesCharKey(e, o.hotkey));
+        if (idx >= 0) {
+          e.preventDefault();
+          e.stopPropagation();
+          setActiveIndex(idx);
+          activateOption(GATEWAY_OPTIONS[idx].id);
+          return;
+        }
+      }
+
+      if (view !== 'gateway') return;
 
       if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
         e.preventDefault();
+        e.stopPropagation();
         setActiveIndex((i) => (i + 1) % GATEWAY_OPTIONS.length);
       } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
         e.preventDefault();
+        e.stopPropagation();
         setActiveIndex((i) => (i - 1 + GATEWAY_OPTIONS.length) % GATEWAY_OPTIONS.length);
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        e.stopPropagation();
+        setActiveIndex(0);
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        e.stopPropagation();
+        setActiveIndex(GATEWAY_OPTIONS.length - 1);
       } else if (e.key === 'Enter') {
         e.preventDefault();
+        e.stopPropagation();
         const chosen = GATEWAY_OPTIONS[activeIndex];
         if (chosen) activateOption(chosen.id);
-      } else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
-        const k = e.key.toUpperCase();
-        const idx = GATEWAY_OPTIONS.findIndex((o) => o.hotkey === k);
-        if (idx >= 0) {
-          e.preventDefault();
-          setActiveIndex(idx);
-          activateOption(GATEWAY_OPTIONS[idx].id);
-        }
       }
     };
 
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [activeIndex, activateOption, loading, view]);
 
   const activeShowcase = SHOWCASE_TABS.find((t) => t.id === showcaseTab) || SHOWCASE_TABS[0];
@@ -499,27 +550,27 @@ export function LoginScreen({
       </header>
 
       {/* Main Classic Split Workspace */}
-      <main className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden px-3 sm:px-4 py-2.5 flex flex-col gap-2.5">
-        <div className="w-full flex-1 min-h-0 flex flex-col gap-2.5">
+      <main className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden px-3 sm:px-4 py-2 flex flex-col gap-2">
+        <div className="w-full flex-1 min-h-0 flex flex-col gap-2">
           {/* Primary Row: Left Accounting Ledger Specification Sheet | Right Desktop Gateway Window */}
-          <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-stretch">
+          <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-2 items-stretch">
             {/* Left Sheet: Classic Product & Capability Specification (6 cols) */}
             <section className="lg:col-span-6 min-h-0 bg-[var(--sa-surface)] border border-[#b9c7da] dark:border-[#2c3d59] rounded-[3px] overflow-hidden flex flex-col shadow-2xs">
-              <div className="bg-[#eef3fa] dark:bg-[#18253b] border-b border-[#b9c7da] dark:border-[#324666] px-4 py-1.5 flex items-center justify-between gap-2 shrink-0">
-                <span className="text-[11.5px] font-bold uppercase tracking-wide text-[#152c4e] dark:text-[#e2eaf6]">
+              <div className="bg-[#eef3fa] dark:bg-[#18253b] border-b border-[#b9c7da] dark:border-[#324666] px-3.5 py-1 flex items-center justify-between gap-2 shrink-0">
+                <span className="text-[11px] font-bold uppercase tracking-wide text-[#152c4e] dark:text-[#e2eaf6]">
                   Global Software · Accounting ERP Overview
                 </span>
-                <span className="font-mono text-[11px] font-semibold text-[var(--sa-accent-text)]">
+                <span className="font-mono text-[10.5px] font-semibold text-[var(--sa-accent-text)] whitespace-nowrap shrink-0">
                   Multi-Country Edition
                 </span>
               </div>
 
-              <div className="p-4 xl:p-5 flex-1 min-h-0 flex flex-col justify-between gap-3 overflow-y-auto">
-                <div className="space-y-2 shrink-0">
-                  <h1 className="font-display text-[21px] xl:text-[24px] leading-[1.18] font-bold tracking-tight text-[#152c4e] dark:text-white [text-wrap:balance]">
+              <div className="p-3 xl:p-4 flex-1 min-h-0 flex flex-col justify-between gap-2 overflow-y-auto lg:overflow-hidden">
+                <div className="space-y-1 shrink-0">
+                  <h1 className="font-display text-[19px] xl:text-[22px] leading-[1.16] font-bold tracking-tight text-[#152c4e] dark:text-white [text-wrap:balance]">
                     Multi-Country GST, VAT &amp; Inventory Built for Speed
                   </h1>
-                  <p className="text-[12.5px] text-[var(--sa-text-secondary)] leading-relaxed">
+                  <p className="text-[12px] text-[var(--sa-text-secondary)] leading-snug">
                     Smart Accounting (Classic Edition) unifies 22+ country tax &amp; currency presets, quantity-slab Price Lists, multi-godown billing, BOM production, and statutory reports inside one keyboard-first desktop ledger.
                   </p>
                 </div>
@@ -529,17 +580,17 @@ export function LoginScreen({
                   {AD_CAPABILITIES.map((cap, idx) => (
                     <div
                       key={cap.index}
-                      className={`px-3 py-2.5 flex flex-col justify-center gap-0.5 ${
+                      className={`px-2.5 py-2 flex flex-col justify-center gap-0.5 ${
                         idx >= 2 ? 'sm:border-t sm:border-[#cfdbe9] dark:sm:border-[#2c3d59]' : ''
                       } ${idx % 2 === 1 ? 'bg-[#fafcff] dark:bg-[#121c2e]' : ''}`}
                     >
-                      <div className="text-[12px] font-bold text-[#152c4e] dark:text-[#e2eaf6] flex items-baseline gap-1.5">
-                        <span className="font-mono text-[11px] font-bold text-[var(--sa-accent-text)]">
+                      <div className="text-[11.5px] font-bold text-[#152c4e] dark:text-[#e2eaf6] flex items-baseline gap-1.5">
+                        <span className="font-mono text-[10.5px] font-bold text-[var(--sa-accent-text)]">
                           {cap.index}.
                         </span>
                         <span>{cap.title}</span>
                       </div>
-                      <p className="text-[11.5px] text-[var(--sa-muted)] leading-snug">
+                      <p className="text-[11px] text-[var(--sa-muted)] leading-snug">
                         {cap.detail}
                       </p>
                     </div>
@@ -548,8 +599,8 @@ export function LoginScreen({
 
                 {/* Inside Suite Segmented Inspector (Clean hairline strip) */}
                 <div className="border border-[#cfdbe9] dark:border-[#2c3d59] shrink-0">
-                  <div className="px-3 py-1.5 border-b border-[#cfdbe9] dark:border-[#2c3d59] bg-[#f4f7fb] dark:bg-[#162238] flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#152c4e] dark:text-[#cbd8ea]">
+                  <div className="px-2.5 py-1 border-b border-[#cfdbe9] dark:border-[#2c3d59] bg-[#f4f7fb] dark:bg-[#162238] flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#152c4e] dark:text-[#cbd8ea]">
                       Suite Architecture
                     </span>
                     <div className="inline-flex border border-[#b9c7da] dark:border-[#36496b] rounded-[3px] overflow-hidden bg-[var(--sa-surface)]">
@@ -560,7 +611,7 @@ export function LoginScreen({
                             key={tab.id}
                             type="button"
                             onClick={() => setShowcaseTab(tab.id)}
-                            className={`px-2 py-0.5 text-[10.5px] font-bold cursor-pointer whitespace-nowrap transition-colors ${
+                            className={`px-2 py-0.5 text-[10px] font-bold cursor-pointer whitespace-nowrap transition-colors ${
                               i > 0 ? 'border-l border-[#d3deec] dark:border-[#2c3d59]' : ''
                             } ${
                               active
@@ -574,18 +625,18 @@ export function LoginScreen({
                       })}
                     </div>
                   </div>
-                  <div className="px-3 py-2 space-y-1.5 bg-[var(--sa-surface)]">
-                    <div className="text-[12px] font-bold text-[#152c4e] dark:text-[#e2eaf6] truncate">
+                  <div className="px-2.5 py-1.5 space-y-1 bg-[var(--sa-surface)]">
+                    <div className="text-[11.5px] font-bold text-[#152c4e] dark:text-[#e2eaf6] truncate">
                       {activeShowcase.headline}
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-0.5">
                       {activeShowcase.points.slice(0, 2).map((pt, i) => (
                         <div
                           key={pt}
-                          className="text-[11.5px] text-[var(--sa-text-secondary)] flex items-baseline gap-1.5 truncate"
+                          className="text-[11px] text-[var(--sa-text-secondary)] flex items-baseline gap-1.5 truncate"
                           title={pt}
                         >
-                          <span className="font-mono text-[11px] font-bold text-[var(--sa-accent-text)] shrink-0">
+                          <span className="font-mono text-[10.5px] font-bold text-[var(--sa-accent-text)] shrink-0">
                             0{i + 1}.
                           </span>
                           <span className="truncate">{pt}</span>
@@ -597,15 +648,15 @@ export function LoginScreen({
               </div>
 
               {/* Left Sheet Footer Action Bar */}
-              <div className="px-4 py-2 border-t-2 border-[#b9c7da] dark:border-[#324666] bg-[#eef3fa] dark:bg-[#18253b] flex flex-wrap items-center justify-between gap-2 shrink-0">
-                <div className="text-[11.5px] text-[var(--sa-muted)]">
+              <div className="px-3.5 py-1.5 border-t-2 border-[#b9c7da] dark:border-[#324666] bg-[#eef3fa] dark:bg-[#18253b] flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <div className="text-[11px] text-[var(--sa-muted)]">
                   Free preview without activation · Date locked to today
                 </div>
                 <button
                   type="button"
                   onClick={onStartFreeWorkspace}
                   disabled={loading}
-                  className="h-7 px-3 rounded-[3px] bg-[#0d7468] hover:bg-[#0a5e54] text-white text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                  className="h-6.5 px-3 rounded-[3px] bg-[#0d7468] hover:bg-[#0a5e54] text-white text-[11.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
                 >
                   <Play className="w-3 h-3" />
                   <span>Start Free Workspace</span>
@@ -616,10 +667,10 @@ export function LoginScreen({
             {/* Right Classic Desktop Gateway Dialog (6 cols) */}
             <section className="lg:col-span-6 min-h-0 bg-[var(--sa-surface)] border border-[#b9c7da] dark:border-[#2c3d59] rounded-[3px] shadow-2xs overflow-hidden flex flex-col">
               {/* Authoritative Financial Navy Window Title Bar */}
-              <div className="bg-[#152c4e] dark:bg-[#132238] text-white border-b border-black/25 px-3.5 py-1.5 flex items-center justify-between shrink-0">
+              <div className="bg-[#152c4e] dark:bg-[#132238] text-white border-b border-black/25 px-3.5 py-1 flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-2">
                   <ShieldCheck className="w-3.5 h-3.5 text-[#5eead4] shrink-0" />
-                  <span className="text-[11.5px] font-bold uppercase tracking-wider">
+                  <span className="text-[11px] font-bold uppercase tracking-wider">
                     {view === 'gateway'
                       ? 'Gateway of Smart Accounting'
                       : view === 'activate'
@@ -640,7 +691,7 @@ export function LoginScreen({
                       setView('gateway');
                     }}
                     aria-label="Back to gateway options"
-                    className="px-1.5 py-0.5 rounded-[2px] hover:bg-white/15 text-[11px] font-mono inline-flex items-center gap-1 cursor-pointer"
+                    className="px-1.5 py-0.5 rounded-[2px] hover:bg-white/15 text-[10.5px] font-mono inline-flex items-center gap-1 cursor-pointer"
                   >
                     <span>Esc</span>
                     <X className="w-3.5 h-3.5" />
@@ -653,17 +704,17 @@ export function LoginScreen({
               </div>
 
               {/* Dialog Body */}
-              <div className="p-4 xl:p-5 flex-1 min-h-0 flex flex-col justify-between gap-3 overflow-y-auto">
-                <div className="flex-1 flex flex-col">
+              <div className="p-3 xl:p-4 flex-1 min-h-0 flex flex-col justify-between gap-2 overflow-y-auto lg:overflow-hidden">
+                <div className="flex-1 min-h-0 flex flex-col">
                   {/* Classic Company/Software Identity Strip */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-[#cfdbe9] dark:border-[#2c3d59] shrink-0">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-[#cfdbe9] dark:border-[#2c3d59] shrink-0">
                     <div className="flex items-center gap-2.5">
-                      <BrandMark size={34} />
+                      <BrandMark size={30} />
                       <div>
-                        <h2 className="font-display text-[15px] font-bold text-[#152c4e] dark:text-white leading-tight">
+                        <h2 className="font-display text-[14.5px] font-bold text-[#152c4e] dark:text-white leading-tight">
                           Smart Accounting (Classic Edition)
                         </h2>
-                        <p className="text-[11.5px] text-[var(--sa-muted)]">
+                        <p className="text-[11px] text-[var(--sa-muted)]">
                           License Authentication &amp; Cloud Ledger Access
                         </p>
                       </div>
@@ -676,7 +727,7 @@ export function LoginScreen({
                           setNotice('');
                           setView('gateway');
                         }}
-                        className="sa-btn self-start sm:self-auto !min-h-[28px] !py-1 !px-2.5 text-[11.5px]"
+                        className="sa-btn self-start sm:self-auto !min-h-[26px] !py-0.5 !px-2.5 text-[11px]"
                       >
                         <ArrowLeft className="w-3.5 h-3.5" />
                         <span>Back (Esc)</span>
@@ -687,24 +738,28 @@ export function LoginScreen({
                   {error && (
                     <div
                       role="alert"
-                      className="mt-2.5 rounded-[3px] border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 px-3 py-1.5 text-[12px] font-medium shrink-0"
+                      className="mt-2 rounded-[3px] border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 px-2.5 py-1 text-[11.5px] font-medium shrink-0"
                     >
                       {error}
                     </div>
                   )}
 
                   {notice && (
-                    <div className="mt-2.5 rounded-[3px] border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 px-3 py-1.5 text-[12px] font-medium shrink-0">
+                    <div className="mt-2 rounded-[3px] border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 px-2.5 py-1 text-[11.5px] font-medium shrink-0">
                       {notice}
                     </div>
                   )}
 
-                  <div className="flex-1 flex flex-col justify-center">
+                  <div className="flex-1 min-h-0 flex flex-col justify-center">
                     {view === 'gateway' && (
-                      <div className="pt-3 space-y-3">
+                      <div className="pt-2 space-y-2">
                         {/* Classic Vertical Software Menu List */}
-                        <div className="border border-[#b9c7da] dark:border-[#2c3d59] rounded-[3px] overflow-hidden">
-                          <div className="bg-[#f4f7fb] dark:bg-[#162238] border-b border-[#cfdbe9] dark:border-[#2c3d59] px-3 py-1.5 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#152c4e] dark:text-[#cbd8ea]">
+                        <div
+                          ref={gatewayMenuRef}
+                          tabIndex={-1}
+                          className="border border-[#b9c7da] dark:border-[#2c3d59] rounded-[3px] overflow-hidden outline-none"
+                        >
+                          <div className="bg-[#f4f7fb] dark:bg-[#162238] border-b border-[#cfdbe9] dark:border-[#2c3d59] px-3 py-1 flex items-center justify-between text-[10.5px] font-bold uppercase tracking-wider text-[#152c4e] dark:text-[#cbd8ea]">
                             <span>Select Access Mode</span>
                             <span className="font-mono font-normal text-[var(--sa-muted)] normal-case">
                               ↑ ↓ + Enter or Hotkey
@@ -724,15 +779,15 @@ export function LoginScreen({
                                     setActiveIndex(idx);
                                     activateOption(opt.id);
                                   }}
-                                  className={`w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-3 cursor-pointer transition-colors focus-visible:outline-none ${
+                                  className={`w-full px-3 py-1.5 text-left flex items-center justify-between gap-2.5 cursor-pointer transition-colors focus-visible:outline-none ${
                                     isActive
                                       ? 'bg-[#152c4e] dark:bg-[#0f766e] text-white'
                                       : 'bg-[var(--sa-surface)] hover:bg-[#eaf1fa] dark:hover:bg-[#182740] text-[var(--sa-text)]'
                                   }`}
                                 >
-                                  <div className="flex items-center gap-3 min-w-0">
+                                  <div className="flex items-center gap-2.5 min-w-0">
                                     <span
-                                      className={`w-6 h-6 rounded-[2px] font-mono text-[12px] font-bold inline-flex items-center justify-center shrink-0 border ${
+                                      className={`w-5.5 h-5.5 rounded-[2px] font-mono text-[11.5px] font-bold inline-flex items-center justify-center shrink-0 border ${
                                         isActive
                                           ? 'bg-white/15 border-white/30 text-[#5eead4]'
                                           : 'bg-[#eef3fa] dark:bg-[#162238] border-[#c5d1e0] dark:border-[#324666] text-[#0b6e63] dark:text-[#2dd4bf]'
@@ -741,11 +796,11 @@ export function LoginScreen({
                                       {opt.hotkey}
                                     </span>
                                     <div className="min-w-0">
-                                      <div className="text-[13px] font-bold leading-tight truncate">
+                                      <div className="text-[12.5px] font-bold leading-tight truncate">
                                         {opt.label}
                                       </div>
                                       <div
-                                        className={`text-[11px] truncate ${
+                                        className={`text-[10.5px] leading-tight truncate ${
                                           isActive ? 'text-white/80' : 'text-[var(--sa-muted)]'
                                         }`}
                                       >
@@ -754,7 +809,7 @@ export function LoginScreen({
                                     </div>
                                   </div>
                                   <ArrowRight
-                                    className={`w-4 h-4 shrink-0 ${
+                                    className={`w-3.5 h-3.5 shrink-0 ${
                                       isActive ? 'text-[#5eead4]' : 'text-[var(--sa-muted)]'
                                     }`}
                                   />
@@ -766,33 +821,33 @@ export function LoginScreen({
 
                         {/* Hairline Onboarding Steps Ledger Bar */}
                         <div className="border border-[#cfdbe9] dark:border-[#2c3d59] grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[#cfdbe9] dark:divide-[#2c3d59] bg-[#fafcff] dark:bg-[#121c2e]">
-                          <div className="px-3 py-2">
-                            <div className="font-mono text-[10.5px] font-bold text-[var(--sa-accent-text)]">
+                          <div className="px-2.5 py-1.5">
+                            <div className="font-mono text-[10px] font-bold text-[var(--sa-accent-text)]">
                               01. LICENSE KEY
                             </div>
-                            <div className="text-[11.5px] font-semibold text-[var(--sa-text)]">
+                            <div className="text-[11px] font-semibold text-[var(--sa-text)]">
                               Obtain activation key
                             </div>
                           </div>
-                          <div className="px-3 py-2">
-                            <div className="font-mono text-[10.5px] font-bold text-[var(--sa-accent-text)]">
+                          <div className="px-2.5 py-1.5">
+                            <div className="font-mono text-[10px] font-bold text-[var(--sa-accent-text)]">
                               02. ACTIVATE ONCE
                             </div>
-                            <div className="text-[11.5px] font-semibold text-[var(--sa-text)]">
+                            <div className="text-[11px] font-semibold text-[var(--sa-text)]">
                               Set your ID &amp; password
                             </div>
                           </div>
-                          <div className="px-3 py-2">
-                            <div className="font-mono text-[10.5px] font-bold text-[var(--sa-accent-text)]">
+                          <div className="px-2.5 py-1.5">
+                            <div className="font-mono text-[10px] font-bold text-[var(--sa-accent-text)]">
                               03. OPEN LEDGERS
                             </div>
-                            <div className="text-[11.5px] font-semibold text-[var(--sa-text)]">
+                            <div className="text-[11px] font-semibold text-[var(--sa-text)]">
                               Manage billing &amp; GST
                             </div>
                           </div>
                         </div>
 
-                        <div className="text-[11.5px] text-[var(--sa-text-secondary)] flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-[11px] text-[var(--sa-text-secondary)] flex flex-wrap items-center justify-between gap-2">
                           <span>
                             <span className="font-medium text-[var(--sa-muted)]">For license key visit: </span>
                             <a
@@ -809,9 +864,9 @@ export function LoginScreen({
                     )}
 
                     {view === 'activate' && (
-                      <div className="pt-3 space-y-2.5">
+                      <div className="pt-2 space-y-2">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[12px] font-semibold text-[var(--sa-text-secondary)]">
+                          <span className="text-[11.5px] font-semibold text-[var(--sa-text-secondary)]">
                             Enter your Activation Key to set up your Login ID &amp; Password
                           </span>
                           <button
@@ -821,17 +876,17 @@ export function LoginScreen({
                               setNotice('');
                               setView('login');
                             }}
-                            className="text-[12px] font-bold text-[var(--sa-accent-text)] hover:underline cursor-pointer whitespace-nowrap shrink-0"
+                            className="text-[11.5px] font-bold text-[var(--sa-accent-text)] hover:underline cursor-pointer whitespace-nowrap shrink-0"
                           >
                             Already Activated? Login ›
                           </button>
                         </div>
 
-                        <form onSubmit={handleActivateSubmit} className="space-y-2.5 select-text">
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <form onSubmit={handleActivateSubmit} className="space-y-2 select-text">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                             <div>
                               <label
-                                className="block text-[11.5px] font-bold text-[#152c4e] dark:text-[#cbd8ea] mb-1"
+                                className="block text-[11px] font-bold text-[#152c4e] dark:text-[#cbd8ea] mb-0.5"
                                 htmlFor="act-key"
                               >
                                 Activation Key
@@ -853,7 +908,7 @@ export function LoginScreen({
 
                             <div>
                               <label
-                                className="block text-[11.5px] font-bold text-[#152c4e] dark:text-[#cbd8ea] mb-1"
+                                className="block text-[11px] font-bold text-[#152c4e] dark:text-[#cbd8ea] mb-0.5"
                                 htmlFor="act-user-id"
                               >
                                 User ID (Login ID)
@@ -873,10 +928,10 @@ export function LoginScreen({
                             </div>
                           </div>
 
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                             <div>
                               <label
-                                className="block text-[11.5px] font-bold text-[#152c4e] dark:text-[#cbd8ea] mb-1"
+                                className="block text-[11px] font-bold text-[#152c4e] dark:text-[#cbd8ea] mb-0.5"
                                 htmlFor="act-pass"
                               >
                                 Password
@@ -897,7 +952,7 @@ export function LoginScreen({
 
                             <div>
                               <label
-                                className="block text-[11.5px] font-bold text-[#152c4e] dark:text-[#cbd8ea] mb-1"
+                                className="block text-[11px] font-bold text-[#152c4e] dark:text-[#cbd8ea] mb-0.5"
                                 htmlFor="act-retype"
                               >
                                 Retype Password
@@ -917,8 +972,8 @@ export function LoginScreen({
                             </div>
                           </div>
 
-                          <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
-                            <span className="text-[11.5px] text-[var(--sa-muted)]">
+                          <div className="pt-0.5 flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[11px] text-[var(--sa-muted)]">
                               After activation, sign in using your ID &amp; password
                             </span>
                             <button
@@ -931,7 +986,7 @@ export function LoginScreen({
                           </div>
                         </form>
 
-                        <div className="pt-2 border-t border-[#cfdbe9] dark:border-[#2c3d59] text-[11.5px] text-[var(--sa-text-secondary)]">
+                        <div className="pt-1.5 border-t border-[#cfdbe9] dark:border-[#2c3d59] text-[11px] text-[var(--sa-text-secondary)]">
                           <span className="font-medium text-[var(--sa-muted)]">For license key visit: </span>
                           <a
                             href="https://global-software-solutions-website.ai.studio"
@@ -946,9 +1001,9 @@ export function LoginScreen({
                     )}
 
                     {view === 'login' && (
-                      <div className="pt-3.5 space-y-3">
+                      <div className="pt-2 space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[12px] font-semibold text-[var(--sa-text-secondary)]">
+                          <span className="text-[11.5px] font-semibold text-[var(--sa-text-secondary)]">
                             Sign in with your activated License ID and Password
                           </span>
                           <button
@@ -958,16 +1013,16 @@ export function LoginScreen({
                               setNotice('');
                               setView('activate');
                             }}
-                            className="text-[12px] font-bold text-[var(--sa-accent-text)] hover:underline cursor-pointer whitespace-nowrap shrink-0"
+                            className="text-[11.5px] font-bold text-[var(--sa-accent-text)] hover:underline cursor-pointer whitespace-nowrap shrink-0"
                           >
                             Activate New License ›
                           </button>
                         </div>
 
-                        <form onSubmit={handleLicenseLoginSubmit} className="space-y-2.5 select-text">
+                        <form onSubmit={handleLicenseLoginSubmit} className="space-y-2 select-text">
                           <div>
                             <label
-                              className="block text-[11.5px] font-bold text-[#152c4e] dark:text-[#cbd8ea] mb-1"
+                              className="block text-[11px] font-bold text-[#152c4e] dark:text-[#cbd8ea] mb-0.5"
                               htmlFor="login-user-id"
                             >
                               User ID (Login ID)
@@ -989,7 +1044,7 @@ export function LoginScreen({
 
                           <div>
                             <label
-                              className="block text-[11.5px] font-bold text-[#152c4e] dark:text-[#cbd8ea] mb-1"
+                              className="block text-[11px] font-bold text-[#152c4e] dark:text-[#cbd8ea] mb-0.5"
                               htmlFor="login-password"
                             >
                               Password
@@ -1008,12 +1063,12 @@ export function LoginScreen({
                             </div>
                           </div>
 
-                          <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
+                          <div className="pt-0.5 flex flex-wrap items-center justify-between gap-2">
                             <button
                               type="button"
                               onClick={onStartFreeWorkspace}
                               disabled={loading}
-                              className="text-[11.5px] font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer"
+                              className="text-[11px] font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer"
                             >
                               Open Free Preview Instead ›
                             </button>
@@ -1027,7 +1082,7 @@ export function LoginScreen({
                           </div>
                         </form>
 
-                        <div className="pt-2.5 border-t border-[#cfdbe9] dark:border-[#2c3d59] flex flex-col gap-1 text-[11.5px] text-[var(--sa-text-secondary)]">
+                        <div className="pt-1.5 border-t border-[#cfdbe9] dark:border-[#2c3d59] flex flex-col gap-1 text-[11px] text-[var(--sa-text-secondary)]">
                           <div>
                             <span className="font-medium text-[var(--sa-muted)]">For license key visit: </span>
                             <a
@@ -1044,19 +1099,19 @@ export function LoginScreen({
                     )}
 
                     {view === 'modules' && (
-                      <div className="pt-3 space-y-2.5">
+                      <div className="pt-2 space-y-2">
                         <div className="border border-[#cfdbe9] dark:border-[#2c3d59] divide-y divide-[#e3eaf3] dark:divide-[#24324b]">
                           {AD_CAPABILITIES.map((mod, idx) => (
                             <div
                               key={mod.index}
-                              className={`px-3 py-2 flex items-start gap-2.5 ${idx % 2 === 1 ? 'bg-[#fafcff] dark:bg-[#121c2e]' : ''}`}
+                              className={`px-2.5 py-1.5 flex items-start gap-2 ${idx % 2 === 1 ? 'bg-[#fafcff] dark:bg-[#121c2e]' : ''}`}
                             >
                               <Layers className="w-3.5 h-3.5 text-[var(--sa-accent-text)] mt-0.5 shrink-0" />
                               <div>
-                                <div className="text-[12.5px] font-bold text-[#152c4e] dark:text-white">
+                                <div className="text-[12px] font-bold text-[#152c4e] dark:text-white">
                                   {mod.title}
                                 </div>
-                                <p className="text-[11.5px] text-[var(--sa-muted)] leading-snug">
+                                <p className="text-[11px] text-[var(--sa-muted)] leading-snug">
                                   {mod.detail}
                                 </p>
                               </div>
@@ -1077,12 +1132,12 @@ export function LoginScreen({
                     )}
 
                     {view === 'shortcuts' && (
-                      <div className="pt-3 space-y-2.5">
+                      <div className="pt-2 space-y-2">
                         <div className="border border-[#cfdbe9] dark:border-[#2c3d59] divide-y divide-[#e3eaf3] dark:divide-[#24324b]">
                           {DESKTOP_SHORTCUTS.map((sc, idx) => (
                             <div
                               key={sc.key}
-                              className={`px-3 py-1.5 flex items-center justify-between gap-4 text-[12px] ${idx % 2 === 1 ? 'bg-[#fafcff] dark:bg-[#121c2e]' : ''}`}
+                              className={`px-2.5 py-1 flex items-center justify-between gap-4 text-[11.5px] ${idx % 2 === 1 ? 'bg-[#fafcff] dark:bg-[#121c2e]' : ''}`}
                             >
                               <span className="text-[var(--sa-text-secondary)] font-medium">{sc.desc}</span>
                               <span className="font-mono font-bold text-[#152c4e] dark:text-[#5eead4] shrink-0 tabular-nums">
@@ -1108,7 +1163,7 @@ export function LoginScreen({
               </div>
 
               {/* Right Dialog Status Footer */}
-              <div className="px-4 py-2 border-t-2 border-[#b9c7da] dark:border-[#324666] bg-[#eef3fa] dark:bg-[#18253b] text-[11.5px] text-[var(--sa-muted)] flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <div className="px-3.5 py-1.5 border-t-2 border-[#b9c7da] dark:border-[#324666] bg-[#eef3fa] dark:bg-[#18253b] text-[11px] text-[var(--sa-muted)] flex flex-wrap items-center justify-between gap-2 shrink-0">
                 <span>Isolated per-license cloud books</span>
                 <span className="font-semibold text-[#152c4e] dark:text-[#cbd8ea]">Admin · Accountant · Staff roles</span>
               </div>
@@ -1118,15 +1173,15 @@ export function LoginScreen({
           {/* Bottom Classic Financial Suite Summary Strip */}
           <section className="shrink-0 grid grid-cols-2 lg:grid-cols-4 border border-[#b9c7da] dark:border-[#2c3d59] rounded-[3px] bg-[var(--sa-surface)] divide-y sm:divide-y-0 sm:divide-x divide-[#cfdbe9] dark:divide-[#2c3d59] shadow-2xs">
             {SUITE_HIGHLIGHTS.map((item) => (
-              <div key={item.label} className="px-3.5 py-2 flex items-center gap-3">
-                <div className="font-mono text-[13.5px] font-bold text-[#152c4e] dark:text-[#5eead4] tabular-nums shrink-0">
+              <div key={item.label} className="px-3 py-1.5 flex items-center gap-2.5">
+                <div className="font-mono text-[13px] font-bold text-[#152c4e] dark:text-[#5eead4] tabular-nums shrink-0">
                   {item.metric}
                 </div>
                 <div className="min-w-0">
-                  <div className="text-[12px] font-bold text-[var(--sa-text)] truncate">
+                  <div className="text-[11.5px] font-bold text-[var(--sa-text)] truncate">
                     {item.label}
                   </div>
-                  <p className="text-[11px] text-[var(--sa-muted)] truncate" title={item.note}>
+                  <p className="text-[10.5px] text-[var(--sa-muted)] truncate" title={item.note}>
                     {item.note}
                   </p>
                 </div>
@@ -1137,7 +1192,7 @@ export function LoginScreen({
       </main>
 
       {/* Bottom Classic ERP Status & Copyright Bar */}
-      <footer className="min-h-8 px-4 sm:px-6 py-1 bg-[var(--sa-surface)] border-t border-[#b9c7da] dark:border-[#2c3d59] flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11.5px] text-[var(--sa-muted)] shrink-0">
+      <footer className="min-h-7 px-4 sm:px-6 py-0.5 bg-[var(--sa-surface)] border-t border-[#b9c7da] dark:border-[#2c3d59] flex flex-wrap items-center justify-between gap-x-4 gap-y-0.5 text-[11px] text-[var(--sa-muted)] shrink-0">
         <div className="flex items-center gap-3 min-w-0">
           {view !== 'gateway' ? (
             <button

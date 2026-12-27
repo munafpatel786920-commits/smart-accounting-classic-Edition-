@@ -257,44 +257,48 @@ export function LedgerPickerModal({
                       onClick={() => setActiveIdx(idx)}
                       onDoubleClick={() => onSelect(l)}
                       onMouseEnter={() => setActiveIdx(idx)}
-                      className={`cursor-pointer ${
+                      className={`cursor-pointer transition-colors duration-75 ${
                         isActive
-                          ? 'bg-[var(--sa-select-bg)] text-[var(--sa-select-text)]'
+                          ? 'bg-[#152c4e] dark:bg-[#0f766e] text-white'
                           : isCurrent
-                            ? 'bg-[var(--sa-accent-soft)]'
+                            ? 'bg-[#dbeafe] dark:bg-[#1d3557] text-[#0f294d] dark:text-white'
                             : idx % 2 === 1
                               ? 'bg-[var(--sa-surface-alt)]/35 hover:bg-[var(--sa-surface-hover)]'
                               : 'hover:bg-[var(--sa-surface-hover)]'
                       }`}
                     >
-                      <td className="px-3 py-1.5 border-r border-[var(--sa-border)]/50">
-                        <div className="font-semibold text-[var(--sa-text)] leading-tight">
+                      <td className={`px-3 py-1.5 border-r ${isActive ? 'border-white/15' : 'border-[var(--sa-border)]/50'}`}>
+                        <div className={`font-semibold leading-tight ${isActive ? 'text-white' : 'text-[var(--sa-text)]'}`}>
                           {l.name}
                           {isCurrent && (
-                            <span className="ml-2 text-[11px] font-medium text-[var(--sa-accent-text)]">
+                            <span className={`ml-2 text-[11px] font-medium ${isActive ? 'text-[#5eead4]' : 'text-[var(--sa-accent-text)]'}`}>
                               (Current)
                             </span>
                           )}
                         </div>
                         {(l.alias || l.gstin) && (
-                          <div className="text-[11px] text-[var(--sa-muted)] font-mono leading-tight mt-0.5">
+                          <div className={`text-[11px] font-mono leading-tight mt-0.5 ${isActive ? 'text-slate-200 dark:text-teal-100' : 'text-[var(--sa-muted)]'}`}>
                             {[l.alias, l.gstin].filter(Boolean).join(' · ')}
                           </div>
                         )}
                       </td>
-                      <td className="px-3 py-1.5 text-[var(--sa-text-secondary)] border-r border-[var(--sa-border)]/50">
+                      <td className={`px-3 py-1.5 border-r ${isActive ? 'text-slate-100 border-white/15' : 'text-[var(--sa-text-secondary)] border-[var(--sa-border)]/50'}`}>
                         {l.underGroupName}
                       </td>
-                      <td className="px-3 py-1.5 text-right font-mono tabular-nums text-[var(--sa-muted)] border-r border-[var(--sa-border)]/50 whitespace-nowrap">
+                      <td className={`px-3 py-1.5 text-right font-mono tabular-nums border-r whitespace-nowrap ${isActive ? 'text-slate-200 border-white/15' : 'text-[var(--sa-muted)] border-[var(--sa-border)]/50'}`}>
                         {formatOpening(l)}
                       </td>
                       <td
                         className={`px-3 py-1.5 text-right font-mono font-bold tabular-nums whitespace-nowrap ${
-                          curBal < 0
-                            ? 'text-[var(--sa-danger)]'
-                            : curBal > 0
-                              ? 'text-[var(--sa-navy)] dark:text-[var(--sa-primary)]'
-                              : 'text-[var(--sa-muted)]'
+                          isActive
+                            ? curBal < 0
+                              ? 'text-red-200'
+                              : 'text-[#5eead4]'
+                            : curBal < 0
+                              ? 'text-[var(--sa-danger)]'
+                              : curBal > 0
+                                ? 'text-[var(--sa-navy)] dark:text-[var(--sa-primary)]'
+                                : 'text-[var(--sa-muted)]'
                         }`}
                       >
                         {formatDrCr(curBal, { symbol: sym, decimals: dec, showZero: true })}
