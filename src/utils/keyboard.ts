@@ -219,25 +219,32 @@ export function initAutoFullscreen(): void {
   notifyFullscreenChange();
 
   // Attempt native fullscreen immediately (works in kiosk/standalone/permissive contexts).
-  if (typeof document.documentElement.requestFullscreen === 'function' && !document.fullscreenElement) {
+  if (
+    document.fullscreenEnabled &&
+    typeof document.documentElement.requestFullscreen === 'function' &&
+    !document.fullscreenElement
+  ) {
     document.documentElement
       .requestFullscreen()
       .then(() => lockEscapeInFullscreen())
       .catch(() => {
-        // Expected in standard browsers until the first user gesture.
+        // Expected in standard browsers until a user click/keypress.
       });
   }
 
-  if (firstGestureListenersAttached) return;
+  if (firstGestureListenersAttached || !document.fullscreenEnabled) return;
   firstGestureListenersAttached = true;
 
   const cleanup = () => {
-    window.removeEventListener('pointerdown', onFirstGesture, true);
+    window.removeEventListener('click', onFirstGesture, true);
+    window.removeEventListener('touchend', onFirstGesture, true);
     window.removeEventListener('keydown', onFirstGesture, true);
   };
 
+  let gestureAttempts = 0;
+
   const onFirstGesture = (e: Event) => {
-    if (userExitedFullscreen || document.fullscreenElement) {
+    if (userExitedFullscreen || document.fullscreenElement || !document.fullscreenEnabled) {
       cleanup();
       return;
     }
@@ -250,18 +257,27 @@ export function initAutoFullscreen(): void {
     if (e instanceof KeyboardEvent && (e.key === 'Escape' || e.key === 'F11')) {
       return;
     }
-    cleanup();
-    if (typeof document.documentElement.requestFullscreen === 'function') {
-      document.documentElement
-        .requestFullscreen()
-        .then(() => lockEscapeInFullscreen())
-        .catch(() => {
-          // Stay cleanly in edge-to-edge workspace fullscreen if native FS is disallowed.
-        });
+    if (typeof document.documentElement.requestFullscreen !== 'function') {
+      cleanup();
+      return;
     }
+    gestureAttempts += 1;
+    document.documentElement
+      .requestFullscreen()
+      .then(() => {
+        cleanup();
+        return lockEscapeInFullscreen();
+      })
+      .catch(() => {
+        // Stop retrying if the browser/iframe blocks fullscreen after a couple of real clicks.
+        if (gestureAttempts >= 2) {
+          cleanup();
+        }
+      });
   };
 
-  window.addEventListener('pointerdown', onFirstGesture, { capture: true, passive: true });
-  window.addEventListener('keydown', onFirstGesture, { capture: true, passive: true });
+  window.addEventListener('click', onFirstGesture, { capture: true });
+  window.addEventListener('touchend', onFirstGesture, { capture: true, passive: true });
+  window.addEventListener('keydown', onFirstGesture, { capture: true });
 }
 
