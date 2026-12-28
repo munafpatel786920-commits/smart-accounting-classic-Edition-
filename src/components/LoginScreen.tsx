@@ -543,9 +543,9 @@ export function LoginScreen({
         </div>
       </header>
 
-      {/* Main Centered Classic Desktop Accounting Window */}
-      <main className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden p-2 sm:p-3 flex flex-col items-center justify-start lg:justify-center">
-        <div className="w-full h-auto lg:h-full bg-[var(--sa-surface)] border border-[var(--sa-border-strong)] rounded-[2px] shadow-[0_12px_36px_-22px_rgba(15,23,42,0.38)] overflow-hidden grid grid-cols-1 lg:grid-cols-12 lg:divide-x divide-[var(--sa-border-strong)]">
+      {/* Main Edge-to-Edge Classic Desktop Accounting Window */}
+      <main className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden p-0 flex flex-col items-stretch justify-start lg:justify-stretch">
+        <div className="w-full h-auto lg:h-full bg-[var(--sa-surface)] overflow-hidden grid grid-cols-1 lg:grid-cols-12 lg:divide-x divide-[var(--sa-border-strong)]">
           {/* Left Pane: Classic Ledger Overview & Specification Sheet */}
           <section className="lg:col-span-6 flex flex-col min-w-0 min-h-0">
             {/* Subtle Ledger Sheet Sub-Header */}

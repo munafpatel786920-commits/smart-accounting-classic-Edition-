@@ -581,9 +581,9 @@ export function DashboardScreen({
         </div>
 
         {homeView === 'desk' ? (
-          /* SMART DESK: Full-Screen Classic Desktop Accounting Window + Ruled Account Balance Strip */
+          /* SMART DESK: Edge-to-Edge Full-Screen Classic Desktop Window + Ruled Account Balance Strip */
           <div className="flex-1 min-h-0 flex flex-col bg-[var(--sa-bg)] overflow-hidden">
-            <div className="flex-1 min-h-0 w-full p-1.5 sm:p-2 flex flex-col overflow-hidden no-print">
+            <div className="flex-1 min-h-0 w-full p-0 flex flex-col overflow-hidden no-print">
               <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden">
                 <ClassicControlMenu
                   variant="embedded"
@@ -596,7 +596,7 @@ export function DashboardScreen({
             </div>
 
             {/* Classic Double-Ruled Account Summary Ledger Strip */}
-            <div className="bg-[var(--sa-surface)] border-t border-[var(--sa-border-strong)] px-1.5 sm:px-2 shrink-0 no-print">
+            <div className="bg-[var(--sa-surface)] border-t border-[var(--sa-border-strong)] shrink-0 no-print">
               <div className="w-full overflow-x-auto no-scrollbar">
                 <div className="min-w-[760px] grid grid-cols-8 divide-x divide-[var(--sa-border)]">
                   {snapshotRows.map((row) => (
@@ -619,9 +619,9 @@ export function DashboardScreen({
             </div>
           </div>
         ) : (
-          /* CLASSIC ACCOUNTING SOFTWARE EXECUTIVE DASHBOARD (Full-Screen, Zero Outer Scroll on Desktop) */
-          <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden bg-[var(--sa-bg)] p-1.5 sm:p-2 flex flex-col">
-            <div className="w-full lg:flex-1 lg:min-h-0 bg-[var(--sa-surface)] border border-[var(--sa-border-strong)] rounded-[2px] shadow-[0_6px_24px_-18px_rgba(15,23,42,0.28)] overflow-hidden flex flex-col">
+          /* CLASSIC ACCOUNTING SOFTWARE EXECUTIVE DASHBOARD (Edge-to-Edge Full-Screen, Zero Outer Scroll on Desktop) */
+          <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden bg-[var(--sa-surface)] p-0 flex flex-col">
+            <div className="w-full lg:flex-1 lg:min-h-0 bg-[var(--sa-surface)] overflow-hidden flex flex-col">
               {/* Authoritative Financial Navy Dashboard Title Bar */}
               <div className="h-8 px-3.5 bg-[#152c4e] dark:bg-[#132238] text-white border-b border-black/25 flex items-center justify-between gap-3 shrink-0">
                 <div className="flex items-center gap-2 min-w-0">

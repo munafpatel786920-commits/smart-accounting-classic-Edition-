@@ -1093,7 +1093,7 @@ export function ClassicControlMenu({
       className={`w-full h-full min-h-0 flex flex-col bg-[var(--sa-surface)] overflow-hidden ${
         isDrawer
           ? 'max-w-[1280px] mx-auto border border-[var(--sa-border-strong)] rounded-[2px] shadow-[0_24px_60px_rgba(15,23,42,0.38)]'
-          : 'border border-[var(--sa-border-strong)] rounded-[2px] shadow-[0_6px_24px_-18px_rgba(15,23,42,0.28)]'
+          : 'border-0 rounded-none shadow-none'
       }`}
     >
       {/* Authoritative Financial Navy ERP Window Title Bar */}

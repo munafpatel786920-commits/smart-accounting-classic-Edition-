@@ -1646,7 +1646,7 @@ function AccountingApp() {
   const isVoucherFullScreen = activeTab?.screen === 'voucher_entry';
 
   return (
-    <div className="sa-app-shell h-screen w-screen flex flex-col overflow-hidden bg-[var(--sa-bg)] text-[var(--sa-text)]">
+    <div className="sa-app-shell h-[100dvh] w-screen flex flex-col overflow-hidden bg-[var(--sa-bg)] text-[var(--sa-text)]">
       {/* Row 1: Classic Desktop Title & Company Context Strip */}
       {!isVoucherFullScreen && (
       <header className="h-10 bg-[var(--sa-navy)] text-white border-b border-black/25 px-3 flex items-center justify-between gap-3 shrink-0 no-print">

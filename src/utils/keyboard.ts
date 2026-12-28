@@ -112,6 +112,9 @@ interface KeyboardLockNavigator extends Navigator {
 }
 
 let workspaceFullscreen = false;
+let autoFullscreenInit = false;
+let userExitedFullscreen = false;
+let firstGestureListenersAttached = false;
 const fullscreenListeners = new Set<() => void>();
 let nativeFsListenerAttached = false;
 
@@ -124,7 +127,7 @@ function notifyFullscreenChange(): void {
 
 export function isAppFullscreen(): boolean {
   if (typeof document === 'undefined') return workspaceFullscreen;
-  return Boolean(document.fullscreenElement) || workspaceFullscreen;
+  return Boolean(document.fullscreenElement);
 }
 
 /**
@@ -156,49 +159,109 @@ export function unlockEscapeLock(): void {
   }
 }
 
+function attachNativeFullscreenListener(): void {
+  if (typeof document === 'undefined' || nativeFsListenerAttached) return;
+  nativeFsListenerAttached = true;
+  document.addEventListener('fullscreenchange', () => {
+    if (document.fullscreenElement) {
+      void lockEscapeInFullscreen();
+    } else {
+      unlockEscapeLock();
+    }
+    notifyFullscreenChange();
+  });
+}
+
 export function subscribeAppFullscreen(cb: () => void): () => void {
   fullscreenListeners.add(cb);
-  if (typeof document !== 'undefined' && !nativeFsListenerAttached) {
-    nativeFsListenerAttached = true;
-    document.addEventListener('fullscreenchange', () => {
-      if (document.fullscreenElement) {
-        workspaceFullscreen = false;
-        void lockEscapeInFullscreen();
-      } else {
-        unlockEscapeLock();
-      }
-      notifyFullscreenChange();
-    });
-  }
+  attachNativeFullscreenListener();
   return () => {
     fullscreenListeners.delete(cb);
   };
 }
 
 export async function enterAppFullscreen(): Promise<void> {
+  userExitedFullscreen = false;
+  workspaceFullscreen = true;
   if (typeof document !== 'undefined' && typeof document.documentElement.requestFullscreen === 'function') {
     try {
       if (!document.fullscreenElement) {
         await document.documentElement.requestFullscreen();
       }
-      workspaceFullscreen = false;
       await lockEscapeInFullscreen();
       notifyFullscreenChange();
       return;
     } catch {
-      // If native fullscreen is blocked by a strict embed policy, fall back to edge-to-edge workspace fullscreen.
+      // Native fullscreen may be blocked by browser/iframe policy; keep edge-to-edge workspace fullscreen active.
     }
   }
-  workspaceFullscreen = true;
   notifyFullscreenChange();
 }
 
 export async function exitAppFullscreen(): Promise<void> {
+  userExitedFullscreen = true;
   unlockEscapeLock();
-  workspaceFullscreen = false;
   if (typeof document !== 'undefined' && document.fullscreenElement) {
     await document.exitFullscreen().catch(() => {});
   }
   notifyFullscreenChange();
+}
+
+/**
+ * Automatically starts the app in edge-to-edge workspace fullscreen (like TallyPrime)
+ * and enters native browser fullscreen on load (if allowed) or on the very first user gesture.
+ */
+export function initAutoFullscreen(): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined' || autoFullscreenInit) return;
+  autoFullscreenInit = true;
+  workspaceFullscreen = true;
+  attachNativeFullscreenListener();
+  notifyFullscreenChange();
+
+  // Attempt native fullscreen immediately (works in kiosk/standalone/permissive contexts).
+  if (typeof document.documentElement.requestFullscreen === 'function' && !document.fullscreenElement) {
+    document.documentElement
+      .requestFullscreen()
+      .then(() => lockEscapeInFullscreen())
+      .catch(() => {
+        // Expected in standard browsers until the first user gesture.
+      });
+  }
+
+  if (firstGestureListenersAttached) return;
+  firstGestureListenersAttached = true;
+
+  const cleanup = () => {
+    window.removeEventListener('pointerdown', onFirstGesture, true);
+    window.removeEventListener('keydown', onFirstGesture, true);
+  };
+
+  const onFirstGesture = (e: Event) => {
+    if (userExitedFullscreen || document.fullscreenElement) {
+      cleanup();
+      return;
+    }
+    const target = e.target as HTMLElement | null;
+    // Skip if user clicked the fullscreen toggle button or an external link.
+    if (target?.closest?.('[data-fullscreen-toggle="true"], a[target="_blank"]')) {
+      cleanup();
+      return;
+    }
+    if (e instanceof KeyboardEvent && (e.key === 'Escape' || e.key === 'F11')) {
+      return;
+    }
+    cleanup();
+    if (typeof document.documentElement.requestFullscreen === 'function') {
+      document.documentElement
+        .requestFullscreen()
+        .then(() => lockEscapeInFullscreen())
+        .catch(() => {
+          // Stay cleanly in edge-to-edge workspace fullscreen if native FS is disallowed.
+        });
+    }
+  };
+
+  window.addEventListener('pointerdown', onFirstGesture, { capture: true, passive: true });
+  window.addEventListener('keydown', onFirstGesture, { capture: true, passive: true });
 }
 

@@ -1,0 +1,23 @@
+{
+  "name": "Smart Accounting (Classic Edition)",
+  "short_name": "Smart Accounting",
+  "description": "Desktop-class classic accounting ERP workspace for vouchers, inventory, GST/VAT, TDS, banking, payroll, and financial statements.",
+  "start_url": "/",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone", "window-controls-overlay"],
+  "orientation": "landscape",
+  "background_color": "#152c4e",
+  "theme_color": "#152c4e",
+  "icons": [
+    {
+      "src": "/assets/aistudio/Gemini_Generated_Image_yik2auyik2auyik2_24a02baf.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/assets/aistudio/Gemini_Generated_Image_yik2auyik2auyik2_24a02baf.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
