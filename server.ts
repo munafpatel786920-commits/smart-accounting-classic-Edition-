@@ -4,6 +4,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
+import { getApp, getApps, initializeApp as initializeAdminApp, type App as AdminApp } from 'firebase-admin/app';
+import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import { createServer as createViteServer } from 'vite';
 import type {
   Company,
@@ -56,6 +58,145 @@ const DEFAULT_SUPER_ADMIN_EMAIL = (process.env.SUPER_ADMIN_EMAIL || 'patelmunaf9
   .toLowerCase();
 let SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
+
+interface OfflineSigningContext {
+  privateKey: crypto.KeyObject;
+  publicKeyPem: string;
+  ephemeral: boolean;
+}
+
+let offlineSigningCtx: OfflineSigningContext | null = null;
+let cachedAdminApp: AdminApp | null = null;
+
+function getFirebaseProjectId(): string {
+  try {
+    const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(cfgPath)) {
+      const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as { projectId?: string };
+      if (parsed.projectId && parsed.projectId !== 'remixed-project-id') {
+        return parsed.projectId;
+      }
+    }
+  } catch {
+    // ignore config read errors
+  }
+  return '';
+}
+
+function getFirebaseAdminAuthApp(): AdminApp | null {
+  if (cachedAdminApp) return cachedAdminApp;
+  const projectId = getFirebaseProjectId();
+  if (!projectId) return null;
+  try {
+    cachedAdminApp = getApps().length ? getApp() : initializeAdminApp({ projectId });
+    return cachedAdminApp;
+  } catch {
+    return null;
+  }
+}
+
+function normalizePemEnv(raw: string): string {
+  return raw.trim().replace(/^["']|["']$/g, '').replace(/\\n/g, '\n');
+}
+
+function getOfflineSigningContext(): OfflineSigningContext {
+  if (offlineSigningCtx) return offlineSigningCtx;
+  const envPriv = normalizePemEnv(process.env.OFFLINE_LICENSE_PRIVATE_KEY || '');
+  if (envPriv) {
+    const privateKey = crypto.createPrivateKey({ key: envPriv, format: 'pem' });
+    const derivedPub = crypto.createPublicKey(privateKey);
+    const publicKeyPem = derivedPub.export({ type: 'spki', format: 'pem' }).toString();
+    offlineSigningCtx = { privateKey, publicKeyPem, ephemeral: false };
+    return offlineSigningCtx;
+  }
+  const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const publicKeyPem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
+  offlineSigningCtx = { privateKey, publicKeyPem, ephemeral: true };
+  return offlineSigningCtx;
+}
+
+function signOfflineLicensePayload(payload: {
+  v: 1;
+  lid: string;
+  k: string;
+  n: string;
+  p: string;
+  mc: number;
+  cd: boolean;
+  exp: string;
+  iat: string;
+}): { offlineKey: string; publicKeyPem: string; ephemeral: boolean } {
+  const ctx = getOfflineSigningContext();
+  const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto.sign('sha256', Buffer.from(payloadB64, 'utf8'), {
+    key: ctx.privateKey,
+    dsaEncoding: 'ieee-p1363',
+  });
+  const sigB64 = sig.toString('base64url');
+  return {
+    offlineKey: `SAO1.${payloadB64}.${sigB64}`,
+    publicKeyPem: ctx.publicKeyPem,
+    ephemeral: ctx.ephemeral,
+  };
+}
+
+interface OfflineKeyRegistryEntry {
+  shortKey: string;
+  licenseId: string;
+  customerName: string;
+  planName: string;
+  maxCompanies: number;
+  allowCustomDates: boolean;
+  expiresAt: string;
+  offlineKey: string;
+  publicKeyPem: string;
+  ephemeral: boolean;
+  updatedAt: string;
+}
+
+const OFFLINE_KEYS_FILE = path.resolve(DATA_DIR, 'offline-keys.json');
+let offlineKeysCache: Record<string, OfflineKeyRegistryEntry> | null = null;
+const shortKeyRateMap = new Map<string, { count: number; resetAt: number }>();
+
+function loadOfflineKeysRegistry(): Record<string, OfflineKeyRegistryEntry> {
+  if (offlineKeysCache) return offlineKeysCache;
+  ensureDbDir();
+  if (!fs.existsSync(OFFLINE_KEYS_FILE)) {
+    offlineKeysCache = {};
+    return offlineKeysCache;
+  }
+  try {
+    const raw = fs.readFileSync(OFFLINE_KEYS_FILE, 'utf8');
+    const parsed = JSON.parse(raw) as Record<string, OfflineKeyRegistryEntry>;
+    offlineKeysCache = parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    offlineKeysCache = {};
+  }
+  return offlineKeysCache;
+}
+
+function saveOfflineKeyRegistryEntry(entry: OfflineKeyRegistryEntry): void {
+  const registry = loadOfflineKeysRegistry();
+  registry[entry.shortKey] = entry;
+  ensureDbDir();
+  const tmpFile = path.resolve(DATA_DIR, `offline-keys.${process.pid}.tmp`);
+  fs.writeFileSync(tmpFile, JSON.stringify(registry, null, 2), 'utf8');
+  fs.renameSync(tmpFile, OFFLINE_KEYS_FILE);
+}
+
+function checkShortKeyRateLimit(ip: string): boolean {
+  const now = Date.now();
+  const windowMs = 60_000;
+  const maxAttempts = 20;
+  const cur = shortKeyRateMap.get(ip);
+  if (!cur || cur.resetAt <= now) {
+    shortKeyRateMap.set(ip, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (cur.count >= maxAttempts) return false;
+  cur.count += 1;
+  return true;
+}
 
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 const USER_ID_RE = /^[a-zA-Z0-9_.\-@]{3,64}$/;
@@ -589,6 +730,160 @@ async function startServer(): Promise<void> {
       await initOrHydrateStore();
     }
     next();
+  });
+
+  // --- Offline License Key Public Verification & Super Admin Signing ---
+  app.get('/api/offline-license/public-key', (_req, res) => {
+    const ctx = getOfflineSigningContext();
+    res.json({
+      publicKeyPem: ctx.publicKeyPem,
+      algorithm: 'ES256',
+      ephemeral: ctx.ephemeral,
+    });
+  });
+
+  app.post('/api/super-admin/offline-key', async (req, res) => {
+    const bearer = extractBearerToken(req);
+    if (!bearer) {
+      res.status(401).json({ error: 'Super Admin authentication token required.' });
+      return;
+    }
+
+    const adminApp = getFirebaseAdminAuthApp();
+    let authorized = false;
+    if (adminApp) {
+      try {
+        const decoded = await getAdminAuth(adminApp).verifyIdToken(bearer);
+        const email = (decoded.email || '').trim().toLowerCase();
+        const db = readDb();
+        if (email && email === getEffectiveAdminEmail(db)) {
+          authorized = true;
+        }
+      } catch {
+        // Fallback check below for legacy server-session token if used
+      }
+    }
+    if (!authorized) {
+      const legacy = verifySignedToken(bearer);
+      if (legacy && legacy.role === 'super_admin') {
+        authorized = true;
+      }
+    }
+    if (!authorized) {
+      res.status(403).json({ error: 'Only the authorized Super Admin can generate signed offline keys.' });
+      return;
+    }
+
+    const licenseId = String(req.body?.licenseId || '').trim().slice(0, 128);
+    const activationKey = String(req.body?.activationKey || '')
+      .trim()
+      .toUpperCase()
+      .replace(/\s+/g, '-')
+      .replace(/[^A-Z0-9_-]/g, '')
+      .slice(0, 64);
+    const customerName = String(req.body?.customerName || '').trim().slice(0, 120);
+    const planName = String(req.body?.planName || 'Classic Pro').trim().slice(0, 60) || 'Classic Pro';
+    const rawMax = Number(req.body?.maxCompanies);
+    const maxCompanies = Number.isFinite(rawMax) ? Math.min(1000, Math.max(1, Math.trunc(rawMax))) : 5;
+    const allowCustomDates = req.body?.allowCustomDates !== false;
+    const expiresAt = String(req.body?.expiresAt || '').trim();
+
+    if (!licenseId || !SAFE_ID_RE.test(licenseId)) {
+      res.status(400).json({ error: 'Valid license ID is required.' });
+      return;
+    }
+    if (!activationKey || activationKey.length < 6) {
+      res.status(400).json({ error: 'Valid activation key is required.' });
+      return;
+    }
+    if (!customerName) {
+      res.status(400).json({ error: 'Customer name is required.' });
+      return;
+    }
+    if (expiresAt && !DATE_RE.test(expiresAt)) {
+      res.status(400).json({ error: 'Expiry date must be YYYY-MM-DD or blank for lifetime.' });
+      return;
+    }
+
+    const payload = {
+      v: 1 as const,
+      lid: licenseId,
+      k: activationKey,
+      n: customerName,
+      p: planName,
+      mc: maxCompanies,
+      cd: allowCustomDates,
+      exp: expiresAt,
+      iat: todayIso(),
+    };
+
+    try {
+      const signed = signOfflineLicensePayload(payload);
+      saveOfflineKeyRegistryEntry({
+        shortKey: activationKey,
+        licenseId,
+        customerName,
+        planName,
+        maxCompanies,
+        allowCustomDates,
+        expiresAt,
+        offlineKey: signed.offlineKey,
+        publicKeyPem: signed.publicKeyPem,
+        ephemeral: signed.ephemeral,
+        updatedAt: new Date().toISOString(),
+      });
+      res.json({
+        shortKey: activationKey,
+        offlineKey: signed.offlineKey,
+        publicKeyPem: signed.publicKeyPem,
+        ephemeral: signed.ephemeral,
+        payload,
+      });
+    } catch {
+      res.status(500).json({ error: 'Unable to sign offline license key. Check server signing key configuration.' });
+    }
+  });
+
+  app.post('/api/offline-license/activate-by-key', (req, res) => {
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    if (!checkShortKeyRateLimit(ip)) {
+      res.status(429).json({ error: 'Too many activation attempts. Please wait a minute and try again.' });
+      return;
+    }
+
+    const shortKey = String(req.body?.activationKey || '')
+      .trim()
+      .toUpperCase()
+      .replace(/\s+/g, '');
+    if (!shortKey || !/^[A-Z0-9-]{8,40}$/.test(shortKey)) {
+      res.json({ found: false });
+      return;
+    }
+
+    const registry = loadOfflineKeysRegistry();
+    const entry = registry[shortKey];
+    if (!entry) {
+      res.json({ found: false });
+      return;
+    }
+
+    if (entry.expiresAt && DATE_RE.test(entry.expiresAt) && entry.expiresAt < todayIso()) {
+      res.status(403).json({
+        found: true,
+        error: `This Offline License Key expired on ${entry.expiresAt}. Contact Super Admin to renew.`,
+      });
+      return;
+    }
+
+    res.json({
+      found: true,
+      shortKey: entry.shortKey,
+      offlineKey: entry.offlineKey,
+      publicKeyPem: entry.publicKeyPem,
+      customerName: entry.customerName,
+      planName: entry.planName,
+      expiresAt: entry.expiresAt,
+    });
   });
 
   // --- Super Admin Endpoints ---

@@ -937,3 +937,50 @@ export async function deleteCustomerLicense(id: string): Promise<void> {
     handleFirestoreError(err, OperationType.DELETE, `licenses/${id}`);
   }
 }
+
+export interface SignedOfflineKeyResult {
+  shortKey: string;
+  offlineKey: string;
+  publicKeyPem: string;
+  ephemeral: boolean;
+}
+
+export async function issueSignedOfflineKey(lic: CustomerLicenseInfo): Promise<SignedOfflineKeyResult> {
+  if (!auth.currentUser || !isSuperAdminEmail(auth.currentUser.email || '')) {
+    throw new Error('Super Admin sign-in required to generate Offline Activation Keys.');
+  }
+  const idToken = await auth.currentUser.getIdToken();
+  const res = await fetch('/api/super-admin/offline-key', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({
+      licenseId: lic.id,
+      activationKey: lic.activationKey,
+      customerName: lic.customerName,
+      planName: lic.planName,
+      maxCompanies: lic.maxCompanies,
+      allowCustomDates: lic.allowCustomDates,
+      expiresAt: lic.expiresAt || '',
+    }),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    error?: string;
+    shortKey?: string;
+    offlineKey?: string;
+    publicKeyPem?: string;
+    ephemeral?: boolean;
+  };
+  if (!res.ok || !data.offlineKey || !data.publicKeyPem) {
+    throw new Error(data.error || 'Failed to generate signed Offline Activation Key.');
+  }
+  return {
+    shortKey: data.shortKey || lic.activationKey,
+    offlineKey: data.offlineKey,
+    publicKeyPem: data.publicKeyPem,
+    ephemeral: Boolean(data.ephemeral),
+  };
+}
+

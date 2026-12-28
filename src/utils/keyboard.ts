@@ -131,6 +131,11 @@ let userExitedFullscreen = false;
 let stickyListenersAttached = false;
 let stickyAttempts = 0;
 let reenterInFlight = false;
+let escapeLockActive = false;
+let escapeLockAttempts = 0;
+let escapeLockPermanentFail = false;
+let escapeLockTimer: number | null = null;
+let escapeLockRetryListenersAttached = false;
 const fullscreenListeners = new Set<() => void>();
 let nativeFsListenerAttached = false;
 let visibilityFocusListenersAttached = false;
@@ -169,8 +174,73 @@ export function isAppFullscreen(): boolean {
   return Boolean(document.fullscreenElement);
 }
 
+function clearEscapeLockTimer(): void {
+  if (escapeLockTimer !== null && typeof window !== 'undefined') {
+    window.clearTimeout(escapeLockTimer);
+    escapeLockTimer = null;
+  }
+}
+
+function disarmEscapeLockRetryListeners(): void {
+  if (typeof window === 'undefined' || !escapeLockRetryListenersAttached) return;
+  escapeLockRetryListenersAttached = false;
+  window.removeEventListener('click', onEscapeLockRetryGesture, true);
+  window.removeEventListener('keydown', onEscapeLockRetryGesture, true);
+}
+
+function onEscapeLockRetryGesture(): void {
+  if (
+    typeof document === 'undefined' ||
+    !document.fullscreenElement ||
+    escapeLockActive ||
+    escapeLockPermanentFail ||
+    escapeLockAttempts >= 3
+  ) {
+    disarmEscapeLockRetryListeners();
+    return;
+  }
+  void lockEscapeInFullscreen();
+}
+
+function armEscapeLockRetryListeners(): void {
+  if (
+    typeof window === 'undefined' ||
+    typeof document === 'undefined' ||
+    !document.fullscreenElement ||
+    escapeLockActive ||
+    escapeLockPermanentFail ||
+    escapeLockRetryListenersAttached
+  ) {
+    return;
+  }
+  escapeLockRetryListenersAttached = true;
+  window.addEventListener('click', onEscapeLockRetryGesture, { capture: true });
+  window.addEventListener('keydown', onEscapeLockRetryGesture, { capture: true });
+}
+
+function scheduleEscapeLockRetry(): void {
+  if (
+    typeof window === 'undefined' ||
+    typeof document === 'undefined' ||
+    !document.fullscreenElement ||
+    escapeLockActive ||
+    escapeLockPermanentFail ||
+    escapeLockAttempts >= 3
+  ) {
+    return;
+  }
+  clearEscapeLockTimer();
+  escapeLockTimer = window.setTimeout(() => {
+    escapeLockTimer = null;
+    if (document.fullscreenElement && !escapeLockActive && !escapeLockPermanentFail) {
+      void lockEscapeInFullscreen();
+    }
+  }, 150);
+  armEscapeLockRetryListeners();
+}
+
 /**
- * Locks the Escape key via the Keyboard Lock API while in fullscreen (supported in Chrome/Edge)
+ * Locks the Escape key via the Keyboard Lock API while in fullscreen (supported in Chrome/Edge top-level tabs/PWAs)
  * so pressing Esc inside menus or screens navigates back instead of cancelling fullscreen.
  */
 export async function lockEscapeInFullscreen(): Promise<boolean> {
@@ -178,17 +248,46 @@ export async function lockEscapeInFullscreen(): Promise<boolean> {
     return false;
   }
   if (!document.fullscreenElement) return false;
+  if (escapeLockPermanentFail) return false;
   const kb = (navigator as KeyboardLockNavigator).keyboard;
-  if (typeof kb?.lock !== 'function') return false;
+  if (typeof kb?.lock !== 'function') {
+    escapeLockPermanentFail = true;
+    return false;
+  }
+  if (escapeLockActive) return true;
+  escapeLockAttempts += 1;
   try {
     await kb.lock(['Escape']);
+    escapeLockActive = true;
+    escapeLockAttempts = 0;
+    clearEscapeLockTimer();
+    disarmEscapeLockRetryListeners();
     return true;
-  } catch {
+  } catch (err) {
+    escapeLockActive = false;
+    const errName = err instanceof DOMException ? err.name : '';
+    if (errName === 'NotSupportedError' || errName === 'SecurityError') {
+      // Unsupported browser or restricted nested iframe; stop retrying until next fullscreen session.
+      escapeLockPermanentFail = true;
+      clearEscapeLockTimer();
+      disarmEscapeLockRetryListeners();
+      return false;
+    }
+    if (escapeLockAttempts < 3) {
+      scheduleEscapeLockRetry();
+    } else {
+      disarmEscapeLockRetryListeners();
+    }
     return false;
   }
 }
 
 export function unlockEscapeLock(): void {
+  clearEscapeLockTimer();
+  disarmEscapeLockRetryListeners();
+  escapeLockActive = false;
+  escapeLockAttempts = 0;
+  escapeLockPermanentFail = false;
   if (typeof navigator === 'undefined') return;
   const kb = (navigator as KeyboardLockNavigator).keyboard;
   try {
@@ -302,11 +401,17 @@ function attachVisibilityFocusListeners(): void {
   const syncOnReturn = () => {
     if (document.hidden) return;
     if (document.fullscreenElement) {
+      escapeLockActive = false;
+      escapeLockAttempts = 0;
       void lockEscapeInFullscreen();
     } else if (!userExitedFullscreen) {
       armStickyFullscreenListeners(true);
     }
   };
+  const onBlur = () => {
+    escapeLockActive = false;
+  };
+  window.addEventListener('blur', onBlur);
   window.addEventListener('focus', syncOnReturn);
   document.addEventListener('visibilitychange', syncOnReturn);
 }

@@ -11,6 +11,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Download,
   KeyRound,
   LogOut,
   Mail,
@@ -33,6 +34,7 @@ import {
   getFirebaseProvidersUrl,
   getFirebaseUsersUrl,
   isEmailPasswordDisabledError,
+  issueSignedOfflineKey,
   isSuperAdminEmail,
   listCustomerLicenses,
   loginSuperAdmin,
@@ -41,6 +43,7 @@ import {
   updateCustomerLicense,
   type CustomerLicenseInfo,
 } from '../services/licenseService';
+import { cacheOfflinePublicKey, downloadOfflineLicenseFile } from '../utils/offlineLicense';
 import { formatDateDisplay } from '../utils/money';
 
 interface SuperAdminPanelProps {
@@ -96,6 +99,28 @@ function buildWhatsAppKeyLink(lic: CustomerLicenseInfo): string {
   return digits ? `https://wa.me/${digits}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
 }
 
+function buildWhatsAppOfflineKeyLink(lic: CustomerLicenseInfo, shortKey: string): string {
+  const digits = normalizeWhatsAppDigits(lic.contactPhone || '');
+  const validity = lic.expiresAt ? formatDateDisplay(lic.expiresAt) : 'Lifetime';
+  const lines = [
+    `*Smart Accounting (Classic Edition) — Offline License*`,
+    `Hello ${lic.customerName},`,
+    `Your Offline Activation Key is ready:`,
+    ``,
+    `*Activation Key:* ${shortKey}`,
+    `*Plan:* ${lic.planName} (Max ${lic.maxCompanies} Companies)`,
+    `*Validity:* ${validity}`,
+    ``,
+    `*How to Activate Offline:*`,
+    `1. Open Smart Accounting`,
+    `2. Click "Activate New License"`,
+    `3. Enter the Activation Key above (or import the .lic file)`,
+    `4. Create your Login ID & Password — then use offline anytime!`,
+  ];
+  const encoded = encodeURIComponent(lines.join('\n'));
+  return digits ? `https://wa.me/${digits}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
+}
+
 export function SuperAdminPanel({
   onBack,
   onOpenWorkspace,
@@ -146,6 +171,18 @@ export function SuperAdminPanel({
   const [editAllowCustomDates, setEditAllowCustomDates] = useState(true);
   const [editNotes, setEditNotes] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
+
+  // Offline key modal state
+  const [offlineModal, setOfflineModal] = useState<{
+    lic: CustomerLicenseInfo;
+    offlineKey: string;
+    publicKeyPem: string;
+    ephemeral: boolean;
+  } | null>(null);
+  const [generatingOfflineForId, setGeneratingOfflineForId] = useState<string | null>(null);
+  const [copiedOffline, setCopiedOffline] = useState(false);
+  const [copiedPubKey, setCopiedPubKey] = useState(false);
+  const [showPublicKeyBox, setShowPublicKeyBox] = useState(false);
 
   const [isFullscreen, setIsFullscreen] = useState<boolean>(() => isAppFullscreen());
 
@@ -369,6 +406,52 @@ export function SuperAdminPanel({
       window.setTimeout(() => setCopiedKeyId((cur) => (cur === id ? null : cur)), 2000);
     } catch {
       setPanelNotice(`Activation Key: ${key}`);
+    }
+  };
+
+  const handleOpenOfflineKey = async (lic: CustomerLicenseInfo) => {
+    if (!isAdminSignedIn) return;
+    if (lic.status === 'suspended') {
+      setPanelError('Cannot issue an Offline Key for a suspended license.');
+      return;
+    }
+    if (lic.isExpired) {
+      setPanelError(`License expired on ${lic.expiresAt}. Extend validity first.`);
+      return;
+    }
+    setPanelError('');
+    setGeneratingOfflineForId(lic.id);
+    setCopiedOffline(false);
+    setCopiedPubKey(false);
+    setShowPublicKeyBox(false);
+    try {
+      const signed = await issueSignedOfflineKey(lic);
+      cacheOfflinePublicKey(signed.publicKeyPem);
+      setOfflineModal({
+        lic,
+        offlineKey: signed.offlineKey,
+        publicKeyPem: signed.publicKeyPem,
+        ephemeral: signed.ephemeral,
+      });
+    } catch (err) {
+      setPanelError(err instanceof Error ? err.message : 'Unable to generate Offline Activation Key.');
+    } finally {
+      setGeneratingOfflineForId(null);
+    }
+  };
+
+  const copyOfflineText = async (text: string, kind: 'offline' | 'pubkey') => {
+    try {
+      await navigator.clipboard.writeText(text);
+      if (kind === 'offline') {
+        setCopiedOffline(true);
+        window.setTimeout(() => setCopiedOffline(false), 2000);
+      } else {
+        setCopiedPubKey(true);
+        window.setTimeout(() => setCopiedPubKey(false), 2000);
+      }
+    } catch {
+      // user can manually copy from textarea
     }
   };
 
@@ -737,6 +820,19 @@ export function SuperAdminPanel({
                           <span>Copy Key: {lastIssued.activationKey}</span>
                         </>
                       )}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={generatingOfflineForId === lastIssued.id}
+                      onClick={() => void handleOpenOfflineKey(lastIssued)}
+                      className="sa-btn py-1 px-2.5 text-[12px]"
+                    >
+                      <KeyRound className="w-3.5 h-3.5 text-[#095e54] dark:text-[#5eead4]" />
+                      <span>
+                        {generatingOfflineForId === lastIssued.id
+                          ? 'Signing...'
+                          : 'Offline Key (.lic)'}
+                      </span>
                     </button>
                     <a
                       href={buildWhatsAppKeyLink(lastIssued)}
@@ -1138,6 +1234,22 @@ export function SuperAdminPanel({
                                   </a>
                                   <button
                                     type="button"
+                                    disabled={
+                                      generatingOfflineForId === lic.id ||
+                                      lic.status === 'suspended' ||
+                                      lic.isExpired
+                                    }
+                                    onClick={() => void handleOpenOfflineKey(lic)}
+                                    className="sa-btn px-2 py-1 text-[11.5px] disabled:opacity-50"
+                                    title="Generate signed Offline Activation Key (.lic) for offline software activation"
+                                  >
+                                    <KeyRound className="w-3.5 h-3.5 text-[#095e54] dark:text-[#5eead4]" />
+                                    <span>
+                                      {generatingOfflineForId === lic.id ? 'Signing...' : 'Offline Key'}
+                                    </span>
+                                  </button>
+                                  <button
+                                    type="button"
                                     onClick={() => void handleToggleSuspend(lic)}
                                     className="sa-btn px-2 py-1 text-[11.5px]"
                                     title={
@@ -1319,6 +1431,178 @@ export function SuperAdminPanel({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Offline Activation Key Modal */}
+      {offlineModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/55 flex items-center justify-center p-4"
+          onClick={() => setOfflineModal(null)}
+        >
+          <div
+            className="w-full max-w-xl bg-[var(--sa-surface)] border border-[var(--sa-border-strong)] rounded-[2px] shadow-lg overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="h-9 px-3.5 bg-[#152c4e] dark:bg-[#0f1f36] text-white border-b border-black/25 flex items-center justify-between gap-2">
+              <span className="text-[12.5px] font-bold tracking-wide inline-flex items-center gap-1.5">
+                <KeyRound className="w-4 h-4 text-[#5eead4]" />
+                <span>Signed Offline Activation Key</span>
+              </span>
+              <span className="font-mono text-[11.5px] text-white/80">
+                {offlineModal.lic.activationKey}
+              </span>
+            </div>
+
+            <div className="p-5 space-y-3.5 select-text">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[12px] bg-[var(--sa-surface-alt)] border border-[var(--sa-border)] p-2.5">
+                <div>
+                  <div className="text-[10.5px] uppercase text-[var(--sa-muted)] font-bold">Customer</div>
+                  <div className="font-semibold text-[var(--sa-text)] truncate">
+                    {offlineModal.lic.customerName}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10.5px] uppercase text-[var(--sa-muted)] font-bold">Plan / Co.</div>
+                  <div className="font-semibold text-[var(--sa-text)]">
+                    {offlineModal.lic.planName} ({offlineModal.lic.maxCompanies})
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10.5px] uppercase text-[var(--sa-muted)] font-bold">Validity</div>
+                  <div className="font-mono font-semibold text-[var(--sa-text)]">
+                    {offlineModal.lic.expiresAt
+                      ? formatDateDisplay(offlineModal.lic.expiresAt)
+                      : 'Lifetime'}
+                  </div>
+                </div>
+              </div>
+
+              {offlineModal.ephemeral && (
+                <div className="rounded-[2px] border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 px-3 py-2 text-[11.5px]">
+                  <strong>Preview signing key active:</strong> To keep issued Offline Keys valid permanently
+                  across server restarts, configure <code className="font-mono">OFFLINE_LICENSE_PRIVATE_KEY</code> in
+                  your server environment secrets and embed its Public Key in your offline build.
+                </div>
+              )}
+
+              <div>
+                <label className="block text-[12px] font-semibold text-[var(--sa-text-secondary)] mb-1">
+                  Offline Activation Key (Same short format — ready for offline activation)
+                </label>
+                <input
+                  type="text"
+                  readOnly
+                  value={offlineModal.lic.activationKey}
+                  onFocus={(e) => e.currentTarget.select()}
+                  className="sa-input w-full font-mono text-[18px] font-bold tracking-[0.12em] text-center py-2.5 text-[#095e54] dark:text-[#5eead4]"
+                />
+                <p className="mt-1.5 text-[11px] text-[var(--sa-muted)]">
+                  Customer yahi short key <strong>Activate New License</strong> me daalkar activate karein (ek baar
+                  verify hokar hamesha offline chalega). Bina internet (air-gapped PC) ke liye neeche se{' '}
+                  <strong>.lic File</strong> download karke <strong>Import .lic</strong> karein.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void copyOfflineText(offlineModal.lic.activationKey, 'offline')}
+                  className="sa-btn-primary text-[12px] px-3 py-1.5"
+                >
+                  {copiedOffline ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Copied Key</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Copy Offline Key</span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadOfflineLicenseFile({
+                      format: 'smart-accounting-offline-license',
+                      version: 1,
+                      offlineKey: offlineModal.offlineKey,
+                      publicKeyPem: offlineModal.publicKeyPem,
+                      customerName: offlineModal.lic.customerName,
+                      activationKey: offlineModal.lic.activationKey,
+                      planName: offlineModal.lic.planName,
+                      expiresAt: offlineModal.lic.expiresAt || '',
+                    })
+                  }
+                  className="sa-btn text-[12px] px-3 py-1.5"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download .lic File</span>
+                </button>
+                <a
+                  href={buildWhatsAppOfflineKeyLink(offlineModal.lic, offlineModal.lic.activationKey)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] bg-[#16A34A] hover:bg-[#15803D] text-white text-[12px] font-semibold transition-colors"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>Send on WhatsApp</span>
+                </a>
+              </div>
+
+              <div className="pt-2 border-t border-[var(--sa-border)]">
+                <button
+                  type="button"
+                  onClick={() => setShowPublicKeyBox((v) => !v)}
+                  className="text-[11.5px] font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer"
+                >
+                  {showPublicKeyBox
+                    ? 'Hide Offline Build Public Key ↑'
+                    : 'Offline Build Setup: View Verification Public Key →'}
+                </button>
+                {showPublicKeyBox && (
+                  <div className="mt-2 space-y-1.5">
+                    <p className="text-[11px] text-[var(--sa-muted)]">
+                      Embed this public key as <code className="font-mono">VITE_OFFLINE_LICENSE_PUBLIC_KEY</code> in
+                      your offline desktop/PWA build so it verifies Super Admin keys with zero internet.
+                    </p>
+                    <textarea
+                      readOnly
+                      rows={4}
+                      value={offlineModal.publicKeyPem}
+                      onFocus={(e) => e.currentTarget.select()}
+                      className="sa-input w-full font-mono text-[10.5px]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void copyOfflineText(offlineModal.publicKeyPem, 'pubkey')}
+                      className="sa-btn text-[11.5px] px-2.5 py-1"
+                    >
+                      {copiedPubKey ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>Copied Public Key</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>Copy Public Key</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="pt-2 border-t border-[var(--sa-border)] flex justify-end">
+                <button type="button" onClick={() => setOfflineModal(null)} className="sa-btn px-4">
+                  Close
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

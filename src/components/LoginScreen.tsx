@@ -11,6 +11,7 @@ import {
   Minimize2,
   Play,
   ShieldCheck,
+  Upload,
   UserCheck,
   X,
 } from 'lucide-react';
@@ -34,6 +35,14 @@ import {
   SUPER_ADMIN_EMAIL,
   type LicensedUserProfile,
 } from '../services/licenseService';
+import {
+  activateOfflineLicense,
+  isOfflineSignedKey,
+  parseOfflineLicenseFile,
+  syncOfflinePublicKeyFromServer,
+  tryActivateOfflineByShortKey,
+  verifyOfflineLicenseLogin,
+} from '../utils/offlineLicense';
 
 type GatewayView = 'gateway' | 'activate' | 'login' | 'modules' | 'shortcuts';
 type ShowcaseTabId = 'countries' | 'billing' | 'inventory' | 'reports' | 'keyboard';
@@ -197,6 +206,7 @@ interface LoginScreenProps {
   onClearInitialError?: () => void;
   onStartFreeWorkspace: () => void;
   onLicenseLogin: (session: { user: LicensedUserProfile }) => void;
+  onOfflineLicenseLogin?: (session: { user: LicensedUserProfile }) => void;
   onOpenSuperAdmin: (opts?: { notice?: string; authMode?: 'signin' | 'setup' }) => void;
 }
 
@@ -205,6 +215,7 @@ export function LoginScreen({
   onClearInitialError,
   onStartFreeWorkspace,
   onLicenseLogin,
+  onOfflineLicenseLogin,
   onOpenSuperAdmin,
 }: LoginScreenProps) {
   const [view, setView] = useState<GatewayView>('gateway');
@@ -227,9 +238,12 @@ export function LoginScreen({
 
   // Activate New License state
   const [activationKey, setActivationKey] = useState('');
+  const [importedOfflineToken, setImportedOfflineToken] = useState('');
+  const [importedPublicKeyPem, setImportedPublicKeyPem] = useState('');
   const [activateUserId, setActivateUserId] = useState('');
   const [activatePassword, setActivatePassword] = useState('');
   const [activateRetypePassword, setActivateRetypePassword] = useState('');
+  const licFileInputRef = useRef<HTMLInputElement>(null);
 
   // License Login state
   const [loginUserId, setLoginUserId] = useState('');
@@ -282,6 +296,24 @@ export function LoginScreen({
     }
   };
 
+  const handleImportLicenseFile = async (file: File | null) => {
+    if (!file) return;
+    setError('');
+    setNotice('');
+    try {
+      const text = await file.text();
+      const parsed = parseOfflineLicenseFile(text);
+      setImportedOfflineToken(parsed.offlineKey);
+      setActivationKey(parsed.activationKey || parsed.offlineKey);
+      setImportedPublicKeyPem(parsed.publicKeyPem || '');
+      setNotice('Offline license file loaded. Choose your User ID and Password below to activate.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not read license file.');
+    } finally {
+      if (licFileInputRef.current) licFileInputRef.current.value = '';
+    }
+  };
+
   const handleActivateSubmit = async (e: FormEvent) => {
     e.preventDefault();
     ensureAppFullscreenIfPreferred();
@@ -290,11 +322,15 @@ export function LoginScreen({
     setShowAuthProviderHelp(false);
     setShowSuperAdminSetupLink(false);
 
-    const cleanKey = activationKey.trim().toUpperCase();
+    const rawKey = activationKey.trim();
+    const effectiveOfflineToken =
+      importedOfflineToken || (isOfflineSignedKey(rawKey) ? rawKey.replace(/\s+/g, '') : '');
+    const offlineMode = Boolean(effectiveOfflineToken);
+    const cleanKey = offlineMode ? effectiveOfflineToken : rawKey.toUpperCase();
     const cleanId = activateUserId.trim();
 
     if (!cleanKey) {
-      setError('Please enter your Activation Key.');
+      setError('Please enter your Activation Key or import a .lic file.');
       return;
     }
     if (!cleanId) {
@@ -312,13 +348,62 @@ export function LoginScreen({
 
     setLoading(true);
     try {
+      if (offlineMode) {
+        const res = await activateOfflineLicense({
+          offlineKey: cleanKey,
+          userId: cleanId,
+          password: activatePassword,
+          retypePassword: activateRetypePassword,
+          publicKeyPem: importedPublicKeyPem || undefined,
+        });
+        setActivationKey('');
+        setImportedOfflineToken('');
+        setImportedPublicKeyPem('');
+        setActivateUserId('');
+        setActivatePassword('');
+        setActivateRetypePassword('');
+        setLoginUserId(res.userId);
+        setLoginPassword('');
+        setView('login');
+        setNotice(
+          `Offline license activated for ${res.customerName} (${res.planName}). Sign in below using your Login ID and Password.`
+        );
+        return;
+      }
+
+      // Check if this short key (e.g. SA-EGRF-4LWC-N8FL) is enabled as an Offline Key on the server
+      const shortOffline = await tryActivateOfflineByShortKey({
+        activationKey: cleanKey,
+        userId: cleanId,
+        password: activatePassword,
+        retypePassword: activateRetypePassword,
+      });
+      if (shortOffline.found) {
+        setActivationKey('');
+        setImportedOfflineToken('');
+        setImportedPublicKeyPem('');
+        setActivateUserId('');
+        setActivatePassword('');
+        setActivateRetypePassword('');
+        setLoginUserId(shortOffline.userId);
+        setLoginPassword('');
+        setView('login');
+        setNotice(
+          `Offline license activated for ${shortOffline.customerName} (${shortOffline.planName}). Sign in below using your Login ID and Password.`
+        );
+        return;
+      }
+
       const res = await activateLicense({
         activationKey: cleanKey,
         userId: cleanId,
         password: activatePassword,
         retypePassword: activateRetypePassword,
       });
+      void syncOfflinePublicKeyFromServer();
       setActivationKey('');
+      setImportedOfflineToken('');
+      setImportedPublicKeyPem('');
       setActivateUserId('');
       setActivatePassword('');
       setActivateRetypePassword('');
@@ -329,7 +414,9 @@ export function LoginScreen({
         `License activated for ${res.customerName} (${res.planName}). Sign in below using your Login ID and Password.`
       );
     } catch (err) {
-      setShowAuthProviderHelp(isEmailPasswordDisabledError(err));
+      if (!offlineMode) {
+        setShowAuthProviderHelp(isEmailPasswordDisabledError(err));
+      }
       setError(err instanceof Error ? err.message : 'License activation failed.');
     } finally {
       setLoading(false);
@@ -350,6 +437,17 @@ export function LoginScreen({
     }
     setLoading(true);
     try {
+      if (!isSuperAdminEmail(cleanId) && onOfflineLicenseLogin) {
+        const offlineUser = await verifyOfflineLicenseLogin({
+          userId: cleanId,
+          password: loginPassword,
+        });
+        if (offlineUser) {
+          onOfflineLicenseLogin({ user: offlineUser });
+          return;
+        }
+      }
+
       const res = await loginWithLicense({
         userId: cleanId,
         password: loginPassword,
@@ -980,18 +1078,53 @@ export function LoginScreen({
                             :
                           </span>
                         </label>
-                        <div className="relative">
-                          <KeyRound className="w-4 h-4 text-[var(--sa-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <div className="flex items-center gap-2">
+                          <div className="relative flex-1 min-w-0">
+                            <KeyRound className="w-4 h-4 text-[var(--sa-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              id="act-key"
+                              type="text"
+                              autoFocus
+                              required
+                              value={activationKey}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                const trimmed = val.trimStart();
+                                if (importedOfflineToken) setImportedOfflineToken('');
+                                if (
+                                  trimmed.startsWith('SAO1.') ||
+                                  trimmed.startsWith('sao1.')
+                                ) {
+                                  setActivationKey(val.trim());
+                                } else {
+                                  setActivationKey(val.toUpperCase());
+                                  if (importedPublicKeyPem) setImportedPublicKeyPem('');
+                                }
+                              }}
+                              placeholder="SA-XXXX-XXXX-XXXX"
+                              className={`sa-input w-full !pl-9 !min-h-[34px] !rounded-[2px] font-mono ${
+                                isOfflineSignedKey(activationKey) ? '' : 'uppercase'
+                              }`}
+                            />
+                          </div>
                           <input
-                            id="act-key"
-                            type="text"
-                            autoFocus
-                            required
-                            value={activationKey}
-                            onChange={(e) => setActivationKey(e.target.value.toUpperCase())}
-                            placeholder="SA-XXXX-XXXX-XXXX"
-                            className="sa-input w-full !pl-9 !min-h-[34px] !rounded-[2px] font-mono uppercase"
+                            ref={licFileInputRef}
+                            type="file"
+                            accept=".lic,.json,.txt"
+                            className="hidden"
+                            onChange={(e) => {
+                              void handleImportLicenseFile(e.target.files?.[0] || null);
+                            }}
                           />
+                          <button
+                            type="button"
+                            onClick={() => licFileInputRef.current?.click()}
+                            className="sa-btn !min-h-[34px] !px-2.5 !text-[12px] !rounded-[2px] shrink-0 cursor-pointer"
+                            title="Import signed .lic file issued by Super Admin Panel"
+                          >
+                            <Upload className="w-3.5 h-3.5" />
+                            <span>Import .lic</span>
+                          </button>
                         </div>
                       </div>
 

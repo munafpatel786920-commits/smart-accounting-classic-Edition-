@@ -15,6 +15,26 @@ import { currentFinancialYear, makeSafeId, todayIso } from './money';
 const FREE_WORKSPACE_KEY = 'sa_free_workspace_v1';
 const FREE_OWNER_ID = 'free_workspace_user';
 
+let activeStorageKey = FREE_WORKSPACE_KEY;
+let activeOwnerId = FREE_OWNER_ID;
+let activeEmptyByDefault = false;
+
+export function setLocalWorkspaceScope(opts: {
+  storageKey: string;
+  ownerId: string;
+  emptyByDefault?: boolean;
+}): void {
+  activeStorageKey = opts.storageKey || FREE_WORKSPACE_KEY;
+  activeOwnerId = opts.ownerId || FREE_OWNER_ID;
+  activeEmptyByDefault = Boolean(opts.emptyByDefault);
+}
+
+export function resetLocalWorkspaceScope(): void {
+  activeStorageKey = FREE_WORKSPACE_KEY;
+  activeOwnerId = FREE_OWNER_ID;
+  activeEmptyByDefault = false;
+}
+
 export interface FreeWorkspaceStore {
   companies: Company[];
   datasets: Record<string, CompanyDataset>;
@@ -351,7 +371,7 @@ export function createInitialFreeWorkspace(): FreeWorkspaceStore {
 
 export function loadFreeWorkspace(): FreeWorkspaceStore {
   try {
-    const raw = localStorage.getItem(FREE_WORKSPACE_KEY);
+    const raw = localStorage.getItem(activeStorageKey);
     if (raw) {
       const parsed = JSON.parse(raw) as FreeWorkspaceStore;
       if (parsed && Array.isArray(parsed.companies) && parsed.datasets) {
@@ -361,14 +381,16 @@ export function loadFreeWorkspace(): FreeWorkspaceStore {
   } catch {
     // ignore storage read error
   }
-  const initial = createInitialFreeWorkspace();
+  const initial: FreeWorkspaceStore = activeEmptyByDefault
+    ? { companies: [], datasets: {} }
+    : createInitialFreeWorkspace();
   saveFreeWorkspace(initial);
   return initial;
 }
 
 export function saveFreeWorkspace(store: FreeWorkspaceStore): void {
   try {
-    localStorage.setItem(FREE_WORKSPACE_KEY, JSON.stringify(store));
+    localStorage.setItem(activeStorageKey, JSON.stringify(store));
   } catch {
     // ignore storage quota errors
   }
@@ -385,8 +407,8 @@ export function createFreeCompany(
   const created: Company = {
     ...input,
     id: companyId,
-    ownerId: FREE_OWNER_ID,
-    memberUids: [FREE_OWNER_ID],
+    ownerId: activeOwnerId,
+    memberUids: [activeOwnerId],
     currencySymbol: input.currencySymbol || '₹',
     decimalPlaces: typeof input.decimalPlaces === 'number' ? Math.trunc(input.decimalPlaces) : 2,
     dateFormat: input.dateFormat || 'DD-MM-YYYY',
