@@ -838,24 +838,39 @@ export function TallyStockSummary({
     ratePaise: number,
     valuePaise: number,
     unit: string | null,
-    opts?: { bold?: boolean; tone?: 'normal' | 'in' | 'out' | 'closing' | 'muted'; hideZeroQty?: boolean }
+    opts?: {
+      bold?: boolean;
+      tone?: 'normal' | 'in' | 'out' | 'closing' | 'muted';
+      hideZeroQty?: boolean;
+      selected?: boolean;
+    }
   ) => {
-    const toneCls =
-      opts?.tone === 'in'
-        ? 'text-[#095e54] dark:text-[#5eead4]'
+    const sel = Boolean(opts?.selected);
+    const toneCls = sel
+      ? opts?.tone === 'in'
+        ? 'text-[#99f6e4]'
         : opts?.tone === 'out'
-        ? 'text-[#9b2226] dark:text-[#f87171]'
+        ? 'text-[#fecaca]'
         : opts?.tone === 'muted'
-        ? 'text-[var(--sa-muted)]'
-        : 'text-[var(--sa-text)]';
+        ? 'text-white/75'
+        : 'text-white'
+      : opts?.tone === 'in'
+      ? 'text-[#095e54] dark:text-[#5eead4]'
+      : opts?.tone === 'out'
+      ? 'text-[#9b2226] dark:text-[#f87171]'
+      : opts?.tone === 'muted'
+      ? 'text-[var(--sa-muted)]'
+      : 'text-[var(--sa-text)]';
     const weight = opts?.bold ? 'font-bold' : 'font-normal';
     const zeroQty = Math.abs(qty) < 1e-9;
 
     return (
       <>
         <td
-          className={`px-2 py-1.5 text-right font-mono tabular-nums whitespace-nowrap border-l border-[var(--sa-border)] ${weight} ${
-            zeroQty && opts?.hideZeroQty ? 'text-[var(--sa-muted)]/60' : toneCls
+          className={`px-2 py-1.5 text-right font-mono tabular-nums whitespace-nowrap border-l ${
+            sel ? 'border-white/20' : 'border-[var(--sa-border)]'
+          } ${weight} ${
+            zeroQty && opts?.hideZeroQty ? (sel ? 'text-white/40' : 'text-[var(--sa-muted)]/60') : toneCls
           }`}
         >
           {unit === null
@@ -866,7 +881,9 @@ export function TallyStockSummary({
         </td>
         {cols.rates && (
           <td
-            className={`px-2 py-1.5 text-right font-mono tabular-nums whitespace-nowrap ${weight} text-[var(--sa-muted)]`}
+            className={`px-2 py-1.5 text-right font-mono tabular-nums whitespace-nowrap ${weight} ${
+              sel ? 'text-white/85' : 'text-[var(--sa-muted)]'
+            }`}
           >
             {zeroQty || unit === null || ratePaise === 0 ? '' : fmt(ratePaise, false)}
           </td>
@@ -874,7 +891,11 @@ export function TallyStockSummary({
         {cols.values && (
           <td
             className={`px-2 py-1.5 text-right font-mono tabular-nums whitespace-nowrap ${weight} ${
-              Math.abs(valuePaise) < 1 && opts?.hideZeroQty ? 'text-[var(--sa-muted)]/60' : toneCls
+              Math.abs(valuePaise) < 1 && opts?.hideZeroQty
+                ? sel
+                  ? 'text-white/40'
+                  : 'text-[var(--sa-muted)]/60'
+                : toneCls
             }`}
           >
             {Math.abs(valuePaise) < 1 && opts?.hideZeroQty ? '' : fmt(valuePaise, false)}
@@ -1114,42 +1135,65 @@ export function TallyStockSummary({
               onClick={() => onSelectGodown('ALL')}
               className={`px-3.5 py-2 text-left transition-colors cursor-pointer min-w-[130px] ${
                 selectedGodownId === 'ALL'
-                  ? 'bg-[#e6f2f0] dark:bg-[#0d7468]/20 border-b-2 border-b-[#0d7468]'
+                  ? 'bg-[#152c4e] dark:bg-[#0d7468] text-white border-b-2 border-b-[#5eead4]'
                   : 'hover:bg-[var(--sa-surface-hover)]'
               }`}
             >
-              <div className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--sa-muted)]">
+              <div
+                className={`text-[10.5px] font-bold uppercase tracking-wider ${
+                  selectedGodownId === 'ALL' ? 'text-white/80' : 'text-[var(--sa-muted)]'
+                }`}
+              >
                 All Godowns
               </div>
-              <div className="text-[13px] font-mono font-bold tabular-nums text-[var(--sa-text)]">
+              <div
+                className={`text-[13px] font-mono font-bold tabular-nums ${
+                  selectedGodownId === 'ALL' ? 'text-white' : 'text-[var(--sa-text)]'
+                }`}
+              >
                 {fmt(
                   godownSummary.reduce((s, g) => s + g.totalValuePaise, 0),
                   true
                 )}
               </div>
             </button>
-            {godownSummary.map((g) => (
-              <button
-                key={g.godownId}
-                type="button"
-                onClick={() => onSelectGodown(g.godownId)}
-                className={`px-3.5 py-2 text-left transition-colors cursor-pointer min-w-[130px] ${
-                  selectedGodownId === g.godownId
-                    ? 'bg-[#e6f2f0] dark:bg-[#0d7468]/20 border-b-2 border-b-[#0d7468]'
-                    : 'hover:bg-[var(--sa-surface-hover)]'
-                }`}
-              >
-                <div className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--sa-muted)] truncate max-w-[150px]">
-                  {g.godownName}
-                </div>
-                <div className="text-[13px] font-mono font-bold tabular-nums text-[#095e54] dark:text-[#5eead4]">
-                  {fmt(g.totalValuePaise, true)}
-                  <span className="ml-1.5 text-[10.5px] font-normal text-[var(--sa-muted)]">
-                    ({g.itemCount})
-                  </span>
-                </div>
-              </button>
-            ))}
+            {godownSummary.map((g) => {
+              const isGodownActive = selectedGodownId === g.godownId;
+              return (
+                <button
+                  key={g.godownId}
+                  type="button"
+                  onClick={() => onSelectGodown(g.godownId)}
+                  className={`px-3.5 py-2 text-left transition-colors cursor-pointer min-w-[130px] ${
+                    isGodownActive
+                      ? 'bg-[#152c4e] dark:bg-[#0d7468] text-white border-b-2 border-b-[#5eead4]'
+                      : 'hover:bg-[var(--sa-surface-hover)]'
+                  }`}
+                >
+                  <div
+                    className={`text-[10.5px] font-bold uppercase tracking-wider truncate max-w-[150px] ${
+                      isGodownActive ? 'text-white/80' : 'text-[var(--sa-muted)]'
+                    }`}
+                  >
+                    {g.godownName}
+                  </div>
+                  <div
+                    className={`text-[13px] font-mono font-bold tabular-nums ${
+                      isGodownActive ? 'text-[#5eead4]' : 'text-[#095e54] dark:text-[#5eead4]'
+                    }`}
+                  >
+                    {fmt(g.totalValuePaise, true)}
+                    <span
+                      className={`ml-1.5 text-[10.5px] font-normal ${
+                        isGodownActive ? 'text-white/75' : 'text-[var(--sa-muted)]'
+                      }`}
+                    >
+                      ({g.itemCount})
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
           </div>
         )}
 
@@ -1310,13 +1354,19 @@ export function TallyStockSummary({
                           }}
                           className={`cursor-pointer transition-colors ${
                             isSelected
-                              ? 'bg-[#d8ede9] dark:bg-[#0d7468]/30'
+                              ? 'active !bg-[#152c4e] dark:!bg-[#0d7468] text-white'
                               : 'bg-[var(--sa-surface-alt)]/70 hover:bg-[var(--sa-surface-hover)]'
                           }`}
                         >
-                          <td className="px-3 py-1.5 font-bold text-[var(--sa-text)]">
+                          <td className={`px-3 py-1.5 font-bold ${isSelected ? 'text-white' : 'text-[var(--sa-text)]'}`}>
                             <div className="flex items-center gap-1.5">
-                              <span className="inline-flex items-center justify-center w-3.5 h-3.5 border border-[var(--sa-border-strong)] bg-[var(--sa-surface)] text-[var(--sa-text-secondary)] shrink-0">
+                              <span
+                                className={`inline-flex items-center justify-center w-3.5 h-3.5 border shrink-0 ${
+                                  isSelected
+                                    ? 'border-white/50 bg-white/15 text-white'
+                                    : 'border-[var(--sa-border-strong)] bg-[var(--sa-surface)] text-[var(--sa-text-secondary)]'
+                                }`}
+                              >
                                 {isExpanded ? (
                                   <Minus className="w-2.5 h-2.5" />
                                 ) : (
@@ -1324,66 +1374,104 @@ export function TallyStockSummary({
                                 )}
                               </span>
                               <span className="truncate">{g.name}</span>
-                              <span className="text-[10.5px] font-mono font-normal text-[var(--sa-muted)]">
+                              <span
+                                className={`text-[10.5px] font-mono font-normal ${
+                                  isSelected ? 'text-white/75' : 'text-[var(--sa-muted)]'
+                                }`}
+                              >
                                 ({g.items.length})
                               </span>
                               {g.hasNegative && (
-                                <span className="text-[10px] font-mono font-bold text-[#9b2226] dark:text-[#f87171]">
+                                <span
+                                  className={`text-[10px] font-mono font-bold ${
+                                    isSelected ? 'text-[#fecaca]' : 'text-[#9b2226] dark:text-[#f87171]'
+                                  }`}
+                                >
                                   [NEG]
                                 </span>
                               )}
                             </div>
                           </td>
                           {cols.hsn && (
-                            <td className="px-2 py-1.5 border-l border-[var(--sa-border)] text-[var(--sa-muted)]" />
+                            <td
+                              className={`px-2 py-1.5 border-l ${
+                                isSelected ? 'border-white/20 text-white/75' : 'border-[var(--sa-border)] text-[var(--sa-muted)]'
+                              }`}
+                            />
                           )}
                           {cols.opening &&
                             renderSectionSubCells(g.openingQty, openRate, g.openingValuePaise, g.commonUnit, {
                               bold: true,
                               hideZeroQty: true,
+                              selected: isSelected,
                             })}
                           {cols.inwards &&
                             renderSectionSubCells(g.inwardQty, inRate, g.inwardValuePaise, g.commonUnit, {
                               bold: true,
                               tone: 'in',
                               hideZeroQty: true,
+                              selected: isSelected,
                             })}
                           {cols.outwards &&
                             renderSectionSubCells(g.outwardQty, outRate, g.outwardValuePaise, g.commonUnit, {
                               bold: true,
                               tone: 'out',
                               hideZeroQty: true,
+                              selected: isSelected,
                             })}
                           {cols.closing &&
                             renderSectionSubCells(g.closingQty, closeRate, g.closingValuePaise, g.commonUnit, {
                               bold: true,
                               tone: 'closing',
+                              selected: isSelected,
                             })}
                           {cols.grossProfit && (
                             <>
-                              <td className="px-2 py-1.5 text-right font-mono font-bold tabular-nums border-l border-[var(--sa-border)]">
+                              <td
+                                className={`px-2 py-1.5 text-right font-mono font-bold tabular-nums border-l ${
+                                  isSelected ? 'border-white/20 text-white' : 'border-[var(--sa-border)]'
+                                }`}
+                              >
                                 {fmt(g.costOfOutwardsPaise, false)}
                               </td>
                               <td
                                 className={`px-2 py-1.5 text-right font-mono font-bold tabular-nums ${
-                                  g.grossProfitPaise >= 0
+                                  isSelected
+                                    ? g.grossProfitPaise >= 0
+                                      ? 'text-[#99f6e4]'
+                                      : 'text-[#fecaca]'
+                                    : g.grossProfitPaise >= 0
                                     ? 'text-[#095e54] dark:text-[#5eead4]'
                                     : 'text-[#9b2226] dark:text-[#f87171]'
                                 }`}
                               >
                                 {fmt(g.grossProfitPaise, false)}
                               </td>
-                              <td className="px-2 py-1.5 text-right font-mono font-bold tabular-nums text-[var(--sa-muted)]">
+                              <td
+                                className={`px-2 py-1.5 text-right font-mono font-bold tabular-nums ${
+                                  isSelected ? 'text-white/80' : 'text-[var(--sa-muted)]'
+                                }`}
+                              >
                                 {gpPct === '—' ? '—' : `${gpPct}%`}
                               </td>
                             </>
                           )}
                           {comparePeriod && (
                             <>
-                              <td className="px-2 py-1.5 text-right font-mono font-bold tabular-nums border-l border-[var(--sa-border)] text-[var(--sa-muted)]">
+                              <td
+                                className={`px-2 py-1.5 text-right font-mono font-bold tabular-nums border-l ${
+                                  isSelected
+                                    ? 'border-white/20 text-white/85'
+                                    : 'border-[var(--sa-border)] text-[var(--sa-muted)]'
+                                }`}
+                              >
                                 {fmt(priorGrpVal, false)}
                               </td>
-                              <td className="px-2 py-1.5 text-right font-mono font-bold tabular-nums text-[var(--sa-muted)]">
+                              <td
+                                className={`px-2 py-1.5 text-right font-mono font-bold tabular-nums ${
+                                  isSelected ? 'text-white/85' : 'text-[var(--sa-muted)]'
+                                }`}
+                              >
                                 {formatVariancePct(g.closingValuePaise, priorGrpVal)}
                               </td>
                             </>
@@ -1411,7 +1499,7 @@ export function TallyStockSummary({
                         onDoubleClick={() => openItemMonthly(s.item.id)}
                         className={`cursor-pointer transition-colors ${
                           isSelected
-                            ? 'bg-[#e6f2f0] dark:bg-[#0d7468]/25'
+                            ? 'active !bg-[#152c4e] dark:!bg-[#0d7468] text-white'
                             : s.isNegative
                             ? 'bg-red-500/[0.06] hover:bg-red-500/[0.11]'
                             : s.isLowStock
@@ -1419,7 +1507,11 @@ export function TallyStockSummary({
                             : 'hover:bg-[var(--sa-surface-hover)]'
                         }`}
                       >
-                        <td className={`py-1.5 pr-3 ${isIndented ? 'pl-8' : 'pl-3'} text-[var(--sa-text)]`}>
+                        <td
+                          className={`py-1.5 pr-3 ${isIndented ? 'pl-8' : 'pl-3'} ${
+                            isSelected ? 'text-white' : 'text-[var(--sa-text)]'
+                          }`}
+                        >
                           <div className="flex items-center justify-between gap-2">
                             <button
                               type="button"
@@ -1429,18 +1521,26 @@ export function TallyStockSummary({
                               }}
                               className={`text-left hover:underline cursor-pointer truncate ${
                                 isIndented ? 'italic font-medium' : 'font-medium'
-                              }`}
+                              } ${isSelected ? 'text-white' : ''}`}
                             >
                               {s.item.name}
                             </button>
                             <div className="flex items-center gap-1.5 shrink-0">
                               {s.isNegative && (
-                                <span className="text-[10px] font-mono font-bold text-[#9b2226] dark:text-[#f87171]">
+                                <span
+                                  className={`text-[10px] font-mono font-bold ${
+                                    isSelected ? 'text-[#fecaca]' : 'text-[#9b2226] dark:text-[#f87171]'
+                                  }`}
+                                >
                                   NEG
                                 </span>
                               )}
                               {!s.isNegative && s.isLowStock && (
-                                <span className="text-[10px] font-mono font-bold text-amber-700 dark:text-amber-400">
+                                <span
+                                  className={`text-[10px] font-mono font-bold ${
+                                    isSelected ? 'text-[#fde68a]' : 'text-amber-700 dark:text-amber-400'
+                                  }`}
+                                >
                                   LOW
                                 </span>
                               )}
@@ -1451,7 +1551,9 @@ export function TallyStockSummary({
                               {splits.map((sp) => (
                                 <div
                                   key={sp.godownId}
-                                  className="text-[11px] font-mono text-[var(--sa-muted)] flex items-center justify-between max-w-[340px] pl-3"
+                                  className={`text-[11px] font-mono flex items-center justify-between max-w-[340px] pl-3 ${
+                                    isSelected ? 'text-white/80' : 'text-[var(--sa-muted)]'
+                                  }`}
                                 >
                                   <span className="truncate">{sp.godownName}</span>
                                   <span className="tabular-nums ml-2">
@@ -1464,54 +1566,88 @@ export function TallyStockSummary({
                           )}
                         </td>
                         {cols.hsn && (
-                          <td className="px-2 py-1.5 font-mono text-[11.5px] text-[var(--sa-muted)] border-l border-[var(--sa-border)] whitespace-nowrap">
+                          <td
+                            className={`px-2 py-1.5 font-mono text-[11.5px] border-l whitespace-nowrap ${
+                              isSelected
+                                ? 'text-white/85 border-white/20'
+                                : 'text-[var(--sa-muted)] border-[var(--sa-border)]'
+                            }`}
+                          >
                             {s.item.hsnCode || '—'}
                           </td>
                         )}
                         {cols.opening &&
                           renderSectionSubCells(s.openingQty, getOpeningRate(s), s.openingValuePaise, unit, {
                             hideZeroQty: true,
+                            selected: isSelected,
                           })}
                         {cols.inwards &&
                           renderSectionSubCells(s.inwardQty, getInwardRate(s), s.inwardValuePaise, unit, {
                             tone: 'in',
                             hideZeroQty: true,
+                            selected: isSelected,
                           })}
                         {cols.outwards &&
                           renderSectionSubCells(s.outwardQty, getOutwardRate(s), s.outwardValuePaise, unit, {
                             tone: 'out',
                             hideZeroQty: true,
+                            selected: isSelected,
                           })}
                         {cols.closing &&
                           renderSectionSubCells(s.closingQty, s.closingRatePaise, s.closingValuePaise, unit, {
                             bold: true,
                             tone: 'closing',
+                            selected: isSelected,
                           })}
                         {cols.grossProfit && (
                           <>
-                            <td className="px-2 py-1.5 text-right font-mono tabular-nums border-l border-[var(--sa-border)] text-[var(--sa-muted)]">
+                            <td
+                              className={`px-2 py-1.5 text-right font-mono tabular-nums border-l ${
+                                isSelected
+                                  ? 'border-white/20 text-white/85'
+                                  : 'border-[var(--sa-border)] text-[var(--sa-muted)]'
+                              }`}
+                            >
                               {s.outwardQty > 0 ? fmt(cost, false) : ''}
                             </td>
                             <td
                               className={`px-2 py-1.5 text-right font-mono tabular-nums ${
-                                gp >= 0
+                                isSelected
+                                  ? gp >= 0
+                                    ? 'text-[#99f6e4]'
+                                    : 'text-[#fecaca]'
+                                  : gp >= 0
                                   ? 'text-[#095e54] dark:text-[#5eead4]'
                                   : 'text-[#9b2226] dark:text-[#f87171]'
                               }`}
                             >
                               {s.outwardQty > 0 ? fmt(gp, false) : ''}
                             </td>
-                            <td className="px-2 py-1.5 text-right font-mono tabular-nums text-[var(--sa-muted)]">
+                            <td
+                              className={`px-2 py-1.5 text-right font-mono tabular-nums ${
+                                isSelected ? 'text-white/80' : 'text-[var(--sa-muted)]'
+                              }`}
+                            >
                               {gpPct === '—' ? '' : `${gpPct}%`}
                             </td>
                           </>
                         )}
                         {comparePeriod && (
                           <>
-                            <td className="px-2 py-1.5 text-right font-mono tabular-nums border-l border-[var(--sa-border)] text-[var(--sa-muted)]">
+                            <td
+                              className={`px-2 py-1.5 text-right font-mono tabular-nums border-l ${
+                                isSelected
+                                  ? 'border-white/20 text-white/85'
+                                  : 'border-[var(--sa-border)] text-[var(--sa-muted)]'
+                              }`}
+                            >
                               {fmt(prevVal, false)}
                             </td>
-                            <td className="px-2 py-1.5 text-right font-mono tabular-nums text-[var(--sa-muted)]">
+                            <td
+                              className={`px-2 py-1.5 text-right font-mono tabular-nums ${
+                                isSelected ? 'text-white/85' : 'text-[var(--sa-muted)]'
+                              }`}
+                            >
                               {formatVariancePct(s.closingValuePaise, prevVal)}
                             </td>
                           </>
@@ -1724,15 +1860,19 @@ export function TallyStockSummary({
                         }}
                         className={`cursor-pointer transition-colors ${
                           isSelected
-                            ? 'bg-[#e6f2f0] dark:bg-[#0d7468]/25'
+                            ? 'active !bg-[#152c4e] dark:!bg-[#0d7468] text-white'
                             : 'hover:bg-[var(--sa-surface-hover)]'
                         }`}
                       >
-                        <td className="px-3 py-1.5 font-medium text-[var(--sa-text)]">
+                        <td className={`px-3 py-1.5 font-medium ${isSelected ? 'text-white' : 'text-[var(--sa-text)]'}`}>
                           <div className="flex items-center justify-between gap-2">
                             <span>{m.label}</span>
                             {m.txCount > 0 && (
-                              <span className="text-[10.5px] font-mono text-[var(--sa-muted)]">
+                              <span
+                                className={`text-[10.5px] font-mono ${
+                                  isSelected ? 'text-white/80' : 'text-[var(--sa-muted)]'
+                                }`}
+                              >
                                 {m.txCount} vch
                               </span>
                             )}
@@ -1741,17 +1881,19 @@ export function TallyStockSummary({
                         {renderSectionSubCells(m.inwardQty, inRate, m.inwardValuePaise, selectedItem.unitSymbol, {
                           tone: 'in',
                           hideZeroQty: true,
+                          selected: isSelected,
                         })}
                         {renderSectionSubCells(m.outwardQty, outRate, m.outwardValuePaise, selectedItem.unitSymbol, {
                           tone: 'out',
                           hideZeroQty: true,
+                          selected: isSelected,
                         })}
                         {renderSectionSubCells(
                           m.closingQty,
                           m.closingRatePaise,
                           m.closingValuePaise,
                           selectedItem.unitSymbol,
-                          { bold: true, tone: 'closing' }
+                          { bold: true, tone: 'closing', selected: isSelected }
                         )}
                       </tr>
                     );
@@ -1938,55 +2080,83 @@ export function TallyStockSummary({
                         onDoubleClick={() => onOpenVoucher(tx.voucher)}
                         className={`cursor-pointer transition-colors ${
                           isSelected
-                            ? 'bg-[#e6f2f0] dark:bg-[#0d7468]/25'
+                            ? 'active !bg-[#152c4e] dark:!bg-[#0d7468] text-white'
                             : 'hover:bg-[var(--sa-surface-hover)]'
                         }`}
                       >
-                        <td className="px-2.5 py-1.5 font-mono whitespace-nowrap text-[var(--sa-muted)]">
+                        <td
+                          className={`px-2.5 py-1.5 font-mono whitespace-nowrap ${
+                            isSelected ? 'text-white/85' : 'text-[var(--sa-muted)]'
+                          }`}
+                        >
                           {formatDateDisplay(tx.date)}
                         </td>
-                        <td className="px-2.5 py-1.5 font-medium text-[var(--sa-text)]">
+                        <td className={`px-2.5 py-1.5 font-medium ${isSelected ? 'text-white' : 'text-[var(--sa-text)]'}`}>
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
                               onOpenVoucher(tx.voucher);
                             }}
-                            className="text-left hover:underline cursor-pointer"
+                            className={`text-left hover:underline cursor-pointer ${isSelected ? 'text-white' : ''}`}
                           >
                             {tx.partyName}
                           </button>
                           {tx.batchNo && (
-                            <span className="ml-2 text-[10.5px] font-mono text-[var(--sa-muted)]">
+                            <span
+                              className={`ml-2 text-[10.5px] font-mono ${
+                                isSelected ? 'text-white/75' : 'text-[var(--sa-muted)]'
+                              }`}
+                            >
                               Batch: {tx.batchNo}
                             </span>
                           )}
                         </td>
-                        <td className="px-2 py-1.5 whitespace-nowrap text-[var(--sa-text-secondary)]">
+                        <td
+                          className={`px-2 py-1.5 whitespace-nowrap ${
+                            isSelected ? 'text-white/85' : 'text-[var(--sa-text-secondary)]'
+                          }`}
+                        >
                           {tx.voucherType}
                         </td>
-                        <td className="px-2 py-1.5 font-mono whitespace-nowrap text-[var(--sa-text)]">
+                        <td
+                          className={`px-2 py-1.5 font-mono whitespace-nowrap ${
+                            isSelected ? 'text-white' : 'text-[var(--sa-text)]'
+                          }`}
+                        >
                           {tx.voucherNo}
                         </td>
-                        <td className="px-2 py-1.5 whitespace-nowrap text-[var(--sa-muted)]">
+                        <td
+                          className={`px-2 py-1.5 whitespace-nowrap ${
+                            isSelected ? 'text-white/80' : 'text-[var(--sa-muted)]'
+                          }`}
+                        >
                           {tx.godownName}
                         </td>
                         {tx.direction === 'in'
                           ? renderSectionSubCells(tx.qty, tx.ratePaise, tx.valuePaise, selectedItem.unitSymbol, {
                               tone: 'in',
+                              selected: isSelected,
                             })
-                          : renderSectionSubCells(0, 0, 0, selectedItem.unitSymbol, { hideZeroQty: true })}
+                          : renderSectionSubCells(0, 0, 0, selectedItem.unitSymbol, {
+                              hideZeroQty: true,
+                              selected: isSelected,
+                            })}
                         {tx.direction === 'out'
                           ? renderSectionSubCells(tx.qty, tx.ratePaise, tx.valuePaise, selectedItem.unitSymbol, {
                               tone: 'out',
+                              selected: isSelected,
                             })
-                          : renderSectionSubCells(0, 0, 0, selectedItem.unitSymbol, { hideZeroQty: true })}
+                          : renderSectionSubCells(0, 0, 0, selectedItem.unitSymbol, {
+                              hideZeroQty: true,
+                              selected: isSelected,
+                            })}
                         {renderSectionSubCells(
                           tx.runningQty,
                           tx.runningAvgRatePaise,
                           tx.runningValuePaise,
                           selectedItem.unitSymbol,
-                          { bold: true, tone: 'closing' }
+                          { bold: true, tone: 'closing', selected: isSelected }
                         )}
                       </tr>
                     );

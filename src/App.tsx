@@ -60,6 +60,7 @@ import {
   updateFreeCompany,
 } from './utils/freeWorkspace';
 import {
+  ensureAppFullscreenIfPreferred,
   enterAppFullscreen,
   exitAppFullscreen,
   focusSearchField,
@@ -569,6 +570,7 @@ function AccountingApp() {
         }
 
         await loadCloudBooksForCurrentUser();
+        ensureAppFullscreenIfPreferred();
       } else {
         try {
           localStorage.removeItem('sa_free_workspace_active');
@@ -621,6 +623,7 @@ function AccountingApp() {
 
   const handleLicenseLogin = useCallback(
     (session: { user: LicensedUserProfile }) => {
+      ensureAppFullscreenIfPreferred();
       setShowSuperAdmin(false);
       setActiveLicense(session.user);
       showToast(`Welcome, ${session.user.customerName}! Cloud Firebase books synced.`);
@@ -629,6 +632,7 @@ function AccountingApp() {
   );
 
   const enterFreeWorkspace = useCallback(() => {
+    ensureAppFullscreenIfPreferred();
     try {
       localStorage.removeItem('sa_free_workspace_active');
     } catch {
@@ -1832,6 +1836,7 @@ function AccountingApp() {
                 </button>
                 <button
                   type="button"
+                  data-fullscreen-toggle="true"
                   onClick={() => {
                     setShowUserMenu(false);
                     void toggleFullscreen();

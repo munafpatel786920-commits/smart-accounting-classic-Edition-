@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { BrandMark } from './BrandMark';
 import {
+  ensureAppFullscreenIfPreferred,
   enterAppFullscreen,
   exitAppFullscreen,
   isAppFullscreen,
@@ -283,6 +284,7 @@ export function LoginScreen({
 
   const handleActivateSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    ensureAppFullscreenIfPreferred();
     setError('');
     setNotice('');
     setShowAuthProviderHelp(false);
@@ -336,6 +338,7 @@ export function LoginScreen({
 
   const handleLicenseLoginSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    ensureAppFullscreenIfPreferred();
     setError('');
     setNotice('');
     setShowAuthProviderHelp(false);
@@ -375,6 +378,7 @@ export function LoginScreen({
       setShowAuthProviderHelp(false);
       setShowSuperAdminSetupLink(false);
       if (optId === 'free') {
+        ensureAppFullscreenIfPreferred();
         onStartFreeWorkspace();
         return;
       }
