@@ -487,7 +487,7 @@ export function LoginScreen({
   return (
     <div className="h-[100dvh] w-screen overflow-hidden flex flex-col bg-[var(--sa-bg)] text-[var(--sa-text)]">
       {/* Classic ERP Top Title & Menu Bar (3-zone layout) */}
-      <header className="h-11 px-4 sm:px-6 bg-[#152c4e] dark:bg-[#0f1d33] text-white border-b border-black/30 flex items-center justify-between gap-4 shrink-0 z-30">
+      <header className="h-10 px-4 sm:px-6 bg-[#152c4e] dark:bg-[#0f1d33] text-white border-b border-black/30 flex items-center justify-between gap-4 shrink-0 z-30">
         <div className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
           <BrandMark size={22} />
           <span className="font-display font-bold text-[14.5px] tracking-tight text-white whitespace-nowrap shrink-0">
@@ -503,7 +503,7 @@ export function LoginScreen({
                 key={item.id}
                 type="button"
                 onClick={() => navigateView(item.id)}
-                className={`h-11 inline-flex items-center border-b-2 cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                className={`h-10 inline-flex items-center border-b-2 cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
                   active
                     ? 'border-[#5eead4] text-white font-semibold'
                     : 'border-transparent hover:text-white'
@@ -544,12 +544,12 @@ export function LoginScreen({
       </header>
 
       {/* Main Centered Classic Desktop Accounting Window */}
-      <main className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-6 flex flex-col items-center justify-start lg:justify-center">
-        <div className="w-full max-w-[1160px] bg-[var(--sa-surface)] border border-[var(--sa-border-strong)] rounded-[2px] shadow-[0_12px_36px_-22px_rgba(15,23,42,0.38)] overflow-hidden grid grid-cols-1 lg:grid-cols-12 lg:divide-x divide-[var(--sa-border-strong)]">
+      <main className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden p-2 sm:p-3 flex flex-col items-center justify-start lg:justify-center">
+        <div className="w-full h-auto lg:h-full bg-[var(--sa-surface)] border border-[var(--sa-border-strong)] rounded-[2px] shadow-[0_12px_36px_-22px_rgba(15,23,42,0.38)] overflow-hidden grid grid-cols-1 lg:grid-cols-12 lg:divide-x divide-[var(--sa-border-strong)]">
           {/* Left Pane: Classic Ledger Overview & Specification Sheet */}
-          <section className="lg:col-span-6 flex flex-col min-w-0">
+          <section className="lg:col-span-6 flex flex-col min-w-0 min-h-0">
             {/* Subtle Ledger Sheet Sub-Header */}
-            <div className="h-9 px-5 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border)] flex items-center justify-between gap-3 shrink-0">
+            <div className="h-8 px-5 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border)] flex items-center justify-between gap-3 shrink-0">
               <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#152c4e] dark:text-[#cbd8ea] whitespace-nowrap">
                 Global Software
               </span>
@@ -558,16 +558,16 @@ export function LoginScreen({
               </span>
             </div>
 
-            <div className="flex-1 flex flex-col px-6 sm:px-7 py-6 gap-5">
+            <div className="flex-1 min-h-0 flex flex-col justify-between px-5 sm:px-7 py-4 gap-3 overflow-y-auto lg:overflow-hidden">
               {/* Authoritative Brand Masthead */}
-              <div className="space-y-2 pb-4 border-b-2 border-[#152c4e] dark:border-[#36496b]">
-                <div className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--sa-accent-text)]">
+              <div className="space-y-1.5 pb-3 border-b-2 border-[#152c4e] dark:border-[#36496b] shrink-0">
+                <div className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-[var(--sa-accent-text)]">
                   Double-Entry · Inventory · Statutory
                 </div>
-                <h1 className="font-display text-[24px] sm:text-[27px] leading-[1.16] font-bold tracking-tight text-[#152c4e] dark:text-white">
+                <h1 className="font-display text-[22px] sm:text-[26px] leading-[1.15] font-bold tracking-tight text-[#152c4e] dark:text-white">
                   Smart Accounting
                 </h1>
-                <p className="text-[13px] text-[var(--sa-text-secondary)] leading-relaxed max-w-[54ch]">
+                <p className="text-[12.5px] text-[var(--sa-text-secondary)] leading-snug max-w-[58ch]">
                   A classic keyboard-driven ledger built for multi-country GST, VAT, and Sales Tax
                   accounting, slab-based invoicing, godown inventory, and audit-ready financial
                   statements.
@@ -575,31 +575,31 @@ export function LoginScreen({
               </div>
 
               {/* Classic Ruled Capabilities Ledger Table */}
-              <div className="flex-1 flex flex-col justify-center">
+              <div className="flex-1 min-h-0 flex flex-col justify-center">
                 <div className="overflow-x-auto">
                   <table className="w-full border-collapse text-left">
                     <thead>
                       <tr className="border-b border-[var(--sa-border-strong)] text-[10.5px] font-bold uppercase tracking-[0.08em] text-[var(--sa-muted)]">
-                        <th className="py-2 pr-3 w-10 font-mono font-semibold">No.</th>
-                        <th className="py-2 pr-3">Module / Capability</th>
-                        <th className="py-2 text-right whitespace-nowrap">Scope</th>
+                        <th className="py-1.5 pr-3 w-10 font-mono font-semibold">No.</th>
+                        <th className="py-1.5 pr-3">Module / Capability</th>
+                        <th className="py-1.5 text-right whitespace-nowrap">Scope</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[var(--sa-border)]">
                       {CAPABILITY_LEDGER.map((row) => (
                         <tr key={row.index} className="align-top">
-                          <td className="py-3 pr-3 font-mono text-[11.5px] font-semibold text-[var(--sa-accent-text)] tabular-nums">
+                          <td className="py-2.5 lg:py-3 pr-3 font-mono text-[11.5px] font-semibold text-[var(--sa-accent-text)] tabular-nums">
                             {row.index}
                           </td>
-                          <td className="py-3 pr-4">
+                          <td className="py-2.5 lg:py-3 pr-4">
                             <div className="text-[13.5px] font-bold text-[#152c4e] dark:text-[#eef4fb] leading-snug">
                               {row.title}
                             </div>
-                            <p className="text-[12px] text-[var(--sa-muted)] leading-relaxed mt-0.5">
+                            <p className="text-[12px] text-[var(--sa-muted)] leading-snug mt-0.5">
                               {row.detail}
                             </p>
                           </td>
-                          <td className="py-3 text-right font-mono text-[11px] font-semibold text-[var(--sa-text-secondary)] whitespace-nowrap tabular-nums">
+                          <td className="py-2.5 lg:py-3 text-right font-mono text-[11px] font-semibold text-[var(--sa-text-secondary)] whitespace-nowrap tabular-nums">
                             {row.scope}
                           </td>
                         </tr>
@@ -609,7 +609,7 @@ export function LoginScreen({
                 </div>
 
                 {/* Classic Double-Rule Accounting Summary Footer */}
-                <div className="mt-2 pt-2.5 pb-1 border-t border-[var(--sa-border-strong)] border-b-[3px] border-b-[#152c4e]/25 dark:border-b-[#5eead4]/35 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11.5px] font-mono text-[var(--sa-text-secondary)] tabular-nums">
+                <div className="mt-2 pt-2 pb-1 border-t border-[var(--sa-border-strong)] border-b-[3px] border-b-[#152c4e]/25 dark:border-b-[#5eead4]/35 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11.5px] font-mono text-[var(--sa-text-secondary)] tabular-nums">
                   <span>14 Voucher Types</span>
                   <span aria-hidden="true" className="text-[var(--sa-border-strong)]">
                     |
@@ -624,15 +624,15 @@ export function LoginScreen({
             </div>
 
             {/* Left Pane Footer Bar */}
-            <div className="px-6 py-3 bg-[var(--sa-surface-alt)] border-t border-[var(--sa-border)] flex flex-wrap items-center justify-between gap-3 shrink-0">
-              <span className="text-[12px] text-[var(--sa-muted)]">
+            <div className="px-5 py-2 bg-[var(--sa-surface-alt)] border-t border-[var(--sa-border)] flex flex-wrap items-center justify-between gap-3 shrink-0">
+              <span className="text-[11.5px] text-[var(--sa-muted)]">
                 Offline preview available · Date locked to today
               </span>
               <button
                 type="button"
                 onClick={onStartFreeWorkspace}
                 disabled={loading}
-                className="sa-btn !rounded-[2px] !text-[12px] !min-h-[30px]"
+                className="sa-btn !rounded-[2px] !text-[12px] !min-h-[28px]"
               >
                 <Play className="w-3.5 h-3.5 text-[var(--sa-accent-text)]" />
                 <span>Start Free Workspace</span>
@@ -641,9 +641,9 @@ export function LoginScreen({
           </section>
 
           {/* Right Pane: Classic Desktop Gateway & Authentication Dialog */}
-          <section className="lg:col-span-6 flex flex-col min-w-0 border-t border-[var(--sa-border-strong)] lg:border-t-0">
+          <section className="lg:col-span-6 flex flex-col min-w-0 min-h-0 border-t border-[var(--sa-border-strong)] lg:border-t-0">
             {/* Authoritative Financial Navy Dialog Title Bar */}
-            <div className="h-9 px-5 bg-[#152c4e] dark:bg-[#132238] text-white border-b border-black/25 flex items-center justify-between gap-3 shrink-0">
+            <div className="h-8 px-5 bg-[#152c4e] dark:bg-[#132238] text-white border-b border-black/25 flex items-center justify-between gap-3 shrink-0">
               <div className="flex items-center gap-2 min-w-0">
                 <ShieldCheck className="w-3.5 h-3.5 text-[#5eead4] shrink-0" />
                 <span className="text-[11px] font-bold uppercase tracking-[0.08em] truncate">
@@ -668,7 +668,7 @@ export function LoginScreen({
             </div>
 
             {/* Dialog Main Body */}
-            <div className="flex-1 flex flex-col px-6 sm:px-7 py-5 gap-4">
+            <div className="flex-1 min-h-0 flex flex-col px-5 sm:px-7 py-4 gap-3 overflow-y-auto lg:overflow-hidden">
               {/* Sub-view return header (hidden on gateway to keep it ultra clean) */}
               {view !== 'gateway' && (
                 <div className="flex items-center justify-between gap-3 pb-3 border-b border-[var(--sa-border)]">
@@ -764,13 +764,13 @@ export function LoginScreen({
 
               {/* GATEWAY MENU VIEW */}
               {view === 'gateway' && (
-                <div className="flex-1 flex flex-col justify-between gap-5">
+                <div className="flex-1 min-h-0 flex flex-col justify-between gap-3">
                   <div
                     ref={gatewayMenuRef}
                     tabIndex={-1}
-                    className="flex flex-col outline-none"
+                    className="flex-1 min-h-0 flex flex-col justify-center outline-none"
                   >
-                    <div className="pb-2 border-b-2 border-[#152c4e] dark:border-[#36496b] flex items-center justify-between text-[11px] font-bold uppercase tracking-[0.08em] text-[#152c4e] dark:text-[#cbd8ea]">
+                    <div className="pb-1.5 border-b-2 border-[#152c4e] dark:border-[#36496b] flex items-center justify-between text-[11px] font-bold uppercase tracking-[0.08em] text-[#152c4e] dark:text-[#cbd8ea] shrink-0">
                       <span>Select Access Mode</span>
                       <span className="font-mono font-normal text-[var(--sa-muted)] normal-case tracking-normal">
                         ↑ ↓ + Enter
@@ -791,7 +791,7 @@ export function LoginScreen({
                               setActiveIndex(idx);
                               activateOption(opt.id);
                             }}
-                            className={`w-full px-3.5 py-3.5 text-left flex items-center justify-between gap-3 cursor-pointer transition-colors focus-visible:outline-none ${
+                            className={`w-full px-3.5 py-2.5 lg:py-3.5 text-left flex items-center justify-between gap-3 cursor-pointer transition-colors focus-visible:outline-none ${
                               isActive
                                 ? 'bg-[#152c4e] dark:bg-[#0d7468] text-white'
                                 : 'bg-transparent hover:bg-[var(--sa-surface-alt)] text-[var(--sa-text)]'
@@ -832,7 +832,7 @@ export function LoginScreen({
                   </div>
 
                   {/* Clean Hairline Onboarding Sequence (No nested boxes) */}
-                  <div className="pt-3 border-t border-[var(--sa-border)] grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-0 sm:divide-x divide-[var(--sa-border)]">
+                  <div className="pt-2.5 border-t border-[var(--sa-border)] grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-0 sm:divide-x divide-[var(--sa-border)] shrink-0">
                     <div className="sm:pr-4">
                       <div className="font-mono text-[10.5px] font-bold text-[var(--sa-accent-text)]">
                         01 · LICENSE KEY
@@ -1210,7 +1210,7 @@ export function LoginScreen({
             </div>
 
             {/* Right Pane Footer Bar */}
-            <div className="px-6 py-3 bg-[var(--sa-surface-alt)] border-t border-[var(--sa-border)] flex flex-wrap items-center justify-between gap-2 text-[11.5px] shrink-0">
+            <div className="px-5 py-2 bg-[var(--sa-surface-alt)] border-t border-[var(--sa-border)] flex flex-wrap items-center justify-between gap-2 text-[11.5px] shrink-0">
               <span className="text-[var(--sa-muted)]">
                 For license key:{' '}
                 <a
@@ -1231,7 +1231,7 @@ export function LoginScreen({
       </main>
 
       {/* Bottom Classic ERP Status & Copyright Bar */}
-      <footer className="min-h-8 px-4 sm:px-6 py-1 bg-[var(--sa-surface)] border-t border-[var(--sa-border-strong)] flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11.5px] text-[var(--sa-muted)] shrink-0">
+      <footer className="min-h-7 px-4 sm:px-6 py-0.5 bg-[var(--sa-surface)] border-t border-[var(--sa-border-strong)] flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px] text-[var(--sa-muted)] shrink-0">
         <div className="flex items-center gap-3 min-w-0">
           {view !== 'gateway' ? (
             <button

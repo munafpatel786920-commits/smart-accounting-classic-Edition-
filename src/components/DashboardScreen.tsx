@@ -470,7 +470,7 @@ export function DashboardScreen({
       {/* Main Area */}
       <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
         {/* Unified Classic ERP Context & Navigation Bar */}
-        <div className="min-h-[40px] bg-[var(--sa-surface)] border-b border-[var(--sa-border-strong)] px-3 sm:px-4 py-1 flex flex-wrap lg:flex-nowrap items-center justify-between gap-x-3 gap-y-1 shrink-0 no-print">
+        <div className="min-h-[36px] bg-[var(--sa-surface)] border-b border-[var(--sa-border-strong)] px-3 py-0.5 flex flex-wrap lg:flex-nowrap items-center justify-between gap-x-3 gap-y-1 shrink-0 no-print">
           <div className="flex flex-wrap items-center gap-3 min-w-0">
             <div className="inline-flex items-center border border-[var(--sa-border-strong)] rounded-[2px] overflow-hidden bg-[var(--sa-surface-alt)] divide-x divide-[var(--sa-border-strong)] shrink-0">
               <button
@@ -581,10 +581,10 @@ export function DashboardScreen({
         </div>
 
         {homeView === 'desk' ? (
-          /* SMART DESK: Unified Classic Desktop Accounting Window + Ruled Account Balance Strip */
+          /* SMART DESK: Full-Screen Classic Desktop Accounting Window + Ruled Account Balance Strip */
           <div className="flex-1 min-h-0 flex flex-col bg-[var(--sa-bg)] overflow-hidden">
-            <div className="flex-1 min-h-0 w-full p-2.5 sm:p-3.5 flex flex-col overflow-hidden no-print">
-              <div className="flex-1 min-h-0 w-full max-w-[1360px] mx-auto flex flex-col overflow-hidden">
+            <div className="flex-1 min-h-0 w-full p-1.5 sm:p-2 flex flex-col overflow-hidden no-print">
+              <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden">
                 <ClassicControlMenu
                   variant="embedded"
                   companyName={company.name}
@@ -596,20 +596,20 @@ export function DashboardScreen({
             </div>
 
             {/* Classic Double-Ruled Account Summary Ledger Strip */}
-            <div className="bg-[var(--sa-surface)] border-t border-[var(--sa-border-strong)] px-2.5 sm:px-3.5 shrink-0 no-print">
-              <div className="w-full max-w-[1360px] mx-auto overflow-x-auto no-scrollbar">
+            <div className="bg-[var(--sa-surface)] border-t border-[var(--sa-border-strong)] px-1.5 sm:px-2 shrink-0 no-print">
+              <div className="w-full overflow-x-auto no-scrollbar">
                 <div className="min-w-[760px] grid grid-cols-8 divide-x divide-[var(--sa-border)]">
                   {snapshotRows.map((row) => (
                     <button
                       key={row.label}
                       type="button"
                       onClick={row.onClick}
-                      className="px-2.5 py-2 hover:bg-[var(--sa-surface-alt)] text-left flex flex-col justify-center gap-0.5 cursor-pointer min-w-0 transition-colors"
+                      className="px-2.5 py-1.5 hover:bg-[var(--sa-surface-alt)] text-left flex flex-col justify-center gap-0.5 cursor-pointer min-w-0 transition-colors"
                     >
-                      <span className="text-[10px] font-bold uppercase tracking-[0.06em] text-[var(--sa-muted)] truncate">
+                      <span className="text-[9.5px] font-bold uppercase tracking-[0.06em] text-[var(--sa-muted)] truncate">
                         {row.label}
                       </span>
-                      <span className={`font-mono text-[12.5px] font-bold tabular-nums leading-tight truncate ${row.cls}`}>
+                      <span className={`font-mono text-[12px] font-bold tabular-nums leading-tight truncate ${row.cls}`}>
                         {row.value}
                       </span>
                     </button>
@@ -619,27 +619,27 @@ export function DashboardScreen({
             </div>
           </div>
         ) : (
-          /* CLASSIC ACCOUNTING SOFTWARE EXECUTIVE DASHBOARD */
-          <div className="flex-1 min-h-0 overflow-y-auto bg-[var(--sa-bg)] p-2.5 sm:p-3.5">
-            <div className="w-full max-w-[1360px] mx-auto bg-[var(--sa-surface)] border border-[var(--sa-border-strong)] rounded-[2px] shadow-[0_6px_24px_-18px_rgba(15,23,42,0.28)] overflow-hidden flex flex-col">
+          /* CLASSIC ACCOUNTING SOFTWARE EXECUTIVE DASHBOARD (Full-Screen, Zero Outer Scroll on Desktop) */
+          <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden bg-[var(--sa-bg)] p-1.5 sm:p-2 flex flex-col">
+            <div className="w-full lg:flex-1 lg:min-h-0 bg-[var(--sa-surface)] border border-[var(--sa-border-strong)] rounded-[2px] shadow-[0_6px_24px_-18px_rgba(15,23,42,0.28)] overflow-hidden flex flex-col">
               {/* Authoritative Financial Navy Dashboard Title Bar */}
-              <div className="h-9 px-4 bg-[#152c4e] dark:bg-[#132238] text-white border-b border-black/25 flex items-center justify-between gap-3 shrink-0">
+              <div className="h-8 px-3.5 bg-[#152c4e] dark:bg-[#132238] text-white border-b border-black/25 flex items-center justify-between gap-3 shrink-0">
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="font-mono text-[10.5px] font-bold text-[#5eead4] uppercase tracking-wider shrink-0">
+                  <span className="font-mono text-[10px] font-bold text-[#5eead4] uppercase tracking-wider shrink-0">
                     MIS
                   </span>
                   <span className="text-white/35" aria-hidden="true">|</span>
-                  <span className="text-[11.5px] font-bold uppercase tracking-[0.08em] truncate">
+                  <span className="text-[11px] font-bold uppercase tracking-[0.08em] truncate">
                     Financial Dashboard — {company.name}
                   </span>
                 </div>
-                <span className="font-mono text-[11px] text-white/80 whitespace-nowrap shrink-0 tabular-nums">
+                <span className="font-mono text-[10.5px] text-white/80 whitespace-nowrap shrink-0 tabular-nums">
                   {formatDateDisplay(fromDate, company.dateFormat)} to {formatDateDisplay(toDate, company.dateFormat)}
                 </span>
               </div>
 
               {/* Classic Function-Key Voucher Toolbar & Books Health Strip */}
-              <div className="px-4 py-1.5 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border)] flex flex-wrap lg:flex-nowrap items-center justify-between gap-x-4 gap-y-1.5 shrink-0 no-print">
+              <div className="px-3 py-1 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border)] flex flex-wrap lg:flex-nowrap items-center justify-between gap-x-4 gap-y-1 shrink-0 no-print">
                 <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
                   <span className="text-[10.5px] font-bold uppercase tracking-[0.07em] text-[var(--sa-muted)] mr-1 whitespace-nowrap">
                     Quick Entry
@@ -725,21 +725,21 @@ export function DashboardScreen({
               </div>
 
               {/* 8-Cell Financial Snapshot Ledger Band */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 divide-y sm:divide-y-0 sm:divide-x divide-[var(--sa-border)] border-b-2 border-[#152c4e] dark:border-[#36496b] bg-[var(--sa-surface)]">
+              <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 divide-y sm:divide-y-0 sm:divide-x divide-[var(--sa-border)] border-b-2 border-[#152c4e] dark:border-[#36496b] bg-[var(--sa-surface)] shrink-0">
                 {snapshotRows.map((k) => (
                   <button
                     key={k.label}
                     type="button"
                     onClick={k.onClick}
-                    className="px-3 py-2.5 text-left hover:bg-[var(--sa-surface-alt)] cursor-pointer flex flex-col justify-between gap-0.5 min-w-0 transition-colors"
+                    className="px-2.5 py-1.5 text-left hover:bg-[var(--sa-surface-alt)] cursor-pointer flex flex-col justify-between gap-0.5 min-w-0 transition-colors"
                   >
-                    <span className="text-[10px] font-bold uppercase tracking-[0.06em] text-[var(--sa-muted)] truncate">
+                    <span className="text-[9.5px] font-bold uppercase tracking-[0.06em] text-[var(--sa-muted)] truncate">
                       {k.label}
                     </span>
-                    <span className={`font-mono text-[13.5px] font-bold tabular-nums leading-tight truncate ${k.cls}`}>
+                    <span className={`font-mono text-[12.5px] font-bold tabular-nums leading-tight truncate ${k.cls}`}>
                       {k.value}
                     </span>
-                    <span className="text-[10.5px] font-mono text-[var(--sa-muted)] leading-tight truncate">
+                    <span className="text-[10px] font-mono text-[var(--sa-muted)] leading-tight truncate">
                       {k.sub}
                     </span>
                   </button>
@@ -747,21 +747,21 @@ export function DashboardScreen({
               </div>
 
               {/* Unified 3-Column Ruled Accounting Ledger Grid */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 lg:divide-x divide-[var(--sa-border-strong)] items-stretch">
+              <div className="lg:flex-1 lg:min-h-0 grid grid-cols-1 lg:grid-cols-12 lg:divide-x divide-[var(--sa-border-strong)] items-stretch overflow-hidden">
                 {/* COLUMN 1 (5/12): Monthly Analysis + Trading/Flow Table + Day Book */}
-                <div className="lg:col-span-5 flex flex-col min-w-0 border-b lg:border-b-0 border-[var(--sa-border-strong)]">
+                <div className="lg:col-span-5 flex flex-col min-w-0 min-h-0 border-b lg:border-b-0 border-[var(--sa-border-strong)]">
                   {/* Monthly Ledger Analysis */}
-                  <section className="flex flex-col">
-                    <div className="px-4 py-2 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border-strong)] flex flex-wrap items-center justify-between gap-2">
+                  <section className="flex flex-col shrink-0">
+                    <div className="px-3 py-1.5 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border-strong)] flex flex-wrap items-center justify-between gap-2 shrink-0">
                       <div className="flex items-center gap-3 min-w-0">
-                        <span className="text-[11px] font-bold uppercase tracking-[0.07em] text-[#152c4e] dark:text-[#eef4fb] whitespace-nowrap">
+                        <span className="text-[10.5px] font-bold uppercase tracking-[0.07em] text-[#152c4e] dark:text-[#eef4fb] whitespace-nowrap">
                           Monthly Analysis
                         </span>
                         <div className="flex items-center gap-3 text-[11px] no-print">
                           <button
                             type="button"
                             onClick={() => setChartMode('trade')}
-                            className={`font-semibold pb-0.5 border-b-2 -mb-[9px] cursor-pointer whitespace-nowrap transition-colors ${
+                            className={`font-semibold pb-0.5 border-b-2 -mb-[7px] cursor-pointer whitespace-nowrap transition-colors ${
                               chartMode === 'trade'
                                 ? 'border-[#152c4e] dark:border-[#5eead4] text-[#152c4e] dark:text-[#5eead4]'
                                 : 'border-transparent text-[var(--sa-muted)] hover:text-[var(--sa-text)]'
@@ -772,7 +772,7 @@ export function DashboardScreen({
                           <button
                             type="button"
                             onClick={() => setChartMode('cashflow')}
-                            className={`font-semibold pb-0.5 border-b-2 -mb-[9px] cursor-pointer whitespace-nowrap transition-colors ${
+                            className={`font-semibold pb-0.5 border-b-2 -mb-[7px] cursor-pointer whitespace-nowrap transition-colors ${
                               chartMode === 'cashflow'
                                 ? 'border-[#152c4e] dark:border-[#5eead4] text-[#152c4e] dark:text-[#5eead4]'
                                 : 'border-transparent text-[var(--sa-muted)] hover:text-[var(--sa-text)]'
@@ -794,37 +794,37 @@ export function DashboardScreen({
                       </div>
                     </div>
 
-                    <div className="px-4 py-3">
+                    <div className="px-3 py-2">
                       {monthlyData.length === 0 ? (
-                        <div className="py-6 text-center text-[12px] text-[var(--sa-muted)]">
+                        <div className="py-4 text-center text-[11.5px] text-[var(--sa-muted)]">
                           Select a valid accounting period to inspect monthly trends.
                         </div>
                       ) : (
                         <div className="flex gap-2">
-                          <div className="w-12 shrink-0 flex flex-col justify-between text-right text-[10px] font-mono text-[var(--sa-muted)] tabular-nums h-[112px] pb-4">
+                          <div className="w-11 shrink-0 flex flex-col justify-between text-right text-[9.5px] font-mono text-[var(--sa-muted)] tabular-nums h-[84px] pb-3.5">
                             <span>{formatCompactAxis(maxMonthlyVal, sym)}</span>
                             <span>{formatCompactAxis(Math.round(maxMonthlyVal * 0.5), sym)}</span>
                             <span>{sym}0</span>
                           </div>
                           <div className="flex-1 min-w-0 overflow-x-auto no-scrollbar">
                             <div className="min-w-[300px] relative">
-                              <div className="absolute inset-x-0 top-0 h-[94px] flex flex-col justify-between pointer-events-none">
+                              <div className="absolute inset-x-0 top-0 h-[68px] flex flex-col justify-between pointer-events-none">
                                 <div className="border-t border-dashed border-[var(--sa-border)]" />
                                 <div className="border-t border-dashed border-[var(--sa-border)]" />
                                 <div className="border-t border-dashed border-[var(--sa-border)]" />
                                 <div className="border-t border-[var(--sa-border-strong)]" />
                               </div>
-                              <div className="relative flex items-end justify-between gap-1 h-[112px]">
+                              <div className="relative flex items-end justify-between gap-1 h-[84px]">
                                 {monthlyData.map((m) => {
                                   const primaryVal = chartMode === 'trade' ? m.sales : m.receipts;
                                   const secondaryVal = chartMode === 'trade' ? m.purchases : m.payments;
                                   const sH =
                                     maxMonthlyVal > 0
-                                      ? Math.max(primaryVal > 0 ? 3 : 0, Math.round((primaryVal / totalBarBase) * 90))
+                                      ? Math.max(primaryVal > 0 ? 3 : 0, Math.round((primaryVal / totalBarBase) * 64))
                                       : 0;
                                   const pH =
                                     maxMonthlyVal > 0
-                                      ? Math.max(secondaryVal > 0 ? 3 : 0, Math.round((secondaryVal / totalBarBase) * 90))
+                                      ? Math.max(secondaryVal > 0 ? 3 : 0, Math.round((secondaryVal / totalBarBase) * 64))
                                       : 0;
                                   const isSelected = selectedMonth?.key === m.key;
                                   return (
@@ -832,7 +832,7 @@ export function DashboardScreen({
                                       key={m.key}
                                       type="button"
                                       onClick={() => setSelectedMonthKey(m.key)}
-                                      className={`flex-1 flex flex-col items-center gap-1 min-w-[24px] py-0.5 cursor-pointer transition-colors ${
+                                      className={`flex-1 flex flex-col items-center gap-0.5 min-w-[22px] py-0.5 cursor-pointer transition-colors ${
                                         isSelected ? 'bg-[var(--sa-surface-alt)]' : 'hover:bg-[var(--sa-surface-alt)]/60'
                                       }`}
                                       title={`${m.label} — ${
@@ -841,18 +841,18 @@ export function DashboardScreen({
                                           : `Receipts ${fmt(m.receipts)} · Payments ${fmt(m.payments)}`
                                       }`}
                                     >
-                                      <div className="w-full flex items-end justify-center gap-[2px] h-[92px]">
+                                      <div className="w-full flex items-end justify-center gap-[2px] h-[66px]">
                                         <div
                                           style={{ height: `${sH}px` }}
-                                          className="w-2.5 bg-[#152c4e] dark:bg-[#38bdf8] transition-all"
+                                          className="w-2 bg-[#152c4e] dark:bg-[#38bdf8] transition-all"
                                         />
                                         <div
                                           style={{ height: `${pH}px` }}
-                                          className="w-2.5 bg-[#0d7468] dark:bg-[#2dd4bf] transition-all"
+                                          className="w-2 bg-[#0d7468] dark:bg-[#2dd4bf] transition-all"
                                         />
                                       </div>
                                       <span
-                                        className={`text-[9.5px] font-mono leading-none whitespace-nowrap ${
+                                        className={`text-[9px] font-mono leading-none whitespace-nowrap ${
                                           isSelected
                                             ? 'font-bold text-[#152c4e] dark:text-[#5eead4]'
                                             : 'text-[var(--sa-muted)]'
@@ -918,12 +918,12 @@ export function DashboardScreen({
 
                     {/* Classic Ruled Trading / Flow Summary Table */}
                     <div className="border-t border-[var(--sa-border)]">
-                      <table className="w-full text-[12px] border-collapse">
+                      <table className="w-full text-[11.5px] border-collapse">
                         <thead>
-                          <tr className="bg-[var(--sa-surface-alt)]/60 border-b border-[var(--sa-border)] text-[10px] font-bold uppercase tracking-[0.07em] text-[var(--sa-muted)]">
-                            <th className="px-4 py-1.5 text-left">Trading / Flow Head</th>
-                            <th className="px-3 py-1.5 text-right">Amount ({sym})</th>
-                            <th className="px-4 py-1.5 text-right w-16">Share</th>
+                          <tr className="bg-[var(--sa-surface-alt)]/60 border-b border-[var(--sa-border)] text-[9.5px] font-bold uppercase tracking-[0.07em] text-[var(--sa-muted)]">
+                            <th className="px-3 py-1 text-left">Trading / Flow Head</th>
+                            <th className="px-2.5 py-1 text-right">Amount ({sym})</th>
+                            <th className="px-3 py-1 text-right w-14">Share</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[var(--sa-border)]/70">
@@ -994,13 +994,13 @@ export function DashboardScreen({
                                   idx === 3 ? 'border-b-[3px] border-double border-[var(--sa-border-strong)] font-semibold' : ''
                                 }`}
                               >
-                                <td className="px-4 py-1.5 font-medium text-[var(--sa-text-secondary)]">
+                                <td className="px-3 py-1 font-medium text-[var(--sa-text-secondary)]">
                                   {item.label}
                                 </td>
-                                <td className={`px-3 py-1.5 text-right font-mono font-bold tabular-nums ${item.cls}`}>
+                                <td className={`px-2.5 py-1 text-right font-mono font-bold tabular-nums ${item.cls}`}>
                                   {fmt(Math.abs(item.amt))}
                                 </td>
-                                <td className="px-4 py-1.5 text-right font-mono text-[11px] text-[var(--sa-muted)] tabular-nums">
+                                <td className="px-3 py-1 text-right font-mono text-[10.5px] text-[var(--sa-muted)] tabular-nums">
                                   {pct}%
                                 </td>
                               </tr>
@@ -1012,19 +1012,19 @@ export function DashboardScreen({
                   </section>
 
                   {/* Day Book Register */}
-                  <section className="flex flex-col flex-1 min-h-[230px] border-t border-[var(--sa-border-strong)]">
-                    <div className="px-4 py-2 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border-strong)] flex flex-wrap items-center justify-between gap-2 shrink-0">
+                  <section className="flex flex-col flex-1 min-h-[160px] lg:min-h-0 border-t border-[var(--sa-border-strong)]">
+                    <div className="px-3 py-1.5 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border-strong)] flex flex-wrap items-center justify-between gap-2 shrink-0">
                       <div className="flex items-center gap-3">
-                        <span className="text-[11px] font-bold uppercase tracking-[0.07em] text-[#152c4e] dark:text-[#eef4fb] whitespace-nowrap">
+                        <span className="text-[10.5px] font-bold uppercase tracking-[0.07em] text-[#152c4e] dark:text-[#eef4fb] whitespace-nowrap">
                           Day Book ({dataset.vouchers.length})
                         </span>
-                        <div className="flex items-center gap-2.5 text-[11px] no-print">
+                        <div className="flex items-center gap-2 text-[10.5px] no-print">
                           {(['All', 'Sales', 'Purchase', 'Receipt', 'Payment'] as const).map((t) => (
                             <button
                               key={t}
                               type="button"
                               onClick={() => setRecentTypeFilter(t)}
-                              className={`font-semibold pb-0.5 border-b-2 -mb-[9px] cursor-pointer whitespace-nowrap transition-colors ${
+                              className={`font-semibold pb-0.5 border-b-2 -mb-[7px] cursor-pointer whitespace-nowrap transition-colors ${
                                 recentTypeFilter === t
                                   ? 'border-[#152c4e] dark:border-[#5eead4] text-[#152c4e] dark:text-[#5eead4]'
                                   : 'border-transparent text-[var(--sa-muted)] hover:text-[var(--sa-text)]'
@@ -1038,12 +1038,12 @@ export function DashboardScreen({
                       <button
                         type="button"
                         onClick={() => onNavigate('day_book')}
-                        className="text-[11px] font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer no-print whitespace-nowrap"
+                        className="text-[10.5px] font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer no-print whitespace-nowrap"
                       >
                         Open Register ›
                       </button>
                     </div>
-                    <div className="flex-1 min-h-0 max-h-[280px] overflow-auto">
+                    <div className="flex-1 min-h-0 overflow-auto">
                       <table className="w-full text-[11.5px] border-collapse">
                         <thead className="sticky top-0 z-10 bg-[var(--sa-surface)] border-b border-[var(--sa-border)]">
                           <tr className="text-[10px] font-bold uppercase tracking-[0.07em] text-[var(--sa-muted)]">
@@ -1113,19 +1113,19 @@ export function DashboardScreen({
                 </div>
 
                 {/* COLUMN 2 (4/12): Bills Outstanding + Cash & Bank + GST Matrix */}
-                <div className="lg:col-span-4 flex flex-col min-w-0 border-b lg:border-b-0 border-[var(--sa-border-strong)]">
+                <div className="lg:col-span-4 flex flex-col min-w-0 min-h-0 border-b lg:border-b-0 border-[var(--sa-border-strong)]">
                   {/* Bills Outstandings */}
-                  <section className="flex flex-col flex-1 min-h-[210px]">
-                    <div className="px-4 py-2 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border-strong)] flex flex-wrap items-center justify-between gap-2 shrink-0">
+                  <section className="flex flex-col flex-1 min-h-[160px] lg:min-h-0">
+                    <div className="px-3 py-1.5 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border-strong)] flex flex-wrap items-center justify-between gap-2 shrink-0">
                       <div className="flex items-center gap-3">
-                        <span className="text-[11px] font-bold uppercase tracking-[0.07em] text-[#152c4e] dark:text-[#eef4fb] whitespace-nowrap">
+                        <span className="text-[10.5px] font-bold uppercase tracking-[0.07em] text-[#152c4e] dark:text-[#eef4fb] whitespace-nowrap">
                           Outstandings
                         </span>
-                        <div className="flex items-center gap-3 text-[11px] no-print">
+                        <div className="flex items-center gap-2.5 text-[10.5px] no-print">
                           <button
                             type="button"
                             onClick={() => setOsView('receivables')}
-                            className={`font-semibold pb-0.5 border-b-2 -mb-[9px] cursor-pointer whitespace-nowrap transition-colors ${
+                            className={`font-semibold pb-0.5 border-b-2 -mb-[7px] cursor-pointer whitespace-nowrap transition-colors ${
                               osView === 'receivables'
                                 ? 'border-[#152c4e] dark:border-[#5eead4] text-[#152c4e] dark:text-[#5eead4]'
                                 : 'border-transparent text-[var(--sa-muted)] hover:text-[var(--sa-text)]'
@@ -1136,7 +1136,7 @@ export function DashboardScreen({
                           <button
                             type="button"
                             onClick={() => setOsView('payables')}
-                            className={`font-semibold pb-0.5 border-b-2 -mb-[9px] cursor-pointer whitespace-nowrap transition-colors ${
+                            className={`font-semibold pb-0.5 border-b-2 -mb-[7px] cursor-pointer whitespace-nowrap transition-colors ${
                               osView === 'payables'
                                 ? 'border-[#152c4e] dark:border-[#5eead4] text-[#152c4e] dark:text-[#5eead4]'
                                 : 'border-transparent text-[var(--sa-muted)] hover:text-[var(--sa-text)]'
@@ -1149,12 +1149,12 @@ export function DashboardScreen({
                       <button
                         type="button"
                         onClick={() => onNavigate('report_outstanding', { reportTab: osView })}
-                        className="text-[11px] font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer no-print"
+                        className="text-[10.5px] font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer no-print"
                       >
                         Ageing ›
                       </button>
                     </div>
-                    <div className="flex-1 min-h-0 max-h-[250px] overflow-auto">
+                    <div className="flex-1 min-h-0 overflow-auto">
                       <table className="w-full text-[11.5px] border-collapse">
                         <thead className="sticky top-0 z-10 bg-[var(--sa-surface)] border-b border-[var(--sa-border)]">
                           <tr className="text-[10px] font-bold uppercase tracking-[0.07em] text-[var(--sa-muted)]">
@@ -1215,19 +1215,19 @@ export function DashboardScreen({
 
                   {/* Cash & Bank Balances */}
                   <section className="flex flex-col border-t border-[var(--sa-border-strong)] shrink-0">
-                    <div className="px-4 py-2 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border-strong)] flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold uppercase tracking-[0.07em] text-[#152c4e] dark:text-[#eef4fb]">
+                    <div className="px-3 py-1.5 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border-strong)] flex items-center justify-between gap-2">
+                      <span className="text-[10.5px] font-bold uppercase tracking-[0.07em] text-[#152c4e] dark:text-[#eef4fb]">
                         Cash &amp; Bank Balances
                       </span>
                       <button
                         type="button"
                         onClick={() => onNavigate('report_cash_bank', { reportTab: 'bank' })}
-                        className="text-[11px] font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer no-print"
+                        className="text-[10.5px] font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer no-print"
                       >
                         Cash/Bank Book ›
                       </button>
                     </div>
-                    <div className="max-h-[145px] overflow-y-auto">
+                    <div className="max-h-[104px] overflow-y-auto">
                       {[...cashRows, ...bankRows].length === 0 ? (
                         <div className="px-4 py-5 text-center text-[12px] text-[var(--sa-muted)]">
                           No Cash or Bank accounts configured.
@@ -1289,45 +1289,45 @@ export function DashboardScreen({
 
                   {/* GST Tax Matrix (GSTR-3B) */}
                   <section className="flex flex-col border-t border-[var(--sa-border-strong)] shrink-0">
-                    <div className="px-4 py-2 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border-strong)] flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold uppercase tracking-[0.07em] text-[#152c4e] dark:text-[#eef4fb]">
+                    <div className="px-3 py-1.5 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border-strong)] flex items-center justify-between gap-2">
+                      <span className="text-[10.5px] font-bold uppercase tracking-[0.07em] text-[#152c4e] dark:text-[#eef4fb]">
                         GST Tax Matrix (GSTR-3B)
                       </span>
                       <button
                         type="button"
                         onClick={() => onNavigate('report_gst')}
-                        className="text-[11px] font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer no-print"
+                        className="text-[10.5px] font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer no-print"
                       >
                         Open GST ›
                       </button>
                     </div>
-                    <table className="w-full text-[11.5px] border-collapse">
+                    <table className="w-full text-[11px] border-collapse">
                       <thead>
-                        <tr className="bg-[var(--sa-surface-alt)]/50 border-b border-[var(--sa-border)] text-[10px] font-bold uppercase tracking-[0.07em] text-[var(--sa-muted)]">
-                          <th className="px-4 py-1.5 text-left">Head</th>
-                          <th className="px-2 py-1.5 text-right">Output</th>
-                          <th className="px-2 py-1.5 text-right">Input ITC</th>
-                          <th className="px-4 py-1.5 text-right">Net</th>
+                        <tr className="bg-[var(--sa-surface-alt)]/50 border-b border-[var(--sa-border)] text-[9.5px] font-bold uppercase tracking-[0.07em] text-[var(--sa-muted)]">
+                          <th className="px-3 py-1 text-left">Head</th>
+                          <th className="px-2 py-1 text-right">Output</th>
+                          <th className="px-2 py-1 text-right">Input ITC</th>
+                          <th className="px-3 py-1 text-right">Net</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[var(--sa-border)]/70 font-mono tabular-nums">
                         <tr onClick={() => onNavigate('report_gst')} className="hover:bg-[var(--sa-surface-alt)] cursor-pointer">
-                          <td className="px-4 py-1.5 font-sans font-medium text-[var(--sa-text-secondary)]">CGST</td>
-                          <td className="px-2 py-1.5 text-right">{fmt(gst.outputCgst)}</td>
-                          <td className="px-2 py-1.5 text-right text-[var(--sa-accent-text)]">{fmt(gst.inputCgst)}</td>
-                          <td className="px-4 py-1.5 text-right font-bold">{fmt(gst.netPayableCgst)}</td>
+                          <td className="px-3 py-1 font-sans font-medium text-[var(--sa-text-secondary)]">CGST</td>
+                          <td className="px-2 py-1 text-right">{fmt(gst.outputCgst)}</td>
+                          <td className="px-2 py-1 text-right text-[var(--sa-accent-text)]">{fmt(gst.inputCgst)}</td>
+                          <td className="px-3 py-1 text-right font-bold">{fmt(gst.netPayableCgst)}</td>
                         </tr>
                         <tr onClick={() => onNavigate('report_gst')} className="hover:bg-[var(--sa-surface-alt)] cursor-pointer">
-                          <td className="px-4 py-1.5 font-sans font-medium text-[var(--sa-text-secondary)]">SGST</td>
-                          <td className="px-2 py-1.5 text-right">{fmt(gst.outputSgst)}</td>
-                          <td className="px-2 py-1.5 text-right text-[var(--sa-accent-text)]">{fmt(gst.inputSgst)}</td>
-                          <td className="px-4 py-1.5 text-right font-bold">{fmt(gst.netPayableSgst)}</td>
+                          <td className="px-3 py-1 font-sans font-medium text-[var(--sa-text-secondary)]">SGST</td>
+                          <td className="px-2 py-1 text-right">{fmt(gst.outputSgst)}</td>
+                          <td className="px-2 py-1 text-right text-[var(--sa-accent-text)]">{fmt(gst.inputSgst)}</td>
+                          <td className="px-3 py-1 text-right font-bold">{fmt(gst.netPayableSgst)}</td>
                         </tr>
                         <tr onClick={() => onNavigate('report_gst')} className="hover:bg-[var(--sa-surface-alt)] cursor-pointer">
-                          <td className="px-4 py-1.5 font-sans font-medium text-[var(--sa-text-secondary)]">IGST</td>
-                          <td className="px-2 py-1.5 text-right">{fmt(gst.outputIgst)}</td>
-                          <td className="px-2 py-1.5 text-right text-[var(--sa-accent-text)]">{fmt(gst.inputIgst)}</td>
-                          <td className="px-4 py-1.5 text-right font-bold">{fmt(gst.netPayableIgst)}</td>
+                          <td className="px-3 py-1 font-sans font-medium text-[var(--sa-text-secondary)]">IGST</td>
+                          <td className="px-2 py-1 text-right">{fmt(gst.outputIgst)}</td>
+                          <td className="px-2 py-1 text-right text-[var(--sa-accent-text)]">{fmt(gst.inputIgst)}</td>
+                          <td className="px-3 py-1 text-right font-bold">{fmt(gst.netPayableIgst)}</td>
                         </tr>
                       </tbody>
                     </table>
@@ -1350,22 +1350,22 @@ export function DashboardScreen({
                 </div>
 
                 {/* COLUMN 3 (3/12): Key Financial Ratios + Stock Watch + Reports Index */}
-                <div className="lg:col-span-3 flex flex-col min-w-0">
+                <div className="lg:col-span-3 flex flex-col min-w-0 min-h-0">
                   {/* Key Financial Ratios */}
                   <section className="flex flex-col shrink-0">
-                    <div className="px-4 py-2 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border-strong)] flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold uppercase tracking-[0.07em] text-[#152c4e] dark:text-[#eef4fb]">
+                    <div className="px-3 py-1.5 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border-strong)] flex items-center justify-between gap-2">
+                      <span className="text-[10.5px] font-bold uppercase tracking-[0.07em] text-[#152c4e] dark:text-[#eef4fb]">
                         Financial Ratios
                       </span>
                       <button
                         type="button"
                         onClick={() => onNavigate('report_ratio')}
-                        className="text-[11px] font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer no-print"
+                        className="text-[10.5px] font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer no-print"
                       >
                         Ratio Sheet ›
                       </button>
                     </div>
-                    <table className="w-full text-[11.5px] border-collapse">
+                    <table className="w-full text-[11px] border-collapse">
                       <tbody className="divide-y divide-[var(--sa-border)]/70">
                         {[
                           {
@@ -1422,10 +1422,10 @@ export function DashboardScreen({
                             onClick={item.onClick}
                             className="hover:bg-[var(--sa-surface-alt)] cursor-pointer transition-colors"
                           >
-                            <td className="px-4 py-1.5 font-medium text-[var(--sa-text-secondary)] truncate">
+                            <td className="px-3 py-1 font-medium text-[var(--sa-text-secondary)] truncate">
                               {item.label}
                             </td>
-                            <td className={`px-4 py-1.5 text-right font-mono font-bold tabular-nums whitespace-nowrap ${item.cls}`}>
+                            <td className={`px-3 py-1 text-right font-mono font-bold tabular-nums whitespace-nowrap ${item.cls}`}>
                               {item.val}
                             </td>
                           </tr>
@@ -1436,19 +1436,19 @@ export function DashboardScreen({
 
                   {/* Stock Alerts / Valuation */}
                   <section className="flex flex-col border-t border-[var(--sa-border-strong)] shrink-0">
-                    <div className="px-4 py-2 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border-strong)] flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold uppercase tracking-[0.07em] text-[#152c4e] dark:text-[#eef4fb]">
+                    <div className="px-3 py-1.5 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border-strong)] flex items-center justify-between gap-2">
+                      <span className="text-[10.5px] font-bold uppercase tracking-[0.07em] text-[#152c4e] dark:text-[#eef4fb]">
                         {lowStockAlerts.length > 0 ? `Stock Alerts (${lowStockAlerts.length})` : 'Stock Valuation'}
                       </span>
                       <button
                         type="button"
                         onClick={() => onNavigate('report_stock_summary')}
-                        className="text-[11px] font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer no-print"
+                        className="text-[10.5px] font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer no-print"
                       >
                         Summary ›
                       </button>
                     </div>
-                    <div className="max-h-[125px] overflow-y-auto">
+                    <div className="max-h-[92px] overflow-y-auto">
                       {lowStockAlerts.length > 0 ? (
                         <table className="w-full text-[11.5px] border-collapse">
                           <tbody className="divide-y divide-[var(--sa-border)]/70">
@@ -1496,20 +1496,20 @@ export function DashboardScreen({
                   </section>
 
                   {/* Statements & Statutory Quick Index */}
-                  <section className="flex flex-col flex-1 border-t border-[var(--sa-border-strong)] no-print">
-                    <div className="px-4 py-2 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border-strong)] flex items-center justify-between gap-2 shrink-0">
-                      <span className="text-[11px] font-bold uppercase tracking-[0.07em] text-[#152c4e] dark:text-[#eef4fb]">
+                  <section className="flex flex-col flex-1 min-h-0 border-t border-[var(--sa-border-strong)] no-print">
+                    <div className="px-3 py-1.5 bg-[var(--sa-surface-alt)] border-b border-[var(--sa-border-strong)] flex items-center justify-between gap-2 shrink-0">
+                      <span className="text-[10.5px] font-bold uppercase tracking-[0.07em] text-[#152c4e] dark:text-[#eef4fb]">
                         Statements &amp; Statutory
                       </span>
                       <button
                         type="button"
                         onClick={() => onNavigate('reports_hub')}
-                        className="text-[11px] font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer"
+                        className="text-[10.5px] font-semibold text-[var(--sa-accent-text)] hover:underline cursor-pointer"
                       >
                         All Reports ›
                       </button>
                     </div>
-                    <div className="divide-y divide-[var(--sa-border)]/70 text-[11.5px] flex-1">
+                    <div className="divide-y divide-[var(--sa-border)]/70 text-[11px] flex-1 min-h-0 overflow-y-auto">
                       {(recentReports.length >= 6
                         ? recentReports.slice(0, 7)
                         : [
@@ -1530,41 +1530,41 @@ export function DashboardScreen({
                           key={rep.screen}
                           type="button"
                           onClick={() => onNavigate(rep.screen)}
-                          className="w-full px-4 py-1.5 flex items-center justify-between text-left hover:bg-[var(--sa-surface-alt)] cursor-pointer gap-2 transition-colors"
+                          className="w-full px-3 py-1 flex items-center justify-between text-left hover:bg-[var(--sa-surface-alt)] cursor-pointer gap-2 transition-colors"
                         >
                           <span className="font-medium text-[var(--sa-text)] truncate">{rep.title}</span>
-                          <span className="font-mono text-[10.5px] font-semibold text-[var(--sa-accent-text)] shrink-0">
+                          <span className="font-mono text-[10px] font-semibold text-[var(--sa-accent-text)] shrink-0">
                             Open ›
                           </span>
                         </button>
                       ))}
                     </div>
-                    <div className="mt-auto border-t border-[var(--sa-border-strong)] bg-[var(--sa-surface-alt)]/70 grid grid-cols-2 text-[11px] font-semibold">
+                    <div className="mt-auto border-t border-[var(--sa-border-strong)] bg-[var(--sa-surface-alt)]/70 grid grid-cols-2 text-[10.5px] font-semibold shrink-0">
                       <button
                         type="button"
                         onClick={() => onNavigate('report_gst')}
-                        className="px-3 py-2 text-left text-[var(--sa-text-secondary)] border-r border-b border-[var(--sa-border)] hover:bg-[var(--sa-surface-hover)] hover:text-[#152c4e] dark:hover:text-[#5eead4] truncate cursor-pointer transition-colors"
+                        className="px-2.5 py-1.5 text-left text-[var(--sa-text-secondary)] border-r border-b border-[var(--sa-border)] hover:bg-[var(--sa-surface-hover)] hover:text-[#152c4e] dark:hover:text-[#5eead4] truncate cursor-pointer transition-colors"
                       >
                         GST &amp; E-Invoice
                       </button>
                       <button
                         type="button"
                         onClick={() => onNavigate('statutory_utilities')}
-                        className="px-3 py-2 text-left text-[var(--sa-text-secondary)] border-b border-[var(--sa-border)] hover:bg-[var(--sa-surface-hover)] hover:text-[#152c4e] dark:hover:text-[#5eead4] truncate cursor-pointer transition-colors"
+                        className="px-2.5 py-1.5 text-left text-[var(--sa-text-secondary)] border-b border-[var(--sa-border)] hover:bg-[var(--sa-surface-hover)] hover:text-[#152c4e] dark:hover:text-[#5eead4] truncate cursor-pointer transition-colors"
                       >
                         GSTR-9 / TDS / PF
                       </button>
                       <button
                         type="button"
                         onClick={() => onNavigate('advanced_inventory')}
-                        className="px-3 py-2 text-left text-[var(--sa-text-secondary)] border-r border-[var(--sa-border)] hover:bg-[var(--sa-surface-hover)] hover:text-[#152c4e] dark:hover:text-[#5eead4] truncate cursor-pointer transition-colors"
+                        className="px-2.5 py-1.5 text-left text-[var(--sa-text-secondary)] border-r border-[var(--sa-border)] hover:bg-[var(--sa-surface-hover)] hover:text-[#152c4e] dark:hover:text-[#5eead4] truncate cursor-pointer transition-colors"
                       >
                         Stock Ageing / SO-PO
                       </button>
                       <button
                         type="button"
                         onClick={() => onNavigate('power_reports')}
-                        className="px-3 py-2 text-left text-[var(--sa-text-secondary)] hover:bg-[var(--sa-surface-hover)] hover:text-[#152c4e] dark:hover:text-[#5eead4] truncate cursor-pointer transition-colors"
+                        className="px-2.5 py-1.5 text-left text-[var(--sa-text-secondary)] hover:bg-[var(--sa-surface-hover)] hover:text-[#152c4e] dark:hover:text-[#5eead4] truncate cursor-pointer transition-colors"
                       >
                         Scenario / Group Co.
                       </button>
