@@ -13,6 +13,7 @@ interface ReportPrintPreviewModalProps {
   periodFrom: string;
   periodTo: string;
   sourceRef: RefObject<HTMLDivElement | null>;
+  demoWatermark?: boolean;
 }
 
 function sanitizeNodeForPrint(root: HTMLElement): string {
@@ -105,6 +106,7 @@ export function ReportPrintPreviewModal({
   periodFrom,
   periodTo,
   sourceRef,
+  demoWatermark = false,
 }: ReportPrintPreviewModalProps) {
   const sheetRef = useRef<HTMLDivElement>(null);
 
@@ -347,6 +349,24 @@ export function ReportPrintPreviewModal({
               tableStyle === 'grid' ? 'rp-grid' : 'rp-clean'
             }`}
           >
+            {demoWatermark && (
+              <div
+                style={{
+                  border: '1.5px dashed #b45309',
+                  background: '#fffbeb',
+                  color: '#92400e',
+                  textAlign: 'center',
+                  fontWeight: 700,
+                  fontSize: '10px',
+                  letterSpacing: '0.08em',
+                  padding: '4px 8px',
+                  marginBottom: '8px',
+                  textTransform: 'uppercase',
+                }}
+              >
+                DEMO / EDUCATIONAL MODE — NOT FOR COMMERCIAL OR STATUTORY FILING
+              </div>
+            )}
             {showHeader && (
               <div className="rp-header">
                 <div>

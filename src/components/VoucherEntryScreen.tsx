@@ -80,6 +80,7 @@ import {
   ZERO_VALUE_REASONS,
 } from '../utils/stockPriceHistory';
 import { downloadPrintableHtml, printElementHtml } from '../utils/exportUtils';
+import { isEducationalDateAllowed } from '../utils/freeWorkspace';
 import { getChequeNoStatus, getNextAvailableChequeNo } from '../utils/chequeLayouts';
 import {
   buildUpiUri,
@@ -309,6 +310,8 @@ interface VoucherEntryScreenProps {
   onOpenSettings?: () => void;
   onBack: () => void;
   restrictDateChange?: boolean;
+  educationalDateOnly?: boolean;
+  demoWatermark?: boolean;
   initialBankLedgerId?: string;
 }
 
@@ -334,6 +337,8 @@ export function VoucherEntryScreen({
   onOpenSettings,
   onBack,
   restrictDateChange = false,
+  educationalDateOnly = false,
+  demoWatermark = false,
   initialBankLedgerId,
 }: VoucherEntryScreenProps) {
   const preview = useMemo(
@@ -2331,6 +2336,13 @@ export function VoucherEntryScreen({
   const handleSave = async (asDuplicate = false, startNewAfterSave = false) => {
     setError('');
     setSavedNotice('');
+
+    if (educationalDateOnly && !isEducationalDateAllowed(date)) {
+      setError(
+        'Demo / Educational Mode allows dates only on 1st, 2nd, or 31st of a month (3rd–30th locked). Activate a license for daily billing.'
+      );
+      return;
+    }
 
     const isNonAcc = NON_ACCOUNTING_VCH.has(voucherType);
     let finalEntries: VoucherEntryLine[] = [];
@@ -4509,6 +4521,24 @@ export function VoucherEntryScreen({
 
   const printableBody = (
     <div ref={printSheetRef} className="bg-white text-slate-900">
+      {demoWatermark && (
+        <div
+          style={{
+            border: '1.5px dashed #b45309',
+            background: '#fffbeb',
+            color: '#92400e',
+            textAlign: 'center',
+            fontWeight: 700,
+            fontSize: '10px',
+            letterSpacing: '0.07em',
+            padding: '4px 8px',
+            marginBottom: '6px',
+            textTransform: 'uppercase',
+          }}
+        >
+          DEMO / EDUCATIONAL MODE — NOT VALID FOR TAX OR COMMERCIAL BILLING
+        </div>
+      )}
       {printFormat === 'simple'
         ? simplePrintableContent
         : printFormat === 'thermal58' || printFormat === 'thermal80'
@@ -5243,8 +5273,10 @@ export function VoucherEntryScreen({
                   }}
                   title={
                     restrictDateChange
-                      ? 'Date change is locked in Free Workspace'
-                      : 'Change Date (F2)'
+                      ? 'Date change is locked for this license'
+                      : educationalDateOnly
+                        ? 'Change Date (Demo allows 1st, 2nd, or 31st only · F2)'
+                        : 'Change Date (F2)'
                   }
                   className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[2px] hover:bg-[var(--sa-surface-alt)] font-mono text-[13.5px] font-bold text-[var(--sa-text)] ${
                     restrictDateChange ? 'opacity-75 cursor-not-allowed' : 'cursor-pointer'
@@ -5256,7 +5288,11 @@ export function VoucherEntryScreen({
                 {voucherDateDisplay.weekday && (
                   <div className="text-[11px] text-[var(--sa-muted)] pr-2 leading-tight">
                     {voucherDateDisplay.weekday}
-                    {restrictDateChange ? ' · Fixed' : ' · F2'}
+                    {restrictDateChange
+                      ? ' · Fixed'
+                      : educationalDateOnly
+                        ? ' · Demo (1/2/31) · F2'
+                        : ' · F2'}
                   </div>
                 )}
                 <input
@@ -5268,7 +5304,15 @@ export function VoucherEntryScreen({
                   value={date}
                   onChange={(e) => {
                     if (restrictDateChange) return;
-                    setDate(e.target.value);
+                    const next = e.target.value;
+                    if (educationalDateOnly && next && !isEducationalDateAllowed(next)) {
+                      setError(
+                        'Demo / Educational Mode allows dates only on 1st, 2nd, or 31st of a month (3rd–30th locked).'
+                      );
+                      return;
+                    }
+                    if (error.includes('Demo / Educational Mode')) setError('');
+                    setDate(next);
                   }}
                   className="absolute right-0 top-6 w-1 h-1 opacity-0 pointer-events-none"
                   tabIndex={-1}

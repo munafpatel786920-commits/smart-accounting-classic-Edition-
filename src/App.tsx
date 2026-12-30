@@ -51,9 +51,13 @@ import type { NavOptions, VoucherInspectorContext, WorkspaceTab } from './types/
 import { currentFinancialYear, formatDateDisplay, makeSafeId, todayIso } from './utils/money';
 import {
   createFreeCompany,
+  defaultEducationalDate,
   deleteFreeCompany,
   deleteFreeMaster,
+  FREE_DEMO_MAX_COMPANIES,
+  FREE_DEMO_MAX_VOUCHERS,
   getFreeDataset,
+  isEducationalDateAllowed,
   loadFreeWorkspace,
   resetLocalWorkspaceScope,
   saveFreeMaster,
@@ -71,7 +75,7 @@ import {
   matchesCharKey,
   subscribeAppFullscreen,
 } from './utils/keyboard';
-import { registerPrintPreviewHandler } from './utils/exportUtils';
+import { registerPrintPreviewHandler, setDemoExportBlocked } from './utils/exportUtils';
 import {
   loadShortcuts,
   matchesShortcut,
@@ -344,8 +348,9 @@ function AccountingApp() {
   const isFreeWorkspace = !hasAuthenticatedUser && !offlineLicenseMode && freeWorkspaceMode;
   const isLocalBooksMode = isFreeWorkspace || offlineLicenseMode;
   const isActiveWorkspace = hasAuthenticatedUser || freeWorkspaceMode || offlineLicenseMode;
-  const isDateRestricted =
-    isFreeWorkspace || Boolean(activeLicense && !activeLicense.allowCustomDates);
+  const isFixedTodayLicense =
+    !isFreeWorkspace && Boolean(activeLicense && !activeLicense.allowCustomDates);
+  const isDateRestricted = isFreeWorkspace || isFixedTodayLicense;
 
   const [companies, setCompanies] = useState<Company[]>([]);
   const [activeCompany, setActiveCompany] = useState<Company | null>(null);
@@ -410,23 +415,24 @@ function AccountingApp() {
     }, 3000);
   }, []);
 
+  useEffect(() => {
+    setDemoExportBlocked(isFreeWorkspace, (msg) => showToast(msg));
+    return () => setDemoExportBlocked(false);
+  }, [isFreeWorkspace, showToast]);
+
   const openDateModalRestricted = useCallback(() => {
-    if (isDateRestricted) {
-      showToast(
-        isFreeWorkspace
-          ? 'Date change is restricted in Free Workspace. Activate a license to unlock custom dates.'
-          : 'Custom date changes are restricted for this license.'
-      );
+    if (isFixedTodayLicense) {
+      showToast('Custom date changes are restricted for this license.');
       return;
     }
     setShowDateModal(true);
-  }, [isDateRestricted, isFreeWorkspace, showToast]);
+  }, [isFixedTodayLicense, showToast]);
 
   const openPeriodModalRestricted = useCallback(() => {
     if (isDateRestricted) {
       showToast(
         isFreeWorkspace
-          ? 'Date & period change is restricted in Free Workspace. Activate a license to unlock.'
+          ? 'Reporting period is locked in Demo / Educational Mode. Activate a license to unlock.'
           : 'Period changes are restricted for this license.'
       );
       return;
@@ -438,8 +444,10 @@ function AccountingApp() {
     const syncToday = () => {
       const next = todayIso();
       setLiveTodayDate((prev) => (prev === next ? prev : next));
-      if (isDateRestricted) {
+      if (isFixedTodayLicense) {
         setCurrentDate((prev) => (prev === next ? prev : next));
+      } else if (isFreeWorkspace) {
+        setCurrentDate((prev) => (isEducationalDateAllowed(prev) ? prev : defaultEducationalDate()));
       }
     };
     syncToday();
@@ -451,7 +459,7 @@ function AccountingApp() {
       window.removeEventListener('focus', syncToday);
       document.removeEventListener('visibilitychange', syncToday);
     };
-  }, [isDateRestricted]);
+  }, [isFixedTodayLicense, isFreeWorkspace]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
@@ -689,7 +697,7 @@ function AccountingApp() {
     setFreeWorkspaceMode(true);
     setCompanies(store.companies);
     setActiveCompany(picked);
-    setCurrentDate(todayIso());
+    setCurrentDate(defaultEducationalDate());
     if (picked) {
       setPeriodFrom(picked.fyStart);
       setPeriodTo(picked.fyEnd);
@@ -699,7 +707,9 @@ function AccountingApp() {
     }
     setTabs([{ id: 'tab_overview', screen: 'dashboard', title: 'Dashboard' }]);
     setActiveTabId('tab_overview');
-    showToast('Free Workspace opened. Voucher date is locked to today.');
+    showToast(
+      `Demo Mode opened: only 1st, 2nd & 31st dates allowed and max ${FREE_DEMO_MAX_VOUCHERS} vouchers.`
+    );
   }, [showToast]);
 
   const exitFreeWorkspace = useCallback(() => {
@@ -955,9 +965,13 @@ function AccountingApp() {
   }, [activeTab?.screen]);
 
   const triggerToolbarExport = useCallback(() => {
+    if (isFreeWorkspace) {
+      showToast('Excel / Report exports are disabled in Demo / Free Workspace. Activate a license to unlock.');
+      return;
+    }
     window.dispatchEvent(new CustomEvent('sa-export-request'));
     window.dispatchEvent(new CustomEvent('ca-export-request'));
-  }, []);
+  }, [isFreeWorkspace, showToast]);
 
   // Global Smart Classic Shortcut System
   useEffect(() => {
@@ -1384,6 +1398,12 @@ function AccountingApp() {
     if (companySavingLockRef.current) return;
     companySavingLockRef.current = true;
     try {
+      if (isFreeWorkspace && !editId && companies.length >= FREE_DEMO_MAX_COMPANIES) {
+        showToast(
+          `Demo limit reached: Free Workspace allows ${FREE_DEMO_MAX_COMPANIES} company only. Activate a license for multi-company access.`
+        );
+        return;
+      }
       if (!editId && activeLicense && companies.length >= activeLicense.maxCompanies) {
         showToast(
           `Company limit reached (${activeLicense.maxCompanies}) for ${activeLicense.planName} plan.`
@@ -1510,7 +1530,19 @@ function AccountingApp() {
     options?: { skipRefresh?: boolean }
   ) => {
     if (!activeCompany) throw new Error('No active company');
-    const safePayload = isDateRestricted ? { ...payload, date: liveTodayDate } : payload;
+    if (isFreeWorkspace) {
+      if (!isEducationalDateAllowed(payload.date)) {
+        throw new Error(
+          'Demo / Educational Mode allows dates only on 1st, 2nd, or 31st of a month (3rd–30th locked). Activate a license for daily billing.'
+        );
+      }
+      if (!payload.id && dataset.vouchers.length >= FREE_DEMO_MAX_VOUCHERS) {
+        throw new Error(
+          `Demo limit reached: Free Workspace allows maximum ${FREE_DEMO_MAX_VOUCHERS} vouchers. Activate a license for unlimited entries.`
+        );
+      }
+    }
+    const safePayload = isFixedTodayLicense ? { ...payload, date: liveTodayDate } : payload;
     const sysTaxLedgers: Record<string, string> = {
       ldg_vat: 'VAT',
       ldg_excise: 'Excise Duty',
@@ -1624,7 +1656,11 @@ function AccountingApp() {
     options?: { skipRefresh?: boolean }
   ) => {
     if (!activeCompany) return;
-    const payrollDate = isDateRestricted ? liveTodayDate : rec.date;
+    const payrollDate = isFixedTodayLicense
+      ? liveTodayDate
+      : isFreeWorkspace && !isEducationalDateAllowed(rec.date)
+        ? defaultEducationalDate()
+        : rec.date;
     const safeRec = { ...rec, date: payrollDate };
     if (isLocalBooksMode) {
       saveFreeMaster(activeCompany.id, 'payrollRecords', safeRec as Record<string, unknown>, {
@@ -1756,7 +1792,7 @@ function AccountingApp() {
               className="hidden md:inline-flex h-7 px-2 rounded-[2px] hover:bg-white/15 text-[12px] font-mono font-medium text-white/90 items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
               title={
                 isFreeWorkspace
-                  ? 'Period & Date locked in Free Workspace'
+                  ? 'Period locked in Demo / Educational Mode'
                   : `Accounting Period (${shortcuts.changePeriod}) · Active Date ${formatDateDisplay(currentDate)}`
               }
             >
@@ -1852,7 +1888,7 @@ function AccountingApp() {
                   </div>
                   <div className="text-[12px] text-[var(--sa-muted)] truncate">
                     {isFreeWorkspace
-                      ? 'Date Locked · Local Mode'
+                      ? `Demo · 1/2/31 Dates · Max ${FREE_DEMO_MAX_VOUCHERS} Vch`
                       : offlineLicenseMode && activeLicense
                         ? `Offline · ${activeLicense.planName}`
                         : activeLicense
@@ -1869,7 +1905,7 @@ function AccountingApp() {
                     }}
                     className="w-full px-3 py-1.5 text-left text-[13.5px] hover:bg-[var(--sa-select-bg)] flex items-center justify-between cursor-pointer"
                   >
-                    <span>{isDateRestricted ? 'Voucher Date (Locked)' : 'Voucher Date'}</span>
+                    <span>{isFixedTodayLicense ? 'Voucher Date (Locked)' : isFreeWorkspace ? 'Demo Date (1/2/31)' : 'Voucher Date'}</span>
                     <span className="font-mono text-[11.5px] text-[var(--sa-muted)]">
                       {formatDateDisplay(currentDate)}
                     </span>
@@ -2236,8 +2272,10 @@ function AccountingApp() {
                       isActive={isTabActive}
                       voucherType={tab.voucherType || 'Payment'}
                       editingVoucher={tab.voucher || null}
-                      currentDate={isDateRestricted ? liveTodayDate : currentDate}
-                      restrictDateChange={isDateRestricted}
+                      currentDate={isFixedTodayLicense ? liveTodayDate : currentDate}
+                      restrictDateChange={isFixedTodayLicense}
+                      educationalDateOnly={isFreeWorkspace}
+                      demoWatermark={isFreeWorkspace}
                       initialBankLedgerId={tab.ledgerId}
                       company={activeCompany}
                       dataset={dataset}
@@ -2301,7 +2339,13 @@ function AccountingApp() {
                             ...v,
                             id: undefined,
                             voucherNo: '',
-                            date: isDateRestricted ? liveTodayDate : v.date,
+                            date: isFixedTodayLicense
+                              ? liveTodayDate
+                              : isFreeWorkspace
+                                ? isEducationalDateAllowed(v.date)
+                                  ? v.date
+                                  : currentDate
+                                : v.date,
                             isCancelled: false,
                           });
                           showToast(`Duplicated ${v.voucherType} #${v.voucherNo}.`);
@@ -2503,6 +2547,7 @@ function AccountingApp() {
                       isActive={isTabActive}
                       company={activeCompany}
                       dataset={dataset}
+                      demoRestricted={isFreeWorkspace}
                       onSaveMaster={handleSaveMaster}
                       onBack={() => closeTab(tab.id)}
                     />
@@ -2514,6 +2559,7 @@ function AccountingApp() {
                       isActive={isTabActive}
                       company={activeCompany}
                       dataset={dataset}
+                      demoRestricted={isFreeWorkspace}
                       onLogBackup={async (fileName) => {
                         await handleSaveMaster('backups', {
                           fileName,
@@ -2678,7 +2724,7 @@ function AccountingApp() {
           )}
           <span className="hidden sm:inline">
             {isFreeWorkspace
-              ? 'Free Workspace · Date Locked'
+              ? `Demo Mode · 1/2/31 Dates · ${dataset.vouchers.length}/${FREE_DEMO_MAX_VOUCHERS} Vouchers`
               : offlineLicenseMode && activeLicense
                 ? `Offline License (${activeLicense.planName})`
                 : activeLicense
@@ -2724,6 +2770,7 @@ function AccountingApp() {
       {showDateModal && (
         <ChangeDateModal
           currentDate={currentDate}
+          educationalModeOnly={isFreeWorkspace}
           onSave={(d) => {
             setCurrentDate(d);
             setShowDateModal(false);
@@ -2860,6 +2907,7 @@ function AccountingApp() {
         periodFrom={periodFrom}
         periodTo={periodTo}
         sourceRef={activePrintRootRef}
+        demoWatermark={isFreeWorkspace}
       />
 
       <CalculatorPanel

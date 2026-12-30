@@ -6,6 +6,20 @@ export interface PrintDocOptions {
 }
 
 let printPreviewHandler: (() => void) | null = null;
+let demoExportBlocked = false;
+let demoExportBlockedCallback: ((msg: string) => void) | null = null;
+
+export function setDemoExportBlocked(blocked: boolean, onBlocked?: (msg: string) => void): void {
+  demoExportBlocked = blocked;
+  demoExportBlockedCallback = onBlocked || null;
+}
+
+function blockDemoExportIfActive(): boolean {
+  if (!demoExportBlocked) return false;
+  const msg = 'Excel / CSV / JSON exports are disabled in Demo / Free Workspace. Activate a license to unlock.';
+  demoExportBlockedCallback?.(msg);
+  return true;
+}
 
 export function registerPrintPreviewHandler(fn: (() => void) | null): () => void {
   printPreviewHandler = fn;
@@ -21,6 +35,7 @@ export function exportRowsToExcel(
   sheetName: string,
   fileName: string
 ): void {
+  if (blockDemoExportIfActive()) return;
   const ws = XLSX.utils.json_to_sheet(rows);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, sheetName.slice(0, 31));
@@ -31,6 +46,7 @@ export function exportRowsToCSV(
   rows: Record<string, unknown>[],
   fileName: string
 ): void {
+  if (blockDemoExportIfActive()) return;
   const ws = XLSX.utils.json_to_sheet(rows);
   const csv = XLSX.utils.sheet_to_csv(ws);
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -38,6 +54,7 @@ export function exportRowsToCSV(
 }
 
 export function exportJsonFile(data: unknown, fileName: string): void {
+  if (blockDemoExportIfActive()) return;
   const json = JSON.stringify(data, null, 2);
   const blob = new Blob([json], { type: 'application/json;charset=utf-8;' });
   downloadBlob(blob, fileName.endsWith('.json') ? fileName : `${fileName}.json`);

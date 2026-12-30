@@ -15,6 +15,20 @@ import { currentFinancialYear, makeSafeId, todayIso } from './money';
 const FREE_WORKSPACE_KEY = 'sa_free_workspace_v1';
 const FREE_OWNER_ID = 'free_workspace_user';
 
+export const FREE_DEMO_MAX_COMPANIES = 1;
+export const FREE_DEMO_MAX_VOUCHERS = 15;
+
+export function isEducationalDateAllowed(isoDate: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec((isoDate || '').trim());
+  if (!m) return false;
+  const day = m[3];
+  return day === '01' || day === '02' || day === '31';
+}
+
+export function defaultEducationalDate(): string {
+  return `${todayIso().slice(0, 7)}-01`;
+}
+
 let activeStorageKey = FREE_WORKSPACE_KEY;
 let activeOwnerId = FREE_OWNER_ID;
 let activeEmptyByDefault = false;
@@ -400,6 +414,11 @@ export function createFreeCompany(
   input: Omit<Company, 'id' | 'ownerId' | 'memberUids' | 'createdAt' | 'updatedAt' | 'seeded'>
 ): { store: FreeWorkspaceStore; created: Company } {
   const store = loadFreeWorkspace();
+  if (activeOwnerId === FREE_OWNER_ID && store.companies.length >= FREE_DEMO_MAX_COMPANIES) {
+    throw new Error(
+      `Demo limit reached: Free Workspace allows maximum ${FREE_DEMO_MAX_COMPANIES} company. Activate a license for multi-company access.`
+    );
+  }
   const companyId = makeSafeId('co_free');
   const prefixes: Record<string, string> = {};
   for (const vt of VOUCHER_TYPES_META) prefixes[vt.kind] = vt.prefix;
@@ -584,6 +603,22 @@ export function saveFreeVoucher(
 ): { saved: Voucher; dataset: CompanyDataset } {
   const store = loadFreeWorkspace();
   const ds = store.datasets[companyId] || makeEmptyDataset();
+  const voucherId = voucher.id || makeSafeId('vch');
+  const existingIdx = ds.vouchers.findIndex((v) => v.id === voucherId);
+  const isEdit = existingIdx >= 0;
+
+  if (activeOwnerId === FREE_OWNER_ID) {
+    if (!isEducationalDateAllowed(voucher.date)) {
+      throw new Error(
+        'Demo / Educational Mode allows voucher dates only on 1st, 2nd, or 31st of a month (3rd–30th are locked). Activate a license for daily billing.'
+      );
+    }
+    if (!isEdit && ds.vouchers.length >= FREE_DEMO_MAX_VOUCHERS) {
+      throw new Error(
+        `Demo limit reached: Free Workspace allows maximum ${FREE_DEMO_MAX_VOUCHERS} vouchers. Activate a license for unlimited entries.`
+      );
+    }
+  }
 
   const isNonAccounting =
     voucher.voucherType === 'Sales Order' ||
@@ -609,9 +644,8 @@ export function saveFreeVoucher(
     throw new Error('Voucher total amount cannot be zero.');
   }
 
-  const voucherId = voucher.id || makeSafeId('vch');
-  const existingIdx = ds.vouchers.findIndex((v) => v.id === voucherId);
-  const isEdit = existingIdx >= 0;
+  const trimmedVoucherNoSuffix = voucherId;
+  void trimmedVoucherNoSuffix;
   let finalVoucherNo = voucher.voucherNo;
   let nextVoucherTypes: VoucherTypeConfig[] = [...ds.voucherTypes];
 

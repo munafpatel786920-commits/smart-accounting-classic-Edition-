@@ -71,7 +71,7 @@ const GATEWAY_OPTIONS: GatewayOption[] = [
     id: 'free',
     hotkey: 'W',
     label: 'Start Free Workspace',
-    sublabel: 'Offline trial preview without sign-in (date locked to today)',
+    sublabel: 'Demo / Educational Mode (1st, 2nd & 31st dates · Max 15 vouchers)',
   },
   {
     id: 'modules',

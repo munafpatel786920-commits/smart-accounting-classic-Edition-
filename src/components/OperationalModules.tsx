@@ -971,12 +971,14 @@ export function ImportExportScreen({
   isActive = true,
   company,
   dataset,
+  demoRestricted = false,
   onSaveMaster,
   onBack,
 }: {
   isActive?: boolean;
   company: Company;
   dataset: CompanyDataset;
+  demoRestricted?: boolean;
   onSaveMaster: (
     subCol: string,
     data: Record<string, unknown>,
@@ -1099,11 +1101,25 @@ export function ImportExportScreen({
         <div className="sa-card overflow-hidden">
           <div className="sa-section-head">
             <span>Export Registers (Excel .xlsx)</span>
+            {demoRestricted && (
+              <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                Disabled in Demo Mode
+              </span>
+            )}
           </div>
+          {demoRestricted && (
+            <div className="mx-4 mt-3 rounded-[2px] border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-[12px] text-amber-900 dark:text-amber-200">
+              Excel register exports are locked in Demo / Free Workspace. Activate a license to export Ledgers, Stock Items, and Vouchers.
+            </div>
+          )}
           <div className="p-4 flex flex-wrap gap-2.5">
             <button
               type="button"
-              onClick={() =>
+              onClick={() => {
+                if (demoRestricted) {
+                  setStatus('Export is disabled in Demo / Free Workspace. Activate a license to export Excel files.');
+                  return;
+                }
                 exportRowsToExcel(
                   dataset.ledgers.map((l) => ({
                     Name: l.name,
@@ -1115,16 +1131,20 @@ export function ImportExportScreen({
                   })),
                   'Ledgers',
                   `${company.name}_Ledgers`
-                )
-              }
-              className="sa-btn"
+                );
+              }}
+              className={`sa-btn ${demoRestricted ? 'opacity-60' : ''}`}
             >
               <Download className="w-4 h-4" />
               <span>Export Ledgers ({dataset.ledgers.length})</span>
             </button>
             <button
               type="button"
-              onClick={() =>
+              onClick={() => {
+                if (demoRestricted) {
+                  setStatus('Export is disabled in Demo / Free Workspace. Activate a license to export Excel files.');
+                  return;
+                }
                 exportRowsToExcel(
                   dataset.stockItems.map((i) => ({
                     Name: i.name,
@@ -1137,16 +1157,20 @@ export function ImportExportScreen({
                   })),
                   'StockItems',
                   `${company.name}_StockItems`
-                )
-              }
-              className="sa-btn"
+                );
+              }}
+              className={`sa-btn ${demoRestricted ? 'opacity-60' : ''}`}
             >
               <Download className="w-4 h-4" />
               <span>Export Stock Items ({dataset.stockItems.length})</span>
             </button>
             <button
               type="button"
-              onClick={() =>
+              onClick={() => {
+                if (demoRestricted) {
+                  setStatus('Export is disabled in Demo / Free Workspace. Activate a license to export Excel files.');
+                  return;
+                }
                 exportRowsToExcel(
                   dataset.vouchers.map((v) => ({
                     Date: v.date,
@@ -1159,9 +1183,9 @@ export function ImportExportScreen({
                   })),
                   'Vouchers',
                   `${company.name}_Vouchers`
-                )
-              }
-              className="sa-btn"
+                );
+              }}
+              className={`sa-btn ${demoRestricted ? 'opacity-60' : ''}`}
             >
               <Download className="w-4 h-4" />
               <span>Export All Transactions ({dataset.vouchers.length})</span>
@@ -1244,6 +1268,7 @@ export function BackupRestoreScreen({
   isActive = true,
   company,
   dataset,
+  demoRestricted = false,
   onLogBackup,
   onRestoreBackup,
   onBack,
@@ -1251,6 +1276,7 @@ export function BackupRestoreScreen({
   isActive?: boolean;
   company: Company;
   dataset: CompanyDataset;
+  demoRestricted?: boolean;
   onLogBackup: (fileName: string) => Promise<void>;
   onRestoreBackup: (payload: Record<string, Record<string, unknown>[]>) => Promise<{ restoredCount: number }>;
   onBack: () => void;
@@ -1273,6 +1299,10 @@ export function BackupRestoreScreen({
   }, [isActive, onBack, pendingPayload]);
 
   const downloadBackup = async () => {
+    if (demoRestricted) {
+      setMsg('Full Backup download is disabled in Demo / Free Workspace. Activate a license to unlock backups.');
+      return;
+    }
     try {
       const fileName = `${company.name.replace(/[^a-zA-Z0-9]/g, '_')}_Backup_${todayIso()}.json`;
       exportJsonFile({ version: '1.0', exportedAt: new Date().toISOString(), company: company.name, data: dataset }, fileName);
@@ -1284,6 +1314,10 @@ export function BackupRestoreScreen({
   };
 
   const handleRestoreFile = async (file: File) => {
+    if (demoRestricted) {
+      setMsg('Backup restore is disabled in Demo / Free Workspace. Activate a license to restore company data.');
+      return;
+    }
     try {
       const text = await file.text();
       const parsed = JSON.parse(text);

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Calendar, FileStack, HelpCircle, Search, X } from 'lucide-react';
 import type { VoucherKind } from '../types/accounting';
 import { matchesCharKey, moveFocusNextOnEnter } from '../utils/keyboard';
+import { isEducationalDateAllowed } from '../utils/freeWorkspace';
 import { SHORTCUT_META, type ShortcutMap } from '../utils/shortcuts';
 
 export function SmartConfirmDialog({
@@ -82,14 +83,27 @@ export function SmartConfirmDialog({
 
 export function ChangeDateModal({
   currentDate,
+  educationalModeOnly = false,
   onSave,
   onClose,
 }: {
   currentDate: string;
+  educationalModeOnly?: boolean;
   onSave: (d: string) => void;
   onClose: () => void;
 }) {
   const [date, setDate] = useState(currentDate);
+  const [err, setErr] = useState('');
+
+  const tryApply = (nextDate: string) => {
+    if (!nextDate) return;
+    if (educationalModeOnly && !isEducationalDateAllowed(nextDate)) {
+      setErr('Demo / Educational Mode allows dates only on 1st, 2nd, or 31st of a month (3rd–30th locked).');
+      return;
+    }
+    setErr('');
+    onSave(nextDate);
+  };
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -100,26 +114,33 @@ export function ChangeDateModal({
       } else if ((e.ctrlKey || e.metaKey) && (matchesCharKey(e, 's') || matchesCharKey(e, 'a'))) {
         e.preventDefault();
         e.stopPropagation();
-        if (date) onSave(date);
+        tryApply(date);
       }
     };
     window.addEventListener('keydown', h, true);
     return () => window.removeEventListener('keydown', h, true);
-  }, [date, onClose, onSave]);
+  });
+
+  const ym = /^\d{4}-\d{2}/.test(date) ? date.slice(0, 7) : currentDate.slice(0, 7);
+  const [yNum, mNum] = ym.split('-').map(Number);
+  const monthHas31 =
+    Number.isFinite(yNum) && Number.isFinite(mNum) && new Date(yNum, mNum, 0).getDate() === 31;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 no-print">
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (date) onSave(date);
+          tryApply(date);
         }}
         className="w-full max-w-sm rounded-[3px] border border-[var(--sa-border-strong)] bg-[var(--sa-surface)] shadow-lg overflow-hidden"
       >
         <div className="sa-section-head">
           <div className="flex items-center gap-2">
             <Calendar className="w-4 h-4 text-[var(--sa-accent-text)]" />
-            <span>Active Transaction Date</span>
+            <span>
+              {educationalModeOnly ? 'Demo / Educational Date (1st, 2nd, 31st)' : 'Active Transaction Date'}
+            </span>
           </div>
           <button
             type="button"
@@ -129,17 +150,64 @@ export function ChangeDateModal({
             <X className="w-4 h-4" />
           </button>
         </div>
-        <div className="p-4 space-y-2">
+        <div className="p-4 space-y-2.5">
+          {educationalModeOnly && (
+            <div className="rounded-[2px] border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 px-2.5 py-2 text-[11.5px] leading-snug">
+              <strong>Demo Restriction:</strong> Only <strong>1st, 2nd, or 31st</strong> of a month is allowed.
+              Dates 3rd–30th require an active license.
+            </div>
+          )}
           <label className="block text-[13.5px] font-semibold text-[var(--sa-text-secondary)]">
             Voucher Entry Date
             <input
               type="date"
               autoFocus
               value={date}
-              onChange={(e) => setDate(e.target.value)}
+              onChange={(e) => {
+                setDate(e.target.value);
+                if (err) setErr('');
+              }}
               className="sa-input w-full mt-1.5 font-mono"
             />
           </label>
+          {educationalModeOnly && ym && (
+            <div className="flex items-center gap-1.5 text-[11.5px]">
+              <span className="text-[var(--sa-muted)]">Allowed days:</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setDate(`${ym}-01`);
+                  setErr('');
+                }}
+                className="px-2 py-0.5 border border-[var(--sa-border-strong)] rounded-[2px] bg-[var(--sa-surface-alt)] hover:bg-[var(--sa-surface-hover)] font-mono cursor-pointer"
+              >
+                01
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDate(`${ym}-02`);
+                  setErr('');
+                }}
+                className="px-2 py-0.5 border border-[var(--sa-border-strong)] rounded-[2px] bg-[var(--sa-surface-alt)] hover:bg-[var(--sa-surface-hover)] font-mono cursor-pointer"
+              >
+                02
+              </button>
+              {monthHas31 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDate(`${ym}-31`);
+                    setErr('');
+                  }}
+                  className="px-2 py-0.5 border border-[var(--sa-border-strong)] rounded-[2px] bg-[var(--sa-surface-alt)] hover:bg-[var(--sa-surface-hover)] font-mono cursor-pointer"
+                >
+                  31
+                </button>
+              )}
+            </div>
+          )}
+          {err && <div className="text-[12px] font-medium text-red-600 dark:text-red-400">{err}</div>}
         </div>
         <div className="flex justify-end gap-2 px-4 py-2.5 border-t border-[var(--sa-border)] bg-[var(--sa-surface-alt)]">
           <button type="button" onClick={onClose} className="sa-btn">
